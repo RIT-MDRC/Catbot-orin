@@ -206,6 +206,9 @@ git submodule update --init external/Catbot external/catbot_sim_rollout
 # On Orin: install locked simulator/kinematics dependencies in separate Python 3.14
 uv sync --locked --project external/catbot_sim_rollout
 source /opt/ros/humble/setup.bash
+# ROS-compatible Python; includes pinned Open3D for the Ground tracker.
+sudo apt-get install libgl1 libegl1
+/usr/bin/python3 -m pip install --user ./src/catbot_sim
 colcon build --symlink-install
 source install/setup.bash
 ```
@@ -437,15 +440,54 @@ native point cloud while preserving all ZED internal transforms.
 
 `estimate_ground_from_depth:=true` fits the depth floor and applies its height
 beneath the body to both `robot/world` TF and policy feedback. It waits for an
-initial reliable plane, then refines it at up to 2 Hz while the Pi confirms policy
-is stopped and no script is active. It freezes the established reference during
-policy operation and holds the last valid value when depth is rejected. Inspect
-`/camera/ground/reference` and `/camera/ground/status`. No 43 cm input is required:
+initial verified plane, then refines it at up to 2 Hz throughout Policy operation.
+A background thread resolves capture-time TF and prepares bounded depth samples;
+a persistent child process runs Open3D RANSAC, isolating native fitting from the
+ROS interpreter. It searches multiple planes and requires gravity alignment,
+broad connected nearby support and low floor-patch residual, allowing walls and people in
+the rest of the scene. A fully hidden floor cannot supply a new measurement.
+Inspect `/camera/ground/reference` and `/camera/ground/status`. No 43 cm input is required:
 `camera_ground_height` defaults to zero so mount calibration also measures height
 from depth. For an optional tape-measure reference, disable depth grounding and
 set `camera_ground_height` at `camera_height_frame`. With both disabled,
 `ground_height_offset` is a fixed fallback. The floor remains horizontal in the
 gravity-aligned world, consistent with the current flat-ground contact model.
+Ground tracker corrections over `ground_max_jump` (0.05 m), including cumulative
+changes since verification, require five distinct frames over at least two
+seconds. Two contradictory frames override Operator cmd to zero while the Policy
+worker continues producing Policy actions. Another correction within ten seconds
+requires four seconds of verification. Consensus checks a bounded robust linear
+drift trend (default maximum 0.05 m/s), so slow continuing drift does not prevent
+recovery merely because its total change exceeds the 0.01 m residual tolerance.
+All `ground_*` filter/grace settings are launch arguments. These thresholds are
+starting values for hardware evaluation, not measured camera accuracy guarantees.
+
+For a manual live reset:
+
+```bash
+ros2 service call /camera/ground/reset std_srvs/srv/Trigger '{}'
+```
+
+The service clears verification history and confidence while retaining the floor
+correction used by fresh Policy feedback. Pre-reset frames and in-flight results
+cannot satisfy the new acquisition. Initial startup without a verified floor
+still blocks Policy feedback. Reset does not change ZED tracking, IMU estimation,
+MC targets, or Policy worker lifecycle. Operator cmd is overridden to zero until
+verification completes; this requests standing through the learned policy and
+does not prove that a particular checkpoint will stand stably.
+
+The bridge owns `/policy/effective_cmd_vel`, used by the hardware Policy worker
+and feedback generation. Existing publishers keep sending Operator cmd on
+`/policy/cmd_vel`. Commands received during the override are discarded; recovery
+clears it automatically and waits for the next incoming command. No explicit
+resume, dashboard customization, or competing zero-command publisher is needed.
+
+Missing/obstructed floor produces one warning per episode. After the configurable
+five-second `ground_obstruction_grace_seconds`, an error is logged and Operator
+cmd is overridden to zero. The previous correction remains in use with fresh
+sensors, and automatic verification releases the override after recovery. Other
+sensor, MC and watchdog protections keep their existing behavior.
+
 `estimate_contacts:=true` permits flat-ground geometric contact estimates when a
 fresh contact topic is absent: foot sphere bottoms within `contact_height` (0.02 m)
 of that plane count as contact. Use `estimate_contacts:=false` to require measured
@@ -502,18 +544,20 @@ uncollected until the target systems run.
 
 ## Verification boundary
 
-Only static lint, syntax, XML/YAML, source-interface and launch-placement checks
-were performed on the development machine. Focused ty checks passed with
-unavailable ROS imports excluded; full ROS-dependent type resolution was not
-possible in this environment. No ROS nodes, simulator, camera,
-hardware, SSH workload or Foxglove session was started. Target package installation,
-calibration, DDS QoS/clock alignment and all four live scenarios remain unverified.
+Unit tests, CPU export/runtime compatibility checks and ROS Humble integration
+regressions exercise synthetic inputs and fake inference workers. The ROS tests
+can run in a disposable ARM64 container, including real message generation,
+services, TF, launch and supervisor adapters. They do not establish ZED hardware
+recovery, physical calibration, stable learned standing, CUDA parity, SSH to the
+robot, or live Foxglove behavior. See `tests/README.md` for required commands.
 
 Visualization defaults to 5 Hz independently of control feedback. High-rate
 sensor subscriptions retain only the newest sample. `/simulation/metrics` reports
 `feedback_queue_depth` and cumulative `feedback_overwritten` for the application
 queue; these are not DDS/network loss counters. Inference already runs in a
-separate worker, and ground fitting is frozen while policy motion is active.
+separate worker. Ground fitting continues in its own child process, with only
+one outstanding depth request; neither fitting nor live reset waits in the
+control feedback loop.
 Idle evaluation/replay commands can be allowlisted with
 `supervisor_offline_jobs_json`; see the pinned Catbot supervisor README for the
 queue, cancellation, and resource envelope. Live shadow simulation remains gated

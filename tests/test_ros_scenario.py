@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 import rclpy
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus
-from geometry_msgs.msg import TransformStamped
+from geometry_msgs.msg import TransformStamped, Twist
 from nav_msgs.msg import Odometry
 from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile
@@ -23,7 +23,6 @@ from std_msgs.msg import String, UInt64
 from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 
 from catbot_interfaces.msg import (
-    SupervisorStatus,
     ActuatorKinematicState,
     ActuatorPositionCommand,
     BodyKinematicState,
@@ -35,6 +34,7 @@ from catbot_interfaces.msg import (
     PolicyActionAck,
     PolicyMetrics,
     PolicyReady,
+    SupervisorStatus,
 )
 from catbot_interfaces.srv import GetSupervisorStatus, SupervisorJob
 
@@ -285,12 +285,13 @@ def test_vertical_camera_mount_aligns_body_cloud_and_factory_imu(
 
 
 @pytest.mark.parametrize("depth_delay", [0.0, 0.35])
-def test_depth_floor_updates_model_tf_and_feedback_and_freezes_during_policy(
+def test_depth_floor_live_tracking_reset_and_obstruction_preserve_feedback(
     depth_delay,
 ):
     import numpy as np
     from catbot_sim.physical import PhysicalInputs
     from sensor_msgs.msg import CameraInfo, Image
+    from std_srvs.srv import Trigger
 
     mapping = json.loads((FIXTURES / "contract.json").read_text())["mapping"]
     rclpy.init()
@@ -298,6 +299,7 @@ def test_depth_floor_updates_model_tf_and_feedback_and_freezes_during_policy(
         "depth_floor_test",
         parameter_overrides=[
             Parameter("estimate_ground_from_depth", value=True),
+            Parameter("ground_obstruction_grace_seconds", value=0.5),
             Parameter("world_frame", value="depth/map"),
             Parameter("body_from_camera_wxyz", value=[0.0, 1.0, 0.0, 0.0]),
             Parameter("body_to_camera_xyz", value=[0.1, 0.0, 0.05]),
@@ -416,7 +418,11 @@ def test_depth_floor_updates_model_tf_and_feedback_and_freezes_during_policy(
             info.p = [100.0, 0.0, 64.0, 0.0, 0.0, 100.0, 64.0, 0.0, 0.0, 0.0, 1.0, 0.0]
             inputs.receive("depth", image)
             inputs.receive("intrinsics", info)
-        return inputs.snapshot([0.0, 0.0, 0.0])
+        result = inputs.snapshot([0.0, 0.0, 0.0])
+        if inputs.ground_future is not None:
+            spin_until(inputs.ground_future.done)
+            result = inputs.snapshot([0.0, 0.0, 0.0])
+        return result
 
     def floor_z():
         spin_until(
@@ -437,52 +443,68 @@ def test_depth_floor_updates_model_tf_and_feedback_and_freezes_during_policy(
             "depth/map", "robot/world", Time()
         ).transform.translation.z
 
+    def verified(camera_z, distance, *, active=True):
+        deadline = time.monotonic() + 7
+        while time.monotonic() < deadline:
+            result = sample(camera_z, distance, active=active)
+            if inputs.ground_tracker.status(time.monotonic())["state"] == "active":
+                return result
+            time.sleep(0.55)
+        pytest.fail(inputs.ground_detail)
+
     try:
-        active_preview = sample(0.13, 0.43, active=True)
-        assert active_preview["preview_only"] is True
-        assert not inputs.ground_ready
-        assert "Policy active" in inputs.blocked_reason
-        inputs.samples.pop("depth")
-        inputs.samples.pop("intrinsics")
-        preview = sample(0.13, 0.43, include_depth=False)
-        assert preview["preview_only"] is True
-        assert preview["qpos"][2] == pytest.approx(0.43)
-        assert floor_z() == pytest.approx(-0.35)
-        assert "Waiting for depth" in inputs.blocked_reason
-        time.sleep(0.55)
-        assert sample(0.13, 0.43, delay=1.0)["preview_only"] is True
-        assert "stale" in inputs.blocked_reason
-        time.sleep(0.55)
-        first = sample(0.13, 0.43)
-        assert first is not None
-        assert first["preview_only"] is False
-        assert inputs.blocked_reason is None
+        x, y = np.meshgrid(np.linspace(-0.3, 0.3, 20), np.linspace(-0.3, 0.3, 20))
+        # Warm the isolated library before creating timestamped synthetic telemetry.
+        inputs.ground_estimator.fit(
+            np.column_stack((x.ravel(), y.ravel(), np.full(x.size, -0.4))),
+            [0.0, 0.0, 1.0],
+        )
+        preview = sample(0.13, 0.43, active=True)
+        assert preview["preview_only"] and not inputs.ground_ready
+        assert "Acquiring" in inputs.blocked_reason
+        first = verified(0.13, 0.43)
+        assert not first["preview_only"] and inputs.blocked_reason is None
         assert first["qpos"][2] == pytest.approx(0.38, abs=1e-6)
         assert floor_z() == pytest.approx(-0.30, abs=1e-6)
         unsynced = sample(0.13, 0.43, joint_age=2177)
-        assert unsynced["preview_only"] is True
-        assert "Joint timestamp" in inputs.blocked_reason
-        assert time.monotonic() - unsynced["sample_time"] < inputs.timeout
-        recovered = sample(0.13, 0.43)
-        assert recovered["preview_only"] is False
-        assert inputs.blocked_reason is None
+        assert unsynced["preview_only"] and "Joint timestamp" in inputs.blocked_reason
+        assert not sample(0.13, 0.43)["preview_only"]
+
         time.sleep(0.55)
-        shifted = sample(-0.07, 0.43)
+        shifted = sample(-0.07, 0.43, active=True)
+        assert not shifted["preview_only"]
         assert shifted["qpos"][2] == pytest.approx(0.18, abs=1e-6)
-        assert floor_z() == pytest.approx(-0.30, abs=1e-6)
+        corrected = verified(-0.07, 0.43)
+        assert corrected["qpos"][2] == pytest.approx(0.38, abs=1e-6)
+        assert floor_z() == pytest.approx(-0.5, abs=1e-6)
+
+        client = node.create_client(Trigger, "/camera/ground/reset")
+        spin_until(client.service_is_ready)
+        reset = client.call_async(Trigger.Request())
+        spin_until(reset.done)
+        assert reset.result().success
+        assert inputs.ground_ready and inputs.height == pytest.approx(0.5)
+        assert inputs.ground_tracker.status(time.monotonic())["state"] == "resetting"
+        during_reset = sample(-0.07, 0.43, active=True)
+        assert not during_reset["preview_only"]
+        assert during_reset["qpos"][2] == pytest.approx(0.38, abs=1e-6)
+        assert not verified(-0.07, 0.43)["preview_only"]
+
         time.sleep(0.55)
-        running = sample(-0.17, 0.43, active=True)
-        assert running["qpos"][2] == pytest.approx(0.08, abs=1e-6)
-        assert floor_z() == pytest.approx(-0.30, abs=1e-6)
+        invalid = sample(-0.07, float("nan"), active=True)
+        assert not invalid["preview_only"] and inputs.ground_ready
         time.sleep(0.55)
-        stopped = sample(-0.17, 0.43)
-        assert stopped["qpos"][2] == pytest.approx(0.08, abs=1e-6)
-        assert floor_z() == pytest.approx(-0.30, abs=1e-6)
+        sample(-0.07, float("nan"), active=True)
+        status = inputs.ground_tracker.status(time.monotonic())
+        assert status["state"] == "error" and status["operator_cmd_overridden"]
+        assert floor_z() == pytest.approx(-0.5, abs=1e-6)
+        assert not verified(-0.07, 0.43)["preview_only"]
         time.sleep(0.55)
-        invalid = sample(-0.17, float("nan"))
-        assert invalid["qpos"][2] == pytest.approx(0.08, abs=1e-6)
-        assert floor_z() == pytest.approx(-0.30, abs=1e-6)
+        expired = sample(-0.07, 0.43, delay=1.0)
+        assert not expired["preview_only"] and "stale" in inputs.ground_detail
+        assert sample(-0.07, 0.43)["qpos"][2] == pytest.approx(0.38, abs=1e-6)
     finally:
+        inputs.close()
         node.destroy_node()
         rclpy.shutdown()
 
@@ -621,8 +643,21 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
         imu = node.create_publisher(Imu, "/test/imu", 1)
         odom = node.create_publisher(Odometry, "/test/odom", 1)
         joints = node.create_publisher(BodyKinematicState, "/body/state/position", 1)
+        effective_commands = []
+        node.create_subscription(
+            Twist, "/policy/effective_cmd_vel", effective_commands.append, 1
+        )
+        operator_cmd = node.create_publisher(Twist, "/policy/cmd_vel", 1)
 
         def sensors():
+            # The fake Pi must have both action/ack directions discovered before
+            # supplying feedback that can initiate the first supervised action.
+            # Otherwise a startup packet can be lost before the ack reader joins.
+            if (
+                not acknowledgements.get_subscription_count()
+                or not node.count_publishers("/orin/policy/action")
+            ):
+                return
             stamp = node.get_clock().now().to_msg()
             inertial = Imu()
             inertial.header.stamp = stamp
@@ -739,6 +774,21 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
                 assert query.done() and query.result().success
                 state = json.loads(query.result().status_json)
                 assert state["version"] == 1 and state["policy"]["verified"]
+                assert any(
+                    info.node_name == "catbot_policy"
+                    for info in node.get_subscriptions_info_by_topic(
+                        "/policy/effective_cmd_vel"
+                    )
+                )
+                requested = Twist()
+                requested.linear.x = 0.25
+                operator_cmd.publish(requested)
+                deadline = time.monotonic() + 2
+                while (
+                    not effective_commands or effective_commands[-1].linear.x != 0.25
+                ) and time.monotonic() < deadline:
+                    rclpy.spin_once(node, timeout_sec=0.02)
+                assert effective_commands and effective_commands[-1].linear.x == 0.25
             assert metrics and metrics[-1].published_hz > 0, log.read_text()
             assert metrics[-1].sample_count > 0
             assert metrics[-1].control_interval_ms == pytest.approx(
@@ -781,29 +831,50 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
 
 
 def test_physical_snapshot_aligns_delayed_odometry_without_relaxing_freshness():
-    from catbot_sim.physical import PhysicalInputs
     from builtin_interfaces.msg import Time as Stamp
+    from catbot_sim.physical import PhysicalInputs
 
     rclpy.init()
     node = rclpy.create_node("test_delayed_sensor_pairing")
     node.lock = threading.Lock()
     try:
-        inputs = PhysicalInputs(node, {"actuator_names": ["flf"], "signs": [1], "offsets_degrees": [0]})
+        inputs = PhysicalInputs(
+            node, {"actuator_names": ["flf"], "signs": [1], "offsets_degrees": [0]}
+        )
         now = node.get_clock().now().nanoseconds
         captured = now - 150_000_000
+
         def stamp(value):
             return Stamp(sec=value // 1_000_000_000, nanosec=value % 1_000_000_000)
+
         imu, odom = Imu(), Odometry()
         imu.header.stamp = odom.header.stamp = stamp(captured)
         odom.header.frame_id, odom.child_frame_id = "odom", "camera"
         odom.pose.pose.orientation.w = 1.0
-        joints = BodyKinematicState(stamp=stamp(captured), actuators=[ActuatorKinematicState(actuator_name="flf", valid=True, position_degrees=2.0)])
+        joints = BodyKinematicState(
+            stamp=stamp(captured),
+            actuators=[
+                ActuatorKinematicState(
+                    actuator_name="flf", valid=True, position_degrees=2.0
+                )
+            ],
+        )
         for name, message in (("imu", imu), ("joints", joints), ("odom", odom)):
             inputs.receive(name, message)
         newer_imu = Imu()
         newer_imu.header.stamp = stamp(now)
         inputs.receive("imu", newer_imu)
-        inputs.receive("joints", BodyKinematicState(stamp=stamp(now), actuators=[ActuatorKinematicState(actuator_name="flf", valid=True, position_degrees=10.0)]))
+        inputs.receive(
+            "joints",
+            BodyKinematicState(
+                stamp=stamp(now),
+                actuators=[
+                    ActuatorKinematicState(
+                        actuator_name="flf", valid=True, position_degrees=10.0
+                    )
+                ],
+            ),
+        )
         result = inputs.snapshot([0.0, 0.0, 0.0])
         assert result is not None
         assert not result["preview_only"]

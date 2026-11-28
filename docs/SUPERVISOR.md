@@ -149,3 +149,29 @@ backend. Use `device:=cpu` for the hardware projector. The contract and measured
 feedback layout are unchanged, with real producer/backend parity tests in the
 rollout repository. Policy readiness still requires actual measured feedback and
 all Pi gates; faster contract delivery does not bypass those requirements.
+
+## Ground tracker status and live reset
+
+Orin publishes typed `catbot_interfaces/GroundTrackerStatus` on
+`/orin/supervisor/ground/status` and
+includes the same `ground` object in `/orin/supervisor/get_status`. Its state is
+`active` (tracking), `starting` (first acquisition), `resetting` (manual or automatic
+verification), or `error` (floor unavailable beyond the grace period). It reports
+`confidence_percent`, `correction_cm` (last applied signed change), `error`,
+`detail`, `operator_cmd_overridden`, `using_previous_correction` and source age.
+Confidence is a floor support/residual and verification score, not a calibrated
+probability. Missing/stale source status is explicitly reported instead of
+retaining old confidence as current.
+
+Ground tracker errors are reported independently of the heartbeat's link/fault
+verdict. They override Operator cmd to zero without automatically stopping the
+Policy worker or disarming MC. The configured world frame must remain gravity
+aligned. Fresh Policy feedback continues with the retained correction during
+verification; existing unrelated safety protections remain active.
+
+Use `/camera/ground/reset` (`std_srvs/srv/Trigger`, empty request) for manual
+reacquisition. The response acknowledges the request; completion appears in
+status. No Foxglove layout is changed. See [Ground tracker behavior](SIMULATION.md)
+for thresholds, obstruction logs, automatic recovery, and the effective command
+path. Install the pinned `catbot_sim` Python dependencies in the ROS interpreter
+before rebuilding the workspace.

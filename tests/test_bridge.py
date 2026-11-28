@@ -21,6 +21,11 @@ class Message:
         self.__dict__.update(values)
 
 
+class Twist(Message):
+    def __init__(self):
+        super().__init__(linear=Message(x=0.0, y=0.0), angular=Message(z=0.0))
+
+
 class Node:
     def __init__(self, name):
         self.node_name = name
@@ -80,7 +85,7 @@ def bridge_module(monkeypatch):
             )
         },
     )
-    module("geometry_msgs.msg", Twist=Message)
+    module("geometry_msgs.msg", Twist=Twist)
     module("std_msgs.msg", Empty=Message, String=Message)
     module(
         "catbot_sim.physical",
@@ -180,6 +185,41 @@ def test_velocity_validation(node):
     with pytest.raises(ValueError, match="Non-finite"):
         node.velocity(message)
     assert node.command == [1, 2, 3]
+
+
+def test_override_discards_commands_and_requires_new_input_after_release(node):
+    node.effective_command_pub = Mock()
+    message = Message(linear=Message(x=0.5, y=0.2), angular=Message(z=0.1))
+    node.velocity(message)
+    node.set_ground_override(True)
+    node.velocity(message)
+    node.publish_operator_cmd()
+    published = node.effective_command_pub.publish.call_args.args[0]
+    assert [published.linear.x, published.linear.y, published.angular.z] == [0, 0, 0]
+    assert node.command == [0, 0, 0]
+    node.set_ground_override(False)
+    node.set_ground_override(False)
+    assert node.command == [0, 0, 0]
+    node.velocity(message)
+    node.publish_operator_cmd()
+    published = node.effective_command_pub.publish.call_args.args[0]
+    assert [published.linear.x, published.linear.y, published.angular.z] == [
+        0.5,
+        0.2,
+        0.1,
+    ]
+
+
+def test_close_always_closes_depth_worker(node, bridge_module, monkeypatch):
+    node.physical = Mock()
+    parent = Mock(side_effect=RuntimeError("cleanup failed"))
+    monkeypatch.setattr(bridge_module.WorkerProcess, "close", parent)
+    with pytest.raises(RuntimeError, match="cleanup failed"):
+        node.close()
+    node.physical.close.assert_called_once()
+    parent.side_effect = None
+    node.physical = None
+    node.close()
 
 
 def test_latest_keeps_visualization_when_feedback_is_replaced(node):
@@ -378,3 +418,25 @@ def test_hardware_preview_publishes_pose_without_policy_feedback(node):
     assert "preview_only" not in json.loads(node.process.stdin.getvalue())
     node.publish_visualization()
     node.visualization.publish.assert_called_once_with(first["scene"], "preview")
+
+
+def test_ground_override_discovered_in_snapshot_reaches_same_feedback_command(node):
+    node.backend = "hardware"
+    node.effective_command_pub = Mock()
+    node.command = [0.5, 0.2, 0.1]
+    node.physical = Mock()
+
+    def snapshot(command):
+        node.set_ground_override(True)
+        return {"sample_time": 99.9, "command": command}
+
+    node.physical.snapshot.side_effect = snapshot
+    first = json.loads(json.dumps(GOLDEN["rollout"]))
+    node.read_worker = Mock(side_effect=[first, {"feedback": GOLDEN["feedback"]}])
+    node.stopping = Mock()
+    node.stopping.wait.side_effect = [False, True]
+    node.run_worker()
+    assert node.errors.empty()
+    assert json.loads(node.process.stdin.getvalue())["command"] == [0, 0, 0]
+    message = node.effective_command_pub.publish.call_args.args[0]
+    assert [message.linear.x, message.linear.y, message.angular.z] == [0, 0, 0]

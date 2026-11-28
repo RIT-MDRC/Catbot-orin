@@ -62,6 +62,12 @@ class Bridge(WorkerProcess, Node):
             sync=config.sync,
         )
         self.command = [0.0] * 3
+        self.operator_cmd_overridden = False
+        self.effective_command_pub = (
+            self.create_publisher(Twist, "/policy/effective_cmd_vel", 1)
+            if self.backend == "hardware"
+            else None
+        )
         self.targets = None
         self.received = None
         self.messages = queue.Queue(maxsize=1)
@@ -110,9 +116,13 @@ class Bridge(WorkerProcess, Node):
         )
         self.backend_pub.publish(String(data=self.backend))
         self.physical = (
-            PhysicalInputs(self, self.mapping) if self.backend == "hardware" else None
+            PhysicalInputs(self, self.mapping, self.set_ground_override)
+            if self.backend == "hardware"
+            else None
         )
         self.create_subscription(Twist, "/policy/cmd_vel", self.velocity, 1)
+        if self.backend == "hardware":
+            self.create_timer(0.05, self.publish_operator_cmd)
         self.visualization = ScenePublisher(
             self, prefix="sim" if self.backend == "simulation" else "robot"
         )
@@ -158,7 +168,25 @@ class Bridge(WorkerProcess, Node):
         if not all(math.isfinite(v) for v in values):
             raise ValueError("Non-finite velocity command")
         with self.lock:
-            self.command = values
+            self.command = [0.0] * 3 if self.operator_cmd_overridden else values
+
+    def set_ground_override(self, enabled):
+        with self.lock:
+            if self.operator_cmd_overridden != enabled:
+                self.operator_cmd_overridden = enabled
+                # Discard commands on both edges; only the next incoming
+                # Operator cmd after release may restore commanded travel.
+                self.command = [0.0] * 3
+                self.publish_operator_cmd_locked()
+
+    def publish_operator_cmd_locked(self):
+        message = Twist()
+        message.linear.x, message.linear.y, message.angular.z = self.command
+        self.effective_command_pub.publish(message)
+
+    def publish_operator_cmd(self):
+        with self.lock:
+            self.publish_operator_cmd_locked()
 
     def latest(self, payload):
         # Keep visualization independently: physics feedback uses a latest-only queue.
@@ -216,6 +244,10 @@ class Bridge(WorkerProcess, Node):
                 if self.backend == "hardware":
                     request = self.physical.snapshot(command)
                     if request is not None:
+                        # snapshot may have changed the Ground tracker gate.
+                        # Use the same effective command for both consumers.
+                        with self.lock:
+                            request["command"] = list(self.command)
                         preview_only = request.pop("preview_only", False)
                         self.request_started = time.monotonic()
                         self.process.stdin.write(
@@ -356,6 +388,13 @@ class Bridge(WorkerProcess, Node):
             errors.stamp = message.stamp
             self.error_pub.publish(errors)
         self.last_feedback = sample_time
+
+    def close(self):
+        try:
+            super().close()
+        finally:
+            if self.physical is not None:
+                self.physical.close()
 
 
 def main(args=None):

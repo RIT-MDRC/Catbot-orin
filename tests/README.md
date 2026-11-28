@@ -1,6 +1,6 @@
 # Tests
 
-Run `uv run --locked --project external/Catbot/tests python -m pytest -m 'not ros'`
+Run `uv run --locked --project external/Catbot/tests --with ./src/catbot_sim python -m pytest -m 'not ros'`
 for pure scenario helpers, randomized settings validation, mapping contract and
 real subprocess supervision checks. CI also runs Catbot's behavioral and policy
 suites from the pinned submodule and enforces its per-file coverage floors.
@@ -65,29 +65,32 @@ exercises the real ROS start/preview/save/cancel flow with synthetic depth, TF,
 encoder and supervisor publishers, including policy/fault/motion interlocks.
 It is required in the ROS CI job and does not contact physical hardware.
 
-`test_ground.py` verifies that camera motion/depth recover the same world floor
-without a manual height, rejects invalid depth and checks stopped-state gating.
-The ROS scenario suite also verifies that depth reference changes update model
-TF and body-height feedback together, freeze during policy operation, and retain
-the previous reference after rejected depth.
+`test_ground.py` uses real Open3D plane detection against synthetic floor,
+wall and person point clouds, including a visible minority floor and complete
+obstruction. It checks startup consensus, large and accumulated drift, continuous
+slow drift during verification, repeated corrections, duplicate frames, gaps,
+manual reset, and obstruction warning/error/recovery transitions.
+`test_ground_worker.py` exercises the real isolated estimator, recovery after a
+child exit, reuse after an invalid scene, and process cleanup.
+`test_physical_ground.py` doubles ROS boundaries to check retained feedback
+correction during reset, ignored pre-reset work, asynchronous fitting and stale
+depth. These are software checks, not learned standing or ZED hardware evidence.
 
+The ROS scenario regression uses capture-time TF with immediate and delayed
+depth. It checks first acquisition while the Policy worker is active, synchronized
+TF/body-height corrections, live reset through the real service, uninterrupted
+otherwise-valid feedback during reset/obstruction, automatic recovery, and
+unchanged joint timestamp rejection. Catbot's supervisor ROS regression checks
+that Ground tracker errors appear in status while the Pi gate can remain running.
 
-Ground fitting uses depth-capture TF for optical, camera and IMU frames. A
-processed depth image may be up to `ground_depth_timeout` (default 0.75 s) old;
-CameraInfo is calibration and must match its frame, dimensions and projection,
-but need not share its timestamp. Control IMU/odometry/joint freshness remains
-unchanged. The floor region is a two-metre square centered on the historical body
-position, excluding distant scene clutter while retaining the 80% inlier, 15 mm
-RMS, broad-support and height-jump gates. Before the first accepted fit, a
-default-aligned model preview is published while policy feedback remains blocked;
-rejected later fits hold the last accepted reference. `/simulation/metrics`
-includes `feedback_detail` with the current input, TF or ground blocker.
-The ground ROS regression exercises delayed depth against newer control samples,
-rejects expired depth and verifies recovery without restarting the node.
-
-Initial and subsequent floor fitting require fresh stopped-policy and
-no-motor-script confirmation. Until that confirmation is available, the model
-uses its existing default or last accepted floor.
+The dedicated estimator samples at most 4000 nearby points and runs outside the
+ROS interpreter. Depth can be up to `ground_depth_timeout` (0.75 s) old at
+submission and completion; CameraInfo must match projection/frame/dimensions but
+need not have the same timestamp. Control sensor freshness remains unchanged.
+The filter verifies five distinct frames over two seconds, extends repeated
+correction verification to four seconds, and inhibits Operator cmd rather than
+stopping the Policy worker. First acquisition blocks feedback; subsequent reset
+retains the existing correction and publishes explicit verification status.
 
 The physical model preview also tolerates an out-of-sync Pi joint clock when
 joint messages arrive freshly, are valid, and IMU/odometry timestamps agree.

@@ -46,9 +46,10 @@ startup_timeout: 120.0
 sensor_timeout: 0.25
 sensor_max_skew: 0.1
 ground_height_offset: 0.35
-# Fit depth while the policy is stopped and use the same ground for model TF and
-# policy height. Until a reliable plane is available, show only a default-aligned
-# model preview and hold policy feedback.
+# Continuously fit depth, sharing the floor correction between model TF and
+# Policy feedback. Only first acquisition blocks feedback; live reset retains it.
+# Large shifts need five frames / 2 s (4 s after a correction within 10 s).
+# Obstruction warns immediately and overrides Operator cmd to zero after 5 s.
 estimate_ground_from_depth: true
 # Optional tape-measure override; disable depth grounding before enabling this.
 # Zero uses depth for camera mount calibration as well.

@@ -1,29 +1,48 @@
-"""Depth-derived height of the horizontal model floor beneath the robot."""
+"""Depth-derived Ground tracker with bounded verification and live reset."""
 
 import math
+import time
 from collections import deque
 from statistics import median
 
 import numpy as np
 
-from catbot_sim.camera_calibration import depth_points, fit_ground, rotation
+from catbot_sim.camera_calibration import depth_points, rotation
+
+GROUND_FILTER_DEFAULTS = {
+    "ground_filter_window": 5,
+    "ground_filter_alpha": 0.2,
+    "ground_max_jump": 0.05,
+    "ground_reacquire_samples": 5,
+    "ground_reacquire_seconds": 2.0,
+    "ground_reacquire_tolerance_m": 0.01,
+    "ground_reacquire_max_gap_seconds": 1.5,
+    "ground_repeat_window_seconds": 10.0,
+    "ground_repeat_verification_seconds": 4.0,
+    "ground_obstruction_grace_seconds": 5.0,
+    "ground_max_drift_rate_m_s": 0.05,
+}
 
 
-def ground_updates_allowed(status, age):
-    """Only refine an established reference while the Pi confirms policy is stopped."""
-    return (
-        isinstance(status, dict)
-        and 0 <= age <= 0.5
-        and status.get("orin_policy_active") is False
-        and status.get("mode") not in ("running", "ready")
-        and status.get("script") == ""
-    )
+class GroundReacquiring(ValueError):
+    """A valid plane needs more independent observations before adoption."""
 
 
 def ground_reference(
-    image, info, world_quaternion, world_position, body_position, gravity_up=None
+    image,
+    info,
+    world_quaternion,
+    world_position,
+    body_position,
+    gravity_up=None,
+    fit=None,
 ):
-    """Locate a level floor in world coordinates without a supplied camera height."""
+    """Find nearby level floor even when foreground objects dominate depth."""
+    if fit is None:
+        from catbot_sim.ground_fit import floor_plane
+
+        fit = floor_plane
+
     world_rotation = rotation(world_quaternion)
     world_position = np.asarray(world_position, dtype=float)
     body_position = np.asarray(body_position, dtype=float)
@@ -34,97 +53,312 @@ def ground_reference(
         or not np.isfinite(body_position).all()
     ):
         raise ValueError("Invalid floor reference position")
-    points = depth_points(image, info)
-    world = points @ world_rotation.T + world_position
-    points = points[
-        (world[:, 2] < world_position[2] - 0.08)
-        # Fit the floor around the robot, not distant walls/furniture below
-        # camera height. Keep both horizontal axes bounded in world coordinates.
-        & (np.max(np.abs(world[:, :2] - body_position[:2]), axis=1) < 1.0)
-    ]
     up = np.array(
         [0.0, 0.0, 1.0] if gravity_up is None else gravity_up, dtype=float, copy=True
     )
     if up.shape != (3,) or not np.isfinite(up).all() or np.linalg.norm(up) < 1e-6:
-        raise ValueError("Invalid IMU gravity anchor")
+        raise ValueError("Invalid gravity anchor")
     up /= np.linalg.norm(up)
-    if gravity_up is None:
-        normal, offset, quality = fit_ground(points, world_rotation.T @ up)
-    else:
-        if len(points) < 100:
-            raise ValueError("Not enough valid floor depth")
-        normal = world_rotation.T @ up
-        offset = -float(np.median(points @ normal))
-        if not 0.08 < offset < 1.5:
-            raise ValueError("Detected plane is not plausible ground below the camera")
-        residual = np.abs(points @ normal + offset)
-        inliers = points[residual < 0.012]
-        if len(inliers) < 100:
-            raise ValueError("Not enough floor inliers")
-        centered = inliers - inliers.mean(axis=0)
-        # Preserve the broad-patch guard without an unconstrained plane fit.
-        variance = np.linalg.eigvalsh(centered.T @ centered / len(centered))
-        if variance[1] < 0.03**2:
-            raise ValueError("Ground points do not span a plane")
-        quality = {
-            "inlier_fraction": float(np.mean(residual < 0.012)),
-            "rms_m": float(np.sqrt(np.mean(np.minimum(residual, 0.1) ** 2))),
-        }
-    if quality["inlier_fraction"] < 0.8 or quality["rms_m"] > 0.015:
-        raise ValueError(
-            "Marginal or occluded floor; holding previous reference "
-            f"(inliers {quality['inlier_fraction']:.0%}, "
-            f"RMS {quality['rms_m'] * 1000:.1f} mm)"
-        )
-    world_normal = world_rotation @ normal
-    if world_normal[2] < math.cos(math.radians(10)):
-        raise ValueError("Observed floor is not approximately level")
-    world_offset = offset - float(world_normal @ world_position)
-    height_offset = float(
-        (world_offset + world_normal[:2] @ body_position[:2]) / world_normal[2]
-    )
+    if up[2] < math.cos(math.radians(10)):
+        raise ValueError("Ground tracker requires a gravity-aligned world frame")
+    points = depth_points(image, info) @ world_rotation.T + world_position
+    points = points[
+        (points[:, 2] < world_position[2] - 0.08)
+        & (points[:, 2] > world_position[2] - 1.5)
+        & (np.max(np.abs(points[:, :2] - body_position[:2]), axis=1) < 1.0)
+    ]
+    points = points[:: max(1, math.ceil(len(points) / 4000))]
+    normal, offset, quality = fit(points, up)
+    camera_height = float(normal @ world_position + offset)
+    if not 0.08 < camera_height < 1.5:
+        raise ValueError("Detected plane is not plausible ground below the camera")
     quality.update(
-        camera_height_m=float(offset / world_normal[2]),
-        tilt_degrees=math.degrees(math.acos(float(np.clip(world_normal[2], -1, 1)))),
+        camera_height_m=camera_height,
+        tilt_degrees=math.degrees(math.acos(float(np.clip(normal[2], -1, 1)))),
     )
-    return height_offset, quality
+    return float((offset + normal[:2] @ body_position[:2]) / normal[2]), quality
 
 
 class GroundFilter:
-    """Hold the last confident plane, reject jumps, median then EMA accepted fits."""
+    """Keep usable output while verifying startup/replacement fits separately."""
 
-    def __init__(self, window=5, alpha=0.2, max_jump=0.05):
+    def __init__(
+        self,
+        window=5,
+        alpha=0.2,
+        max_jump=0.05,
+        reacquire_samples=5,
+        reacquire_seconds=2.0,
+        reacquire_tolerance_m=0.01,
+        reacquire_max_gap_seconds=1.5,
+        repeat_window_seconds=10.0,
+        repeat_verification_seconds=4.0,
+        max_drift_rate_m_s=0.05,
+    ):
         if (
-            window < 1
+            type(window) is not int
+            or window < 1
+            or type(reacquire_samples) is not int
+            or reacquire_samples < 2
             or not 0 < alpha <= 1
-            or not math.isfinite(max_jump)
-            or max_jump <= 0
+            or not all(
+                not isinstance(v, bool) and math.isfinite(v) and v > 0
+                for v in (
+                    max_jump,
+                    reacquire_seconds,
+                    reacquire_tolerance_m,
+                    reacquire_max_gap_seconds,
+                    repeat_window_seconds,
+                    repeat_verification_seconds,
+                    max_drift_rate_m_s,
+                )
+            )
+            or repeat_verification_seconds < reacquire_seconds
         ):
             raise ValueError("Invalid ground filter settings")
         self.values = deque(maxlen=window)
         self.alpha, self.max_jump = alpha, max_jump
-        self.height = None
+        self.height = self.anchor = None
         self.confidence = 0.0
+        self.reacquire_samples = reacquire_samples
+        self.reacquire_seconds = reacquire_seconds
+        self.reacquire_tolerance_m = reacquire_tolerance_m
+        self.reacquire_max_gap_seconds = reacquire_max_gap_seconds
+        self.repeat_window_seconds = repeat_window_seconds
+        self.repeat_verification_seconds = repeat_verification_seconds
+        self.max_drift_rate = max_drift_rate_m_s
+        self.candidates = deque(maxlen=reacquire_samples)
+        self.candidate_started = self.candidate_anchor = None
+        self.last_observation = self.last_large_at = None
+        self.required_seconds = reacquire_seconds
+        self.resetting = False
+        self.reacquired = False
+        self.last_correction = 0.0
+        self.contradictions = 0
 
-    def update(self, height, quality):
-        confidence = quality["inlier_fraction"]
-        if (
-            not math.isfinite(height)
-            or not math.isfinite(confidence)
-            or not 0.8 <= confidence <= 1
-            or not math.isfinite(quality["rms_m"])
-            or quality["rms_m"] < 0
-            or quality["rms_m"] > 0.015
-        ):
-            raise ValueError("Low confidence ground fit")
-        if self.height is not None and abs(height - self.height) > self.max_jump:
-            raise ValueError("Ground height jump rejected")
-        self.values.append(height)
-        target = median(self.values)
-        self.height = (
-            target
-            if self.height is None
-            else (1 - self.alpha) * self.height + self.alpha * target
+    @property
+    def override(self):
+        return self.height is None or self.resetting or len(self.candidates) >= 2
+
+    def clear_pending(self):
+        self.candidates.clear()
+        self.candidate_started = self.candidate_anchor = None
+
+    def reset(self):
+        """Forget evidence, retain the correction feeding the Policy worker."""
+        self.clear_pending()
+        self.values.clear()
+        self.confidence = 0.0
+        self.resetting = True
+        self.reacquired = False
+
+    def missing(self):
+        self.clear_pending()
+        self.confidence = 0.0
+        self.contradictions = 0
+
+    def pending_status(self):
+        elapsed = (
+            self.candidates[-1][0] - self.candidate_started if self.candidates else 0.0
         )
-        self.confidence = confidence
+        return {
+            "samples": len(self.candidates),
+            "required_samples": self.reacquire_samples,
+            "elapsed_seconds": elapsed,
+            "required_seconds": self.required_seconds,
+            "candidate_ground_world_z": -median(v for _, v in self.candidates)
+            if self.candidates
+            else None,
+        }
+
+    def update(self, height, quality, *, now=None):
+        now = time.monotonic() if now is None else now
+        self.reacquired = False
+        score = quality.get("confidence", quality["inlier_fraction"])
+        if (
+            not math.isfinite(now)
+            or not math.isfinite(height)
+            or not math.isfinite(score)
+            or not 0.5 <= score <= 1
+            or not math.isfinite(quality["rms_m"])
+            or not 0 <= quality["rms_m"] <= 0.015
+        ):
+            self.missing()
+            raise ValueError("Low confidence ground fit")
+        if self.last_observation is not None and now <= self.last_observation:
+            raise GroundReacquiring("Awaiting a distinct, newer depth frame")
+        self.last_observation = now
+        shifted = self.height is not None and (
+            abs(height - self.height) > self.max_jump
+            or abs(height - self.anchor) > self.max_jump
+        )
+        self.contradictions = self.contradictions + 1 if shifted else 0
+        if self.contradictions >= 2:
+            self.resetting = True
+        if self.height is None or self.resetting or shifted:
+            consistent, _ = self.consensus([*self.candidates, (now, height)])
+            if self.candidates and (
+                now - self.candidates[-1][0] > self.reacquire_max_gap_seconds
+                or not consistent
+            ):
+                self.clear_pending()
+            if not self.candidates:
+                self.candidate_started, self.candidate_anchor = now, height
+                self.required_seconds = (
+                    self.repeat_verification_seconds
+                    if self.last_large_at is not None
+                    and now - self.last_large_at <= self.repeat_window_seconds
+                    else self.reacquire_seconds
+                )
+            self.candidates.append((now, height))
+            if self.height is not None and len(self.candidates) >= 2:
+                self.resetting = True
+            elapsed = now - self.candidate_started
+            progress = min(
+                len(self.candidates) / self.reacquire_samples,
+                elapsed / self.required_seconds,
+                1.0,
+            )
+            self.confidence = score * progress
+            if (
+                len(self.candidates) < self.reacquire_samples
+                or elapsed < self.required_seconds
+            ):
+                raise GroundReacquiring(
+                    "Verifying floor; retaining previous correction"
+                    if self.height is not None
+                    else "Acquiring first floor"
+                )
+            _, target = self.consensus(list(self.candidates))
+            previous = self.height
+            self.last_correction = target - previous if previous is not None else 0.0
+            if previous is not None and (
+                shifted or abs(target - self.anchor) > self.max_jump
+            ):
+                self.last_large_at = now
+            self.height = self.anchor = target
+            self.confidence = score
+            self.values.clear()
+            self.values.append(target)
+            self.clear_pending()
+            self.resetting = False
+            self.contradictions = 0
+            self.reacquired = True
+        else:
+            self.clear_pending()
+            self.values.append(height)
+            previous = self.height
+            self.height = (1 - self.alpha) * self.height + self.alpha * median(
+                self.values
+            )
+            self.last_correction = self.height - previous
+            self.confidence = score
         return self.height
+
+    def consensus(self, samples):
+        """Median pairwise slope tolerates ongoing drift without extrapolation."""
+        if len(samples) == 1:
+            return True, samples[0][1]
+        origin = samples[-1][0]
+        slopes = [
+            (b - a) / (tb - ta)
+            for i, (ta, a) in enumerate(samples)
+            for tb, b in samples[i + 1 :]
+        ]
+        slope = median(slopes)
+        target = median(value - slope * (stamp - origin) for stamp, value in samples)
+        residual = max(
+            abs(value - target - slope * (stamp - origin)) for stamp, value in samples
+        )
+        return abs(
+            slope
+        ) <= self.max_drift_rate and residual <= self.reacquire_tolerance_m, target
+
+
+class GroundTracker:
+    """Tracking status and obstruction episodes, separate from feedback validity."""
+
+    def __init__(self, *, grace_seconds=5.0, **settings):
+        if not math.isfinite(grace_seconds) or grace_seconds <= 0:
+            raise ValueError("Invalid ground obstruction grace period")
+        self.filter = GroundFilter(**settings)
+        self.grace_seconds = grace_seconds
+        self.failure_started = None
+        self.error_reported = False
+        self.error = ""
+        self.detail = "Acquiring first floor"
+        self.events = []
+
+    def reset(self):
+        self.filter.reset()
+        self.failure_started = None
+        self.error_reported = False
+        self.detail = "Manual reset; verifying fresh floor measurements"
+        self.error = ""
+        self.events.append(("info", self.detail))
+
+    def unavailable(self, reason, now):
+        self.filter.missing()
+        self.error = reason
+        self.detail = reason + (
+            "; retaining previous correction" if self.filter.height is not None else ""
+        )
+        if self.failure_started is None:
+            self.failure_started = now
+            self.events.append(
+                ("warning", "Ground tracker floor unavailable: " + reason)
+            )
+        if now - self.failure_started >= self.grace_seconds and not self.error_reported:
+            self.error_reported = True
+            self.filter.reset()
+            self.events.append(
+                ("error", "Ground tracker obstruction grace period expired: " + reason)
+            )
+
+    def observe(self, height, quality, now):
+        try:
+            self.filter.update(height, quality, now=now)
+        except GroundReacquiring as error:
+            self.detail = str(error)
+        except (ValueError, KeyError, TypeError) as error:
+            self.unavailable(str(error), now)
+            return
+        else:
+            self.detail = "Tracking floor"
+            if self.filter.reacquired:
+                self.events.append(
+                    ("info", "Ground tracker floor verified; tracking active")
+                )
+        if self.failure_started is not None:
+            self.events.append(("info", "Ground tracker floor visible again"))
+        self.failure_started = None
+        self.error_reported = False
+        self.error = ""
+
+    def status(self, now):
+        pending = self.filter.resetting or bool(self.filter.candidates)
+        return {
+            "state": "error"
+            if self.error_reported
+            else "resetting"
+            if self.filter.resetting
+            else "starting"
+            if self.filter.height is None
+            else "resetting"
+            if pending
+            else "active",
+            "confidence_percent": round(100 * self.filter.confidence, 1),
+            "correction_cm": 100 * self.filter.last_correction,
+            "ground_world_z": -self.filter.height
+            if self.filter.height is not None
+            else None,
+            "error": self.error,
+            "detail": self.detail,
+            "using_previous_correction": self.filter.height is not None
+            and (pending or self.failure_started is not None),
+            "operator_cmd_overridden": self.filter.override or self.error_reported,
+            "obstruction_seconds": max(0.0, now - self.failure_started)
+            if self.failure_started is not None
+            else 0.0,
+            **self.filter.pending_status(),
+        }

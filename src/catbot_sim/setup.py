@@ -8,7 +8,7 @@ setup(
         ("share/ament_index/resource_index/packages", ["resource/catbot_sim"]),
         ("share/catbot_sim", ["package.xml"]),
     ],
-    install_requires=["setuptools"],
+    install_requires=["setuptools", "numpy", "open3d==0.20.0"],
     license="MIT",
     maintainer="Catbot",
     maintainer_email="hiroto125takeuchi@gmail.com",

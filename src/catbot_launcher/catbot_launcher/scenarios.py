@@ -11,6 +11,7 @@ import yaml
 from catbot_policy.artifacts import available_models, resolve_downloaded
 from catbot_policy.configuration import POLICY_PARAMETERS
 from catbot_policy.worker_launch import WorkerLaunchSpec
+from catbot_sim.ground import GROUND_FILTER_DEFAULTS
 from catbot_supervisor.rpi_configuration import RPI_DEFAULTS
 from foundation.configuration import FOUNDATION_DEFAULTS
 
@@ -51,6 +52,8 @@ BRIDGE_KEYS = (
     "imu_topic",
     "odom_topic",
     "contact_topic",
+    "ground_depth_timeout",
+    *GROUND_FILTER_DEFAULTS,
 )
 
 
@@ -157,6 +160,9 @@ def build_launch(default_scenario="physical_orin"):
     defaults.setdefault("world_frame", "map")
     defaults.setdefault("camera_ground_height", 0.0)
     defaults.setdefault("estimate_ground_from_depth", False)
+    defaults.setdefault("ground_depth_timeout", 0.75)
+    for key, value in GROUND_FILTER_DEFAULTS.items():
+        defaults.setdefault(key, value)
     defaults.setdefault("camera_height_frame", "{camera_name}_camera_center")
     defaults.setdefault("enable_camera_calibration", True)
     defaults.setdefault("camera_calibration_file", "")
@@ -356,6 +362,10 @@ def build_launch(default_scenario="physical_orin"):
                 )
             else:
                 policy_parameters.update(
+                    operator_cmd_topic="/policy/effective_cmd_vel",
+                    ground_status_enabled=values["estimate_ground_from_depth"],
+                )
+                policy_parameters.update(
                     {
                         "scenario": name,
                         **{
@@ -440,6 +450,10 @@ def build_launch(default_scenario="physical_orin"):
                         ],
                         "--policy-ros-python",
                         values["remote_policy_ros_python"],
+                        "--operator-cmd-topic",
+                        "/policy/effective_cmd_vel"
+                        if backend == "hardware"
+                        else "/policy/cmd_vel",
                         "--role",
                         remote_role,
                         "--host",

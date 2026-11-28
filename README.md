@@ -12,6 +12,9 @@ cd /home/catbot/projects/ros2_ws
 git submodule update --init external/Catbot external/catbot_sim_rollout
 source /opt/ros/humble/setup.bash
 rosdep install --from-paths src --ignore-src -r -y
+# Install the pinned Open3D dependency in Humble's Python environment.
+sudo apt-get install libgl1 libegl1
+/usr/bin/python3 -m pip install --user ./src/catbot_sim
 colcon build --symlink-install
 source install/setup.bash
 ```

@@ -2,8 +2,10 @@
 
 import json
 import math
+import threading
 import time
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 
 from geometry_msgs.msg import PoseStamped, TransformStamped, Vector3Stamped
 from nav_msgs.msg import Odometry
@@ -11,6 +13,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, Image, Imu
 from std_msgs.msg import String, UInt8MultiArray
+from std_srvs.srv import Trigger
 from tf2_ros import (
     Buffer,
     StaticTransformBroadcaster,
@@ -18,8 +21,9 @@ from tf2_ros import (
     TransformListener,
 )
 
-from catbot_interfaces.msg import BodyKinematicState, SupervisorStatus
-from catbot_sim.ground import GroundFilter, ground_reference, ground_updates_allowed
+from catbot_interfaces.msg import BodyKinematicState
+from catbot_sim.ground import GROUND_FILTER_DEFAULTS, GroundTracker, ground_reference
+from catbot_sim.ground_worker import GroundEstimator
 from catbot_sim.sensor_timing import align_samples
 
 
@@ -56,7 +60,7 @@ def xyz(value):
 
 
 class PhysicalInputs:
-    def __init__(self, node, mapping):
+    def __init__(self, node, mapping, command_override=None):
         self.node, self.mapping = node, mapping
         self.samples = {}
         self.sample_history = {name: deque(maxlen=128) for name in ("imu", "joints")}
@@ -65,8 +69,12 @@ class PhysicalInputs:
         self.last_snapshot = None
         self.published_ground_height = None
         self.last_ground_attempt = float("-inf")
-        self.ground_filter = GroundFilter()
-        self.ground_frozen = False
+        self.ground_lock = threading.RLock()
+        self.command_override = command_override or (lambda enabled: None)
+        self.ground_future = None
+        self.ground_generation = 0
+        self.last_ground_stamp = 0
+        self.last_ground_report = float("-inf")
         self.blocked_reason = "Waiting for IMU, odometry and joint states"
         self.ground_detail = "Waiting for depth ground reference"
 
@@ -81,6 +89,17 @@ class PhysicalInputs:
         self.height = float(param("ground_height_offset", 0.35))
         self.estimate_ground = bool(param("estimate_ground_from_depth", False))
         self.ground_ready = not self.estimate_ground
+        settings = {
+            key.removeprefix("ground_"): param(key, value)
+            for key, value in GROUND_FILTER_DEFAULTS.items()
+        }
+        self.ground_tracker = GroundTracker(
+            window=settings.pop("filter_window"),
+            alpha=settings.pop("filter_alpha"),
+            grace_seconds=settings.pop("obstruction_grace_seconds"),
+            **settings,
+        )
+        self.ground_filter = self.ground_tracker.filter
         self.camera_ground_height = float(param("camera_ground_height", 0.0))
         self.camera_height_frame = str(param("camera_height_frame", ""))
         self.threshold = float(param("contact_height", 0.02))
@@ -129,12 +148,19 @@ class PhysicalInputs:
             Vector3Stamped, "/body/state/linear_acceleration", 1
         )
         if self.estimate_ground:
+            self.ground_estimator = GroundEstimator()
+            self.ground_executor = ThreadPoolExecutor(
+                max_workers=1, thread_name_prefix="ground-depth"
+            )
             self.ground_status = node.create_publisher(
-                String, "/camera/ground/status", 1
+                String,
+                "/camera/ground/status",
+                QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
             )
             self.ground_pose = node.create_publisher(
                 PoseStamped, "/camera/ground/reference", 1
             )
+            node.create_service(Trigger, "/camera/ground/reset", self.reset_ground)
             for key, message, topic, qos in (
                 (
                     "depth",
@@ -147,12 +173,6 @@ class PhysicalInputs:
                     CameraInfo,
                     param("camera_info_topic", "/zed/zed_node/depth/camera_info"),
                     QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT),
-                ),
-                (
-                    "supervisor",
-                    SupervisorStatus,
-                    "/rpi/supervisor/status",
-                    QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
                 ),
             ):
                 node.create_subscription(
@@ -199,117 +219,170 @@ class PhysicalInputs:
             if name in self.sample_history:
                 self.sample_history[name].append(sample)
 
-    def update_ground(self, samples, odom, now):
-        """Update the same offset used by model TF and policy height, never during policy motion."""
-        allowed = False
-        if "supervisor" in samples:
-            status, received = samples["supervisor"]
-            allowed = ground_updates_allowed(
-                {
-                    "mode": status.mode,
-                    "script": status.script,
-                    "orin_policy_active": status.orin_policy_active,
-                },
-                now - received,
+    def reset_ground(self, request, response):
+        with self.ground_lock:
+            self.ground_generation += 1
+            self.ground_tracker.reset()
+            # A reset must see new depth, not reuse a previously captured frame.
+            self.last_ground_stamp = max(
+                self.last_ground_stamp, self.node.get_clock().now().nanoseconds
             )
-        if not allowed:
-            self.ground_detail = "Policy active, motor script running, or stopped-state confirmation unavailable"
-            if not self.ground_frozen:
-                report = {
-                    "state": "frozen" if self.ground_ready else "waiting",
-                    "detail": self.ground_detail,
-                }
-                if self.ground_ready:
-                    report["ground_world_z"] = -self.height
-                self.ground_status.publish(String(data=json.dumps(report)))
-                self.ground_frozen = True
-            return
-        self.ground_frozen = False
-        if now - self.last_ground_attempt < 0.5:
-            return
-        self.last_ground_attempt = now
-        try:
-            if "depth" not in samples or "intrinsics" not in samples:
-                raise ValueError("Waiting for depth and camera intrinsics")
-            image, received = samples["depth"]
-            info = samples["intrinsics"][0]
-            captured = Time.from_msg(image.header.stamp)
-            age = (
-                self.node.get_clock().now().nanoseconds - captured.nanoseconds
-            ) * 1e-9
-            if (
-                captured.nanoseconds <= 0
-                or not 0 <= now - received <= self.ground_depth_timeout
-                or not -self.skew <= age <= self.ground_depth_timeout
-            ):
-                raise ValueError("Depth image is stale or its clock is out of sync")
-            # CameraInfo describes calibration, not a synchronized pose sample.
-            # depth_points validates its frame, dimensions and projection. Resolve
-            # every moving transform at capture time instead of comparing delayed
-            # depth against independently arriving, newer odometry/IMU messages.
-            frame = self.world_frame or odom.header.frame_id
-            transform = self.tf_buffer.lookup_transform(
-                frame, image.header.frame_id, captured
-            ).transform
-            camera = self.tf_buffer.lookup_transform(
-                frame, odom.child_frame_id, captured
-            ).transform
-            camera_q = camera.rotation
-            body_q = multiply(
-                normalized([camera_q.w, camera_q.x, camera_q.y, camera_q.z]),
-                inverse(self.camera_rotation),
+            self.publish_ground_status(time.monotonic(), force=True)
+        response.success = True
+        response.message = "Ground tracker reset accepted; verifying fresh depth while retaining previous correction"
+        return response
+
+    def close(self):
+        if self.estimate_ground:
+            self.ground_executor.shutdown(wait=True, cancel_futures=True)
+            self.ground_estimator.close()
+
+    def fit_ground_sample(self, samples):
+        """Expensive depth/TF work is isolated from fresh control feedback."""
+        odom = samples["odom"][0]
+        image = samples["depth"][0]
+        info = samples["intrinsics"][0]
+        captured = Time.from_msg(image.header.stamp)
+        frame = self.world_frame or odom.header.frame_id
+        transform = self.tf_buffer.lookup_transform(
+            frame, image.header.frame_id, captured
+        ).transform
+        camera = self.tf_buffer.lookup_transform(
+            frame, odom.child_frame_id, captured
+        ).transform
+        q = camera.rotation
+        body_q = multiply(
+            normalized([q.w, q.x, q.y, q.z]), inverse(self.camera_rotation)
+        )
+        body_position = [
+            p - o
+            for p, o in zip(
+                xyz(camera.translation), rotate(body_q, self.camera_offset), strict=True
             )
-            body_position = [
-                p - o
-                for p, o in zip(
-                    xyz(camera.translation),
-                    rotate(body_q, self.camera_offset),
-                    strict=True,
+        ]
+        q = transform.rotation
+        # The configured world/map is gravity aligned. Instantaneous specific
+        # force is not gravity during walking, so never fix the normal to it.
+        height, quality = ground_reference(
+            image,
+            info,
+            [q.w, q.x, q.y, q.z],
+            xyz(transform.translation),
+            body_position,
+            gravity_up=[0.0, 0.0, 1.0],
+            fit=self.ground_estimator.fit,
+        )
+        return height, quality, body_position, frame, image.header.stamp
+
+    def publish_ground_status(self, now, *, force=False):
+        report = self.ground_tracker.status(now)
+        self.ground_detail = report["detail"]
+        self.command_override(report["operator_cmd_overridden"])
+        logger = self.node.get_logger()
+        for level, message in self.ground_tracker.events:
+            # Humble associates severity with the call site, so keep separate
+            # static calls for each transition severity.
+            if level == "warning":
+                logger.warning(message)
+            elif level == "error":
+                logger.error(message)
+            else:
+                logger.info(message)
+        self.ground_tracker.events.clear()
+        if force or now - self.last_ground_report >= 0.2:
+            self.ground_status.publish(String(data=json.dumps(report, allow_nan=False)))
+            self.last_ground_report = now
+
+    def update_ground(self, samples, now):
+        """Always observe; fitting/reacquisition never depend on Policy worker state."""
+        with self.ground_lock:
+            if self.ground_future is not None and self.ground_future.done():
+                future, generation, observed = (
+                    self.ground_future,
+                    self.future_generation,
+                    self.future_observed,
                 )
-            ]
-            q = transform.rotation
-            imu = samples["imu"][0]
-            acceleration = xyz(imu.linear_acceleration)
-            magnitude = math.sqrt(sum(v * v for v in acceleration))
+                self.ground_future = None
+                if generation == self.ground_generation:
+                    try:
+                        result = future.result()
+                        if now - observed > self.ground_depth_timeout:
+                            raise ValueError(
+                                "Floor depth calculation expired; waiting for fresh depth"
+                            )
+                        height, quality, position, frame, stamp = result
+                        result_age = (
+                            self.node.get_clock().now().nanoseconds
+                            - Time.from_msg(stamp).nanoseconds
+                        ) * 1e-9
+                        if not -self.skew <= result_age <= self.ground_depth_timeout:
+                            raise ValueError(
+                                "Calculated floor depth is stale or out of sync"
+                            )
+                        self.ground_tracker.observe(height, quality, observed)
+                        if self.ground_filter.height is not None:
+                            self.height = self.ground_filter.height
+                            self.ground_ready = True
+                            reference = PoseStamped()
+                            reference.header.frame_id, reference.header.stamp = (
+                                frame,
+                                stamp,
+                            )
+                            reference.pose.position.x, reference.pose.position.y = (
+                                position[:2]
+                            )
+                            reference.pose.position.z = -self.height
+                            reference.pose.orientation.w = 1.0
+                            self.ground_pose.publish(reference)
+                    except (
+                        TransformException,
+                        ValueError,
+                        KeyError,
+                        TypeError,
+                        RuntimeError,
+                        ImportError,
+                    ) as error:
+                        self.ground_tracker.unavailable(str(error), now)
             if (
-                imu.linear_acceleration_covariance[0] < 0
-                or not 8.5 <= magnitude <= 11.0
+                self.ground_future is not None
+                and now - self.future_observed > self.ground_depth_timeout
             ):
-                raise ValueError("Stationary IMU gravity unavailable")
-            imu_tf = self.tf_buffer.lookup_transform(
-                frame, imu.header.frame_id, captured
-            ).transform.rotation
-            gravity_up = rotate(
-                [imu_tf.w, imu_tf.x, imu_tf.y, imu_tf.z],
-                [v / magnitude for v in acceleration],
-            )
-            height, quality = ground_reference(
-                image,
-                info,
-                [q.w, q.x, q.y, q.z],
-                xyz(transform.translation),
-                body_position,
-                gravity_up=gravity_up,
-            )
-            height = self.ground_filter.update(height, quality)
-            self.height, self.ground_ready = height, True
-            reference = PoseStamped()
-            reference.header.frame_id, reference.header.stamp = (
-                frame,
-                image.header.stamp,
-            )
-            reference.pose.position.x, reference.pose.position.y = body_position[:2]
-            reference.pose.position.z = -height
-            reference.pose.orientation.w = 1.0
-            self.ground_pose.publish(reference)
-            report = {"state": "tracking", "ground_world_z": -height, **quality}
-        except (TransformException, ValueError, KeyError, TypeError) as error:
-            report = {
-                "state": "holding" if self.ground_ready else "waiting",
-                "detail": str(error),
-            }
-        self.ground_detail = report.get("detail", "Ground reference ready")
-        self.ground_status.publish(String(data=json.dumps(report, allow_nan=False)))
+                self.ground_tracker.unavailable(
+                    "Waiting for a fresh completed floor calculation", now
+                )
+            try:
+                if (
+                    "depth" not in samples
+                    or "intrinsics" not in samples
+                    or "odom" not in samples
+                ):
+                    raise ValueError(
+                        "Waiting for depth, camera intrinsics and odometry"
+                    )
+                image, received = samples["depth"]
+                captured = Time.from_msg(image.header.stamp).nanoseconds
+                age = (self.node.get_clock().now().nanoseconds - captured) * 1e-9
+                if (
+                    captured <= 0
+                    or not 0 <= now - received <= self.ground_depth_timeout
+                    or not -self.skew <= age <= self.ground_depth_timeout
+                ):
+                    raise ValueError("Depth image is stale or its clock is out of sync")
+                if (
+                    self.ground_future is None
+                    and captured > self.last_ground_stamp
+                    and now - self.last_ground_attempt >= 0.5
+                ):
+                    self.last_ground_attempt = now
+                    self.last_ground_stamp = captured
+                    self.future_generation = self.ground_generation
+                    self.future_observed = received
+                    self.ground_future = self.ground_executor.submit(
+                        self.fit_ground_sample, samples
+                    )
+            except (ValueError, KeyError, TypeError) as error:
+                self.ground_tracker.unavailable(str(error), now)
+            self.publish_ground_status(now)
 
     def blocked(self, reason):
         self.blocked_reason = reason
@@ -317,9 +390,13 @@ class PhysicalInputs:
     def snapshot(self, command):
         with self.node.lock:
             samples = dict(self.samples)
-            history = {name: tuple(values) for name, values in self.sample_history.items()}
+            history = {
+                name: tuple(values) for name, values in self.sample_history.items()
+            }
         now = time.monotonic()
         samples = align_samples(samples, history, now, self.timeout)
+        if self.estimate_ground:
+            self.update_ground(samples, now)
         unavailable = [
             k
             for k in ("imu", "odom", "joints")
@@ -442,8 +519,6 @@ class PhysicalInputs:
                 return self.blocked("Waiting for camera-to-IMU mounting TF")
         offset_world = rotate(body_q, self.camera_offset)
         position = [p - o for p, o in zip(camera_position, offset_world, strict=True)]
-        if self.estimate_ground:
-            self.update_ground(samples, odom, now)
         position[2] += self.height
         angular = rotate(imu_rotation, xyz(imu.angular_velocity))
         # Odometry twist is in child_frame_id. Remove velocity due to the camera lever arm.

@@ -15,6 +15,10 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: '**/tests/uv.lock'
+      - name: Install Ground tracker native libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1 libegl1
       - name: Existing foundation and UI tests
         working-directory: external/Catbot
         run: uv run --locked --group dev python -m pytest src/foundation/test/test_actuator.py src/foundation/test/test_body_control.py src/foundation/test/test_body_state.py src/foundation/test/test_heartbeat_diagnostics.py src/foundation/test/test_odrive_position.py src/ui/test/test_policy_commands.py src/foundation/test/test_body_io.py src/catbot_supervisor/test --junitxml=foundation-tests.xml
@@ -25,7 +29,7 @@ jobs:
           uv run --locked --project tests python tests/check_coverage.py policy-coverage.json catbot_policy/runtime.py=92 catbot_policy/deployment.py=90
       - name: Orin pure functions and bridge supervision
         run: |
-          uv run --locked --project external/Catbot/tests python -m pytest -m 'not ros' \
+          uv run --locked --project external/Catbot/tests --with ./src/catbot_sim python -m pytest -m 'not ros' \
             --cov=catbot_launcher.scenarios --cov=catbot_sim.worker_process \
             --cov=catbot_sim.mapping --cov=catbot_sim.config --cov=catbot_sim.remote \
             --cov=catbot_sim.remote_supervisor --cov=catbot_sim.bridge \
@@ -53,8 +57,8 @@ jobs:
       - name: Install ROS test tools
         run: |
           apt-get update
-          apt-get install -y python3-pip python3-numpy python3-colcon-common-extensions ros-humble-geometry-msgs ros-humble-tf2-ros ros-humble-visualization-msgs ros-humble-diagnostic-msgs ros-humble-nav-msgs ros-humble-sensor-msgs ros-humble-std-srvs
-          python3 -m pip install pytest==8.4.2
+          apt-get install -y python3-pip python3-numpy python3-colcon-common-extensions ros-humble-geometry-msgs ros-humble-tf2-ros ros-humble-visualization-msgs ros-humble-diagnostic-msgs ros-humble-nav-msgs ros-humble-sensor-msgs ros-humble-std-srvs libgl1 libegl1
+          python3 -m pip install pytest==8.4.2 ./src/catbot_sim
       - name: Build adapters and generated interfaces
         shell: bash
         run: |

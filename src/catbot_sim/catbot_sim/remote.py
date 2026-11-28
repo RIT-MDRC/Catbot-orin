@@ -43,6 +43,7 @@ def main():
         default="auto",
     )
     parser.add_argument("--policy-ros-python", default="/usr/bin/python3")
+    parser.add_argument("--operator-cmd-topic", default="/policy/cmd_vel")
     parser.add_argument("--policy-worker-project", default="")
     parser.add_argument("--policy-uv-executable", default="uv")
     parser.add_argument("--policy-worker-timeout", type=float, default=2.0)
@@ -67,7 +68,12 @@ def main():
     args = parser.parse_args()
     try:
         rpi_arguments = json.loads(args.rpi_launch_arguments)
-        if not isinstance(rpi_arguments, dict) or set(rpi_arguments) - {*RPI_DEFAULTS, *FOUNDATION_DEFAULTS, "hardware_config_file", "protocol_config_file"}:
+        if not isinstance(rpi_arguments, dict) or set(rpi_arguments) - {
+            *RPI_DEFAULTS,
+            *FOUNDATION_DEFAULTS,
+            "hardware_config_file",
+            "protocol_config_file",
+        }:
             raise ValueError("Unknown Pi launch setting")
         if rpi_arguments and args.role != "supervisor":
             raise ValueError("Pi launch settings require supervisor role")
@@ -146,6 +152,7 @@ def main():
         }
         policy_parameters["simulation_mode"] = True
         invocation = [args.policy_ros_python, "-m", "catbot_policy.node", "--ros-args"]
+        invocation += ["-r", "/policy/cmd_vel:=" + args.operator_cmd_topic]
         for name, value in policy_parameters.items():
             invocation += ["-p", name + ":=" + json.dumps(value)]
         invocation += ["-r", "/simulation/contract:=/policy/contract"]
