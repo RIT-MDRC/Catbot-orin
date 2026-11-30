@@ -41,7 +41,7 @@ Pi status is `idle` (disarmed) until a script is explicitly requested. Service
 readiness does not mean that the robot has already been armed or calibrated.
 
 Import the pinned Catbot's
-`external/Catbot/src/catbot_supervisor/foxglove/operator-controls.json` into
+`external/Catbot/src/catbot_supervisor/foxglove/main-dashboard.json` into
 Foxglove (Layouts > Import from file). This is exported-layout JSON, not the SDK
 notebook format. Connect to `ws://<ORIN-IP>:8765` using the shared ROS domain and
 discovery settings. Then choose operations in Foxglove:
@@ -53,7 +53,7 @@ discovery settings. Then choose operations in Foxglove:
   parallel, then homes all knees and flexion/extension together
   (`flk, frk, blk, brk, flf, frf, blf, brf`). It waits for all eight to finish
   before arming them, then homes and arms back abduction. It
-  moves `flf, frf` to +30 degrees, waits for clearance confirmation, then homes
+  moves `flf, frf` to +30 degrees, waits for them to settle, then homes
   and arms `fla, fra`, then returns `flf, frf` together to 0 degrees and waits
   for settled measured feedback. Each homing group must fully return to IDLE before arming;
   the sequence ends in local holding with policy forwarding disabled. See the
