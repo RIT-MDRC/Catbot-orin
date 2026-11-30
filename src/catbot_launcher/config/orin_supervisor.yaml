@@ -1,7 +1,7 @@
 # Orin-owned service configuration. Pi body/scripts/link limits live on the Pi.
 supervisor_run_id: ''
 supervisor_git_commit: ''
-supervisor_clock_tolerance: 1.0
+supervisor_clock_tolerance: 0.05
 supervisor_max_temperature_c: 80.0
 supervisor_min_disk_free_bytes: 1073741824
 supervisor_disk_path: /

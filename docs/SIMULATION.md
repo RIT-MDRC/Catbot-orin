@@ -97,7 +97,12 @@ Defaults derive from the workspace paths:
 - `policy_bundle`: the same directory's `bundle` child for Orin inference.
 - `remote_policy_bundle`: `{remote_workspace}/src/catbot_policy/artifacts/selected/bundle`.
 - `mapping_file`: `{workspace}/default_mapping.json`; the remote mapping is inside
-  `{remote_workspace}/src/catbot_policy/catbot_policy/`. It remains provisional.
+  `{remote_workspace}/src/catbot_policy/catbot_policy/`. The Orin policy and
+  measured-state/body-model projection receive the same file. Defaults reverse
+  all knees, all flexion joints, and front abduction (`fla`, `fra`), retaining
+  rear abduction (`bla`, `bra`). Reversed knees use a -90-degree offset to keep
+  hardware logical zero at the existing model -90-degree pose. These remain
+  provisional deployment transforms; Foundation's motor inversion is separate.
 - `rollout_repository` and local/remote inference worker projects are derived from
   their workspace paths. Templates support references to other defaults, with
   unknown keys and cycles rejected.
@@ -523,8 +528,20 @@ never merely the commanded targets.
 The saved model provides primitive geometry and colors; capsules are rendered
 with cylinders and spheres. Infinite ground is shown as a finite patch. Textures
 and unsupported mesh types are not reproduced. Frames/poses refresh up to
-`visualization_rate` (30 Hz by default); markers repeat once per second for viewers
-that connect later. Stop/restart the session when changing odometry frames.
+`visualization_rate` (5 Hz in the scenario defaults). Motion is carried by TF;
+the marker geometry on `/body/model` repeats once per second for viewers that
+connect later. To request smoother 20 Hz motion, stop the current launch and run:
+
+```bash
+ros2 launch catbot_launcher physical_orin.launch.py visualization_rate:=20.0
+```
+
+The rate is passed to both the bridge's TF publisher and the kinematics worker's
+pose generation. It is independent of policy/control frequency. Fresh pose rate
+is also limited by measured feedback, the saved model's control timestep, and
+worker throughput. It is read at launch, so changing the ROS parameter alone does
+not rebuild the timer or change the worker's rate. Stop/restart the session when
+changing this rate or odometry frames.
 
 `/policy/metrics` uses `catbot_interfaces/msg/PolicyMetrics`, with directly plottable
 numeric fields such as `inference_p95_ms`, `round_trip_p99_ms`, and `published_hz`.
