@@ -84,8 +84,11 @@ Defaults derive from the workspace paths:
 - `run_directory`: `{workspace}/external/Catbot/src/catbot_policy/artifacts/selected`.
 - `policy_bundle`: the same directory's `bundle` child for Orin inference.
 - `remote_policy_bundle`: `{remote_workspace}/src/catbot_policy/artifacts/selected/bundle`.
-- `mapping_file`: `{workspace}/default_mapping.json`; the remote mapping is inside
-  `{remote_workspace}/src/catbot_policy/catbot_policy/`. It remains provisional.
+- `robot_profile` and optional `robot_calibration`: Catbot's shared hardware
+  description. Empty selects the packaged profile. Orin resolves it once and
+  forwards the same JSON to the local Policy worker and rollout worker, and to
+  the remote simulation policy. `mapping_file` is an explicit legacy alternative;
+  it cannot be combined with profile selection. There is no separate Orin default mapping.
 - `rollout_repository` and local/remote inference worker projects are derived from
   their workspace paths. Templates support references to other defaults, with
   unknown keys and cycles rejected.
@@ -109,7 +112,7 @@ ros2 launch catbot_launcher physical_orin.launch.py \
   policy_python:=auto \
   policy_ros_python:=/usr/bin/python3 \
   remote_user:=catbot remote_workspace:=/home/catbot/main \
-  body_to_camera_xyz:='[0.1, 0.0, 0.05]' ground_height_offset:=0.35
+  robot_calibration:=/home/robot/calibration.json ground_height_offset:=0.35
 ```
 
 Health is published on `/diagnostics` for Foxglove's Diagnostics panels; see the
@@ -354,9 +357,10 @@ velocity. The adapter subscribes to:
 - `contact_topic` (default `/body/state/foot_contacts`): optional `UInt8MultiArray`
   containing four 0/1 contacts in FL, FR, RL, RR order.
 
-Configure `body_from_camera_wxyz` for the odometry child frame, `body_from_imu_wxyz`
-for the IMU message frame, and `body_to_camera_xyz` for the camera lever arm in body
-coordinates. Defaults are identity rotation and zero translation; these are
+Configure `sensors.body_from_camera_wxyz` for the odometry child frame,
+`sensors.body_from_imu_wxyz` for the IMU message frame, and
+`sensors.body_to_camera_xyz` for the camera lever arm in body coordinates in the
+shared robot profile or calibration overlay. Defaults are identity rotation and zero translation; these are
 placeholders, not a measured camera mount. Base position, tilt, heading-frame
 velocity, body angular velocity and model-radian joint state are assembled using
 these transforms. Linear velocity includes the camera lever-arm correction.
@@ -423,3 +427,20 @@ unavailable ROS imports excluded; full ROS-dependent type resolution was not
 possible in this environment. No ROS nodes, simulator, camera,
 hardware, SSH workload or Foxglove session was started. Target package installation,
 calibration, DDS QoS/clock alignment and all four live scenarios remain unverified.
+
+## Shared runtime robot profiles
+
+Catbot owns the stdlib-only `catbot_description` package. Build it along with
+Foundation, policy and supervisor packages. See
+[the profile schema and calibration guide](../external/Catbot/src/catbot_description/README.md).
+Named joints project to Foundation device groups and policy mapping arrays;
+Orin does not maintain another calibration or mapping file.
+
+The Pi supervisor is started independently. Deploy the same profile and
+calibration to Pi and Orin and restart both after changes. Foundation publishes
+its resolved profile hash on `/body/description`. The physical bridge waits for
+a matching hash before projecting sensor feedback. Rollout startup verifies
+the same hash and mapping, and the Policy worker adapter checks profile identity
+with the provider contract. Existing checkpoint model and policy checks remain
+unchanged. Host I/O, network placement, world physics and checkpoint geometry
+retain their existing owners.

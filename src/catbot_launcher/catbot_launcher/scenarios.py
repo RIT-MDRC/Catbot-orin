@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from catbot_description import resolve_mapping
 from catbot_policy.artifacts import available_models, resolve_downloaded
 from catbot_policy.configuration import POLICY_PARAMETERS
 from catbot_policy.worker_launch import WorkerLaunchSpec
@@ -22,6 +23,9 @@ BRIDGE_KEYS = (
     "rollout_repository",
     "run_directory",
     "mapping_file",
+    "robot_profile",
+    "robot_calibration",
+    "robot_description",
     "device",
     "uv_executable",
     "command_timeout",
@@ -88,7 +92,11 @@ class ExpandedSettings(dict):
             raise ValueError(f"Unknown or cyclic launch template: {key}")
         self.active.add(key)
         try:
-            value = self.raw[key].format_map(self)
+            value = (
+                self.raw[key]
+                if key == "robot_description"
+                else self.raw[key].format_map(self)
+            )
         finally:
             self.active.remove(key)
         self[key] = value
@@ -122,6 +130,8 @@ def build_launch(default_scenario="physical_orin"):
         **yaml.safe_load(defaults_path.read_text()),
     }
     defaults.setdefault("camera_config", str(share / "config/zed_policy.yaml"))
+    for key in ("robot_profile", "robot_calibration", "robot_description"):
+        defaults.setdefault(key, "")
     defaults.setdefault("enable_camera", "auto")
     defaults.setdefault("enable_diagnostics", True)
     defaults.setdefault("diagnostics_stream_timeout", 2.0)
@@ -152,6 +162,20 @@ def build_launch(default_scenario="physical_orin"):
         for key, original in defaults.items():
             value = expanded[key]
             values[key] = decode_setting(original, value)
+        description = None
+        if not values["mapping_file"] or any(
+            values[key]
+            for key in ("robot_profile", "robot_calibration", "robot_description")
+        ):
+            _, description = resolve_mapping(
+                values["mapping_file"],
+                values["robot_profile"],
+                values["robot_calibration"],
+                values["robot_description"],
+            )
+        if description:
+            values["robot_description"] = json.dumps(description)
+            values["robot_profile"] = values["robot_calibration"] = ""
         if values["run_id"] or values["checkpoint"]:
             selected = resolve_downloaded(
                 values["policy_artifacts_directory"],
@@ -178,7 +202,8 @@ def build_launch(default_scenario="physical_orin"):
             "rollout_repository",
             "policy_worker_project",
         ):
-            values[key] = str(Path(values[key]).expanduser())
+            if values[key]:
+                values[key] = str(Path(values[key]).expanduser())
         for device, project, environment, sync in (
             ("device", "rollout_repository", "worker_environment", "worker_sync"),
             (
@@ -247,7 +272,13 @@ def build_launch(default_scenario="physical_orin"):
                 output="screen",
                 on_exit=Shutdown(),
                 parameters=[
-                    {"backend": backend, **{key: values[key] for key in BRIDGE_KEYS}}
+                    {
+                        "backend": backend,
+                        **{key: values[key] for key in BRIDGE_KEYS if key in values},
+                        "robot_description": ParameterValue(
+                            values["robot_description"], value_type=str
+                        ),
+                    }
                 ],
             )
         )
@@ -268,6 +299,9 @@ def build_launch(default_scenario="physical_orin"):
                             },
                             "simulation_mode": backend == "simulation",
                             "scenario": name,
+                            "robot_description": ParameterValue(
+                                values["robot_description"], value_type=str
+                            ),
                             **{
                                 key.removeprefix("supervisor_"): values[key]
                                 for key in values

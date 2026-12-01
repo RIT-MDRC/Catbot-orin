@@ -44,6 +44,13 @@ class Bridge(WorkerProcess, Node):
         self.visualization_rate = config.visualization_rate
         self.timeout = config.timeout
         self.startup_timeout = config.startup_timeout
+        self.robot_profile_sha256 = config.description_sha256
+        self.hardware_profile_ready = not self.robot_profile_sha256
+        profile_arguments = (
+            ["--robot-description", json.dumps(config.description)]
+            if config.description
+            else []
+        )
         spec = WorkerLaunchSpec.build(
             config.repository,
             config.uv,
@@ -56,6 +63,7 @@ class Bridge(WorkerProcess, Node):
                 str(config.visualization_rate),
                 "--mode",
                 config.backend,
+                *profile_arguments,
             ],
             device=config.device,
             environment=config.environment,
@@ -109,8 +117,21 @@ class Bridge(WorkerProcess, Node):
         )
         self.backend_pub.publish(String(data=self.backend))
         self.physical = (
-            PhysicalInputs(self, self.mapping) if self.backend == "hardware" else None
+            PhysicalInputs(
+                self,
+                self.mapping,
+                config.description["sensors"] if config.description else None,
+            )
+            if self.backend == "hardware"
+            else None
         )
+        if self.backend == "hardware" and self.robot_profile_sha256:
+            self.create_subscription(
+                String,
+                "/body/description",
+                self.hardware_description,
+                QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
+            )
         self.create_subscription(Twist, "/policy/cmd_vel", self.velocity, 1)
         self.visualization = ScenePublisher(
             self, prefix="sim" if self.backend == "simulation" else "robot"
@@ -150,6 +171,13 @@ class Bridge(WorkerProcess, Node):
                 self.mapping, self.name_indices, self.targets, names, values
             )
             self.targets, self.received = targets, time.monotonic()
+
+    def hardware_description(self, message):
+        self.hardware_profile_ready = message.data == self.robot_profile_sha256
+        if not self.hardware_profile_ready:
+            self.get_logger().error(
+                "Pi and Orin robot profiles differ; feedback is blocked"
+            )
 
     def velocity(self, message):
         values = [message.linear.x, message.linear.y, message.angular.z]
@@ -192,6 +220,15 @@ class Bridge(WorkerProcess, Node):
                     "Update the rollout submodule: worker lacks visualization data"
                 )
             contract = first["contract"]
+            if (
+                self.robot_profile_sha256
+                and contract.get("robot_profile_sha256") != self.robot_profile_sha256
+            ):
+                raise ValueError(
+                    "Rollout robot profile mismatch; update the rollout worker"
+                )
+            if self.robot_profile_sha256 and contract.get("mapping") != self.mapping:
+                raise ValueError("Rollout hardware mapping mismatch")
             contract["mapping"] = self.mapping
             self.contract = contract
             dt = float(contract["policy_contract"]["control_timestep"])
@@ -211,7 +248,11 @@ class Bridge(WorkerProcess, Node):
                         list(self.command),
                     )
                 if self.backend == "hardware":
-                    request = self.physical.snapshot(command)
+                    request = (
+                        self.physical.snapshot(command)
+                        if self.hardware_profile_ready
+                        else None
+                    )
                     if request is not None:
                         self.request_started = time.monotonic()
                         self.process.stdin.write(

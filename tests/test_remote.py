@@ -61,6 +61,32 @@ def test_remote_roles_and_quoting(ssh, role):
     child.stdin.close.assert_called_once()
 
 
+def test_resolved_profile_is_forwarded_to_both_remote_consumers(ssh):
+    from catbot_description import load_profile, profile_hash
+    from mapping_fixture import profile_values
+
+    argv, _, spawn = ssh
+    argv[argv.index("--mapping-file") + 1] = ""
+    profile = load_profile(profile_values())
+    profile["joints"]["fl_hip_abduction"]["model_offset_deg"] = 19
+    argv += ["--robot-description", json.dumps(profile)]
+    remote.main()
+    shipped = shlex.split(spawn.call_args.args[0][-1])
+    script = json.loads(shipped[4])["command"]
+    # Shell quoting must preserve exactly the same serialized profile for both processes.
+    tokens = shlex.split(script)
+    descriptions = [
+        json.loads(token.split(":=", 1)[1])
+        for token in tokens
+        if token.startswith("robot_description:=")
+    ]
+    assert len(descriptions) == 2
+    assert all(
+        profile_hash(json.loads(value)) == profile_hash(profile)
+        for value in descriptions
+    )
+
+
 @pytest.mark.parametrize("environment_exists", [True, False])
 def test_policy_process_inherits_sourced_environment(
     ssh, tmp_path, monkeypatch, environment_exists

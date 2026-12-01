@@ -148,6 +148,58 @@ def test_hardware_initialization(node, bridge_module):
     bridge_module.ScenePublisher.assert_called_with(hardware, prefix="robot")
 
 
+def test_profile_reaches_worker_sensors_and_hardware_agreement_gate(
+    node, bridge_module
+):
+    from catbot_description import load_profile, profile_hash, to_mapping
+    from mapping_fixture import profile_values
+
+    profile = load_profile(profile_values())
+    profile["sensors"]["body_to_camera_xyz"] = [0.25, -0.1, 0.05]
+    config = node.config_for_test
+    config.backend = "hardware"
+    config.description, config.description_sha256 = profile, profile_hash(profile)
+    config.mapping = to_mapping(profile)
+    hardware = bridge_module.Bridge()
+    assert not hardware.hardware_profile_ready
+    arguments = bridge_module.WorkerLaunchSpec.build.call_args.args[2]
+    assert json.loads(arguments[arguments.index("--robot-description") + 1]) == profile
+    bridge_module.PhysicalInputs.assert_called_with(
+        hardware, config.mapping, profile["sensors"]
+    )
+    hardware.hardware_description(Message(data="different"))
+    assert not hardware.hardware_profile_ready
+    hardware.logger.error.assert_called_once()
+    hardware.hardware_description(Message(data=config.description_sha256))
+    assert hardware.hardware_profile_ready
+
+
+@pytest.mark.parametrize("mismatch", ["hash", "mapping"])
+def test_worker_profile_mismatch_is_rejected(node, mismatch):
+    node.robot_profile_sha256 = "expected"
+    first = json.loads(json.dumps(GOLDEN["rollout"]))
+    first["contract"].update(robot_profile_sha256="expected", mapping=node.mapping)
+    if mismatch == "hash":
+        first["contract"]["robot_profile_sha256"] = "different"
+    else:
+        first["contract"]["mapping"] = {}
+    node.read_worker = Mock(return_value=first)
+    node.run_worker()
+    assert isinstance(node.errors.get_nowait(), ValueError)
+
+
+def test_hardware_profile_disagreement_blocks_sensor_projection(node):
+    node.backend = "hardware"
+    node.hardware_profile_ready = False
+    node.physical = Mock()
+    node.read_worker = Mock(return_value=json.loads(json.dumps(GOLDEN["rollout"])))
+    node.stopping = Mock()
+    node.stopping.wait.side_effect = [False, True]
+    node.run_worker()
+    assert node.errors.empty()
+    node.physical.snapshot.assert_not_called()
+
+
 def test_positions_require_full_initial_command_and_update_atomically(node):
     node.position(Message(actuator_names=node.names[:1], positions_degrees=[0]))
     assert node.targets is None

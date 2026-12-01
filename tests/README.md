@@ -41,3 +41,11 @@ probe/clock replies, preflight, explicit policy start, forwarding acknowledgemen
 verified readiness, telemetry tags and the status service. It does not launch Pi
 hardware or introduce a separate joint-repository test framework. The physical
 Orin launch no longer starts Foundation over SSH; Pi launch/config is independent.
+
+Shared-profile tests use explicit joint/transmission fixtures, vary offsets and
+sensor lever arms, check forward/inverse measured feedback, and reject mismatched
+Pi/Orin/rollout hashes. The ROS scenario runs both legacy mapping and resolved
+profile inputs. Deployment calibration values are not test expectations.
+
+The collection hook returns no decision for ordinary directories so pytest can
+exclude virtual environments, including disposable mutation environments.

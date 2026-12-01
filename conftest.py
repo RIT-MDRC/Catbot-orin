@@ -2,6 +2,9 @@
 
 
 def pytest_ignore_collect(collection_path, config):
-    return collection_path.name.startswith(
+    if collection_path.name.startswith(
         "test_ros_"
-    ) and "ros" not in config.option.markexpr.replace("not ros", "")
+    ) and "ros" not in config.option.markexpr.replace("not ros", ""):
+        return True
+    # Let pytest's built-in directory exclusions handle virtual environments.
+    return None

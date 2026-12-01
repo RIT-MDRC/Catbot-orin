@@ -50,12 +50,33 @@ def main():
     parser.add_argument("--user", required=True)
     parser.add_argument("--workspace", required=True)
     parser.add_argument("--policy-bundle", required=True)
-    parser.add_argument("--mapping-file", required=True)
+    parser.add_argument("--mapping-file", default="")
+    parser.add_argument("--robot-profile", default="")
+    parser.add_argument("--robot-calibration", default="")
+    parser.add_argument("--robot-description", default="")
     parser.add_argument(
         "--environment",
         default="/home/catbot/.config/catbot/ros_environment.bash",
     )
     args = parser.parse_args()
+    from catbot_description import resolve_mapping
+
+    description = None
+    if (
+        not args.mapping_file
+        or args.robot_profile
+        or args.robot_calibration
+        or args.robot_description
+    ):
+        _, description = resolve_mapping(
+            args.mapping_file,
+            args.robot_profile,
+            args.robot_calibration,
+            args.robot_description,
+        )
+    if description:
+        args.robot_description = json.dumps(description)
+        args.robot_profile = args.robot_calibration = ""
     if not all(
         math.isfinite(v) and v > 0
         for v in (
@@ -83,7 +104,14 @@ def main():
         setup.append(
             'export PYTHONPATH="$(python3 -c ' + quote(locate) + '):${PYTHONPATH:-}"'
         )
-        commands.append(shlex.join(["ros2", "run", "foundation", "main"]))
+        foundation = ["ros2", "run", "foundation", "main"]
+        if args.robot_description:
+            foundation += [
+                "--ros-args",
+                "-p",
+                "robot_description:=" + json.dumps(args.robot_description),
+            ]
+        commands.append(shlex.join(foundation))
     if args.role in ("both", "policy"):
         policy_parameters = {
             name: getattr(args, name)

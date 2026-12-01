@@ -46,7 +46,7 @@ def xyz(value):
 
 
 class PhysicalInputs:
-    def __init__(self, node, mapping):
+    def __init__(self, node, mapping, sensors=None):
         self.node, self.mapping = node, mapping
         self.samples = {}
         self.world_tf = StaticTransformBroadcaster(node)
@@ -54,6 +54,8 @@ class PhysicalInputs:
         self.last_snapshot = None
 
         def param(name, default):
+            if sensors is not None and name in sensors:
+                return sensors[name]
             return node.declare_parameter(name, default).value
 
         self.timeout = float(param("sensor_timeout", 0.25))

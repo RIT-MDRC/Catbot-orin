@@ -1,10 +1,10 @@
 """ROS-independent bridge parameter parsing and validation."""
 
-import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
 
+from catbot_description import profile_hash, resolve_mapping
 from catbot_policy.configuration import validate_mapping
 
 
@@ -22,6 +22,8 @@ class BridgeConfig:
     environment: str = ""
     sync: bool | str = True
     uv: str = "uv"
+    description: dict | None = None
+    description_sha256: str = ""
 
     @classmethod
     def from_parameters(cls, param):
@@ -42,8 +44,15 @@ class BridgeConfig:
                 "external/catbot_sim_rollout submodule"
             )
         self.run = Path(str(param("run_directory", ""))).expanduser().resolve()
-        mapping_path = Path(str(param("mapping_file", ""))).expanduser()
-        self.mapping = json.loads(mapping_path.read_text())
+        self.mapping, self.description = resolve_mapping(
+            str(param("mapping_file", "")),
+            str(param("robot_profile", "")),
+            str(param("robot_calibration", "")),
+            str(param("robot_description", "")),
+        )
+        self.description_sha256 = (
+            profile_hash(self.description) if self.description else ""
+        )
         validate_mapping(self.mapping)
         self.worker_timeout = float(param("worker_timeout", 2.0))
         self.visualization_rate = float(param("visualization_rate", 30.0))

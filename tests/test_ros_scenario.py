@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 import rclpy
+from catbot_interfaces.srv import GetSupervisorStatus, SupervisorJob
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String, UInt64
@@ -23,15 +24,19 @@ from catbot_interfaces.msg import (
     PolicyActionAck,
     PolicyMetrics,
 )
-from catbot_interfaces.srv import GetSupervisorStatus, SupervisorJob
 
 pytestmark = pytest.mark.ros
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "external/Catbot/tests/fixtures"
 
 
-def test_simulation_orin_entrypoint(tmp_path):
+@pytest.mark.parametrize("use_profile", [False, True])
+def test_simulation_orin_entrypoint(tmp_path, use_profile):
+    from catbot_description import load_profile
+    from mapping_fixture import profile_values
+
     fixture = json.loads((FIXTURES / "contract.json").read_text())
+    profile = load_profile(profile_values(fixture["mapping"])) if use_profile else None
     mapping = tmp_path / "mapping.json"
     mapping.write_text(json.dumps(fixture["mapping"]))
     # Only the external workers are fake: launch and both adapter executables are real.
@@ -57,7 +62,9 @@ def test_simulation_orin_entrypoint(tmp_path):
         "orin_device:=cpu",
         "supervisor_git_commit:=test-commit",
         f"supervisor_resource_sys_root:={tmp_path / 'sys'}",
-        f"mapping_file:={mapping}",
+        "robot_description:=" + json.dumps(profile)
+        if profile
+        else f"mapping_file:={mapping}",
         f"policy_bundle:={bundle}",
         f"rollout_repository:={tmp_path}",
         f"run_directory:={tmp_path}",

@@ -108,3 +108,36 @@ def test_invalid_mapping(parameters):
         BridgeConfig.from_parameters(
             lambda name, default: parameters.get(name, default)
         )
+
+
+@pytest.mark.parametrize("transport", ["file", "resolved"])
+def test_profile_mapping_and_calibration_are_resolved_before_startup(
+    parameters, transport, tmp_path
+):
+    from catbot_description import load_profile, profile_hash
+    from mapping_fixture import profile_values
+
+    design = profile_values()
+    design["joints"]["fl_hip_abduction"]["model_offset_deg"] = 23
+    design["sensors"]["body_to_camera_xyz"] = [0.3, -0.2, 0.1]
+    parameters["mapping_file"] = ""
+    if transport == "file":
+        path = tmp_path / "robot.json"
+        path.write_text(json.dumps(design))
+        parameters["robot_profile"] = str(path)
+    else:
+        parameters["robot_description"] = json.dumps(load_profile(design))
+    config = BridgeConfig.from_parameters(
+        lambda name, default: parameters.get(name, default)
+    )
+    assert config.mapping["offsets_degrees"][0] == 23
+    assert config.description["sensors"]["body_to_camera_xyz"] == [0.3, -0.2, 0.1]
+    assert config.description_sha256 == profile_hash(load_profile(design))
+
+
+def test_mapping_cannot_compete_with_profile(parameters):
+    parameters["robot_profile"] = "default"
+    with pytest.raises(ValueError, match="cannot override"):
+        BridgeConfig.from_parameters(
+            lambda name, default: parameters.get(name, default)
+        )

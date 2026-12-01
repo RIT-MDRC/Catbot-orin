@@ -69,6 +69,13 @@ def test_expansion_is_recursive_and_cached():
     assert settings["root"] == "/tmp"
 
 
+def test_resolved_profile_json_is_not_a_launch_path_template():
+    encoded = '{"schema_version": 1, "name": "{literal robot name}"}'
+    assert (
+        ExpandedSettings({"robot_description": encoded})["robot_description"] == encoded
+    )
+
+
 @pytest.mark.parametrize(
     "raw", [{"a": "{a}"}, {"a": "{b}", "b": "{a}"}, {"a": "{missing}"}]
 )
