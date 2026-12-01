@@ -65,10 +65,10 @@ exercises the real ROS start/preview/save/cancel flow with synthetic depth, TF,
 encoder and supervisor publishers, including policy/fault/motion interlocks.
 It is required in the ROS CI job and does not contact physical hardware.
 
-`test_ground.py` uses real Open3D plane detection against synthetic floor,
+`test_ground_geometry.py` uses real Open3D plane detection against synthetic floor,
 wall and person point clouds, including a visible minority floor and complete
-obstruction. It checks startup consensus, large and accumulated drift, continuous
-slow drift during verification, repeated corrections, duplicate frames, gaps,
+obstruction. `test_ground.py` checks startup consensus, large and accumulated drift,
+continuous slow drift during verification, repeated corrections, duplicate frames, gaps,
 manual reset, and obstruction warning/error/recovery transitions.
 `test_ground_worker.py` exercises the real isolated estimator, recovery after a
 child exit, reuse after an invalid scene, and process cleanup.
@@ -82,6 +82,12 @@ TF/body-height corrections, live reset through the real service, uninterrupted
 otherwise-valid feedback during reset/obstruction, automatic recovery, and
 unchanged joint timestamp rejection. Catbot's supervisor ROS regression checks
 that Ground tracker errors appear in status while the Pi gate can remain running.
+`test_ros_ground_tracker.py` observes real ROS topics and the reset service for
+Operator cmd override/release, uninterrupted feedback, ignored pre-reset depth,
+and one warning/error log pair per obstruction episode.
+
+Run the optional mutation campaigns using the separate locked environment and
+disposable snapshots described in [mutation/README.md](mutation/README.md).
 
 The dedicated estimator samples at most 4000 nearby points and runs outside the
 ROS interpreter. Depth can be up to `ground_depth_timeout` (0.75 s) old at

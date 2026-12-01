@@ -353,7 +353,9 @@ def test_worker_loop(node, backend, targets):
     payload = node.messages.get_nowait()
     assert payload["feedback"] == GOLDEN["feedback"]
     if targets:
-        assert json.loads(node.process.stdin.getvalue())["targets"] == node.targets
+        request = json.loads(node.process.stdin.getvalue())
+        assert request["version"] == 1
+        assert request["targets"] == node.targets
         assert node.sim_steps == 1
     if backend == "hardware":
         assert payload["sample_time"] == 99.9
