@@ -84,8 +84,8 @@ Defaults derive from the workspace paths:
 - `run_directory`: `{workspace}/external/Catbot/src/catbot_policy/artifacts/selected`.
 - `policy_bundle`: the same directory's `bundle` child for Orin inference.
 - `remote_policy_bundle`: `{remote_workspace}/src/catbot_policy/artifacts/selected/bundle`.
-- `robot_profile` and optional `robot_calibration`: Catbot's shared hardware
-  description. Empty selects the packaged profile. Orin resolves it once and
+- `robot_profile` and optional `robot_calibration`: Orin's hardware
+  description at `config/robot.json`. `auto` selects that installed profile. Orin resolves it once and
   forwards the same JSON to the local Policy worker and rollout worker, and to
   the remote simulation policy. `mapping_file` is an explicit legacy alternative;
   it cannot be combined with profile selection. There is no separate Orin default mapping.
@@ -430,17 +430,24 @@ calibration, DDS QoS/clock alignment and all four live scenarios remain unverifi
 
 ## Shared runtime robot profiles
 
-Catbot owns the stdlib-only `catbot_description` package. Build it along with
-Foundation, policy and supervisor packages. See
-[the profile schema and calibration guide](../external/Catbot/src/catbot_description/README.md).
-Named joints project to Foundation device groups and policy mapping arrays;
-Orin does not maintain another calibration or mapping file.
+Orin owns `src/catbot_launcher/config/robot.json`. Catbot contains generic
+validation/projection code and no deployed hardware defaults. `robot_profile:=auto`
+selects Orin's installed profile. An explicit file or resolved JSON overrides it.
+See [the schema and deployment guide](../external/Catbot/src/catbot_description/README.md).
 
-The Pi supervisor is started independently. Deploy the same profile and
-calibration to Pi and Orin and restart both after changes. Foundation publishes
-its resolved profile hash on `/body/description`. The physical bridge waits for
-a matching hash before projecting sensor feedback. Rollout startup verifies
-the same hash and mapping, and the Policy worker adapter checks profile identity
-with the provider contract. Existing checkpoint model and policy checks remain
-unchanged. Host I/O, network placement, world physics and checkpoint geometry
-retain their existing owners.
+Version 3 has a complete `model` containing all 41 existing Jinja model settings.
+Torso, hip/mount geometry, links/feet, joint limits/reference pose, servo gains,
+damping/backlash, housing dimensions/masses/collisions and colors are configurable.
+`world` adds timestep, gravity, ground friction/size and initial body position.
+`model.foot_offset_m` may reference `lower_length_m`, avoiding a repeated length.
+These are Orin's settings; training can define different hardware. Runtime uses
+the pinned renderer with the complete explicit mapping, never training defaults.
+
+`foundation`, `joints`, `transmissions` and `sensors` provide hardware I/O, mapping,
+conversion and sensor mounting. Deploy the same Orin-owned profile to the Pi, or
+pass resolved JSON. The Pi is started independently and publishes its resolved
+hash on `/body/description`. Orin waits for a matching hash before physical
+feedback is projected. The configured-model contract records source/effective
+model hashes and selected settings. Policy ranges, observation/action layout and
+cadence remain checkpoint-owned; timestep changes must preserve that cadence.
+Saved run files are not rewritten. Restart affected processes after changes.

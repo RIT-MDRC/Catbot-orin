@@ -174,15 +174,21 @@ def test_profile_reaches_worker_sensors_and_hardware_agreement_gate(
     assert hardware.hardware_profile_ready
 
 
-@pytest.mark.parametrize("mismatch", ["hash", "mapping"])
+@pytest.mark.parametrize("mismatch", ["hash", "mapping", "geometry", "model", "world"])
 def test_worker_profile_mismatch_is_rejected(node, mismatch):
     node.robot_profile_sha256 = "expected"
     first = json.loads(json.dumps(GOLDEN["rollout"]))
     first["contract"].update(robot_profile_sha256="expected", mapping=node.mapping)
     if mismatch == "hash":
         first["contract"]["robot_profile_sha256"] = "different"
-    else:
+    elif mismatch == "mapping":
         first["contract"]["mapping"] = {}
+    elif mismatch == "geometry":
+        node.geometry = {"upper_length_m": 0.3, "lower_length_m": 0.2}
+    elif mismatch == "model":
+        node.model_settings = {"torso_mass_kg": 11}
+    else:
+        node.world_settings = {"gravity_mps2": [0, 0, -8.5]}
     node.read_worker = Mock(return_value=first)
     node.run_worker()
     assert isinstance(node.errors.get_nowait(), ValueError)

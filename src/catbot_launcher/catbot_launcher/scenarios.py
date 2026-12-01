@@ -131,7 +131,7 @@ def build_launch(default_scenario="physical_orin"):
     }
     defaults.setdefault("camera_config", str(share / "config/zed_policy.yaml"))
     for key in ("robot_profile", "robot_calibration", "robot_description"):
-        defaults.setdefault(key, "")
+        defaults.setdefault(key, "auto" if key == "robot_profile" else "")
     defaults.setdefault("enable_camera", "auto")
     defaults.setdefault("enable_diagnostics", True)
     defaults.setdefault("diagnostics_stream_timeout", 2.0)
@@ -162,6 +162,12 @@ def build_launch(default_scenario="physical_orin"):
         for key, original in defaults.items():
             value = expanded[key]
             values[key] = decode_setting(original, value)
+        if values["robot_profile"] == "auto":
+            values["robot_profile"] = (
+                ""
+                if values["mapping_file"] or values["robot_description"]
+                else str(share / "config/robot.json")
+            )
         description = None
         if not values["mapping_file"] or any(
             values[key]

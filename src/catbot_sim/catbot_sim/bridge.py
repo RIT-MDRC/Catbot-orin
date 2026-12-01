@@ -45,6 +45,15 @@ class Bridge(WorkerProcess, Node):
         self.timeout = config.timeout
         self.startup_timeout = config.startup_timeout
         self.robot_profile_sha256 = config.description_sha256
+        self.geometry = (
+            config.description.get("geometry") if config.description else None
+        )
+        self.model_settings = (
+            config.description.get("model") if config.description else None
+        )
+        self.world_settings = (
+            config.description.get("world") if config.description else None
+        )
         self.hardware_profile_ready = not self.robot_profile_sha256
         profile_arguments = (
             ["--robot-description", json.dumps(config.description)]
@@ -229,6 +238,13 @@ class Bridge(WorkerProcess, Node):
                 )
             if self.robot_profile_sha256 and contract.get("mapping") != self.mapping:
                 raise ValueError("Rollout hardware mapping mismatch")
+            if self.robot_profile_sha256 and contract.get("geometry") != self.geometry:
+                raise ValueError("Rollout limb geometry mismatch")
+            if self.robot_profile_sha256 and (
+                contract.get("model") != self.model_settings
+                or contract.get("world") != self.world_settings
+            ):
+                raise ValueError("Rollout model configuration mismatch")
             contract["mapping"] = self.mapping
             self.contract = contract
             dt = float(contract["policy_contract"]["control_timestep"])

@@ -37,6 +37,16 @@ def test_simulation_orin_entrypoint(tmp_path, use_profile):
 
     fixture = json.loads((FIXTURES / "contract.json").read_text())
     profile = load_profile(profile_values(fixture["mapping"])) if use_profile else None
+    if profile:
+        owned = load_profile(ROOT / "src/catbot_launcher/config/robot.json")
+        profile = load_profile(
+            {
+                **profile,
+                "schema_version": 3,
+                "model": owned["model"],
+                "world": owned["world"],
+            }
+        )
     mapping = tmp_path / "mapping.json"
     mapping.write_text(json.dumps(fixture["mapping"]))
     # Only the external workers are fake: launch and both adapter executables are real.
