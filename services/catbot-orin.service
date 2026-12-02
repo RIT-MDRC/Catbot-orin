@@ -1,0 +1,28 @@
+[Unit]
+Description=Catbot physical Orin launch
+Wants=network-online.target
+After=network-online.target
+# One initial attempt and two retries across the entire boot.
+StartLimitIntervalSec=infinity
+StartLimitBurst=3
+CollectMode=inactive
+
+[Service]
+Type=exec
+User=@SERVICE_USER@
+WorkingDirectory=~
+EnvironmentFile=/etc/catbot-orin/environment
+# Double dollars defer expansion to Bash rather than systemd.
+ExecStart=/bin/bash -c 'source /opt/ros/humble/setup.bash && source "$${CATBOT_WORKSPACE}/install/setup.bash" && cd "$${CATBOT_WORKSPACE}" && exec ros2 launch catbot_launcher physical_orin.launch.py'
+Restart=on-failure
+RestartSec=10s
+# Let ROS launch stop its children before killing any remaining processes.
+KillSignal=SIGINT
+KillMode=mixed
+TimeoutStopSec=30s
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=catbot-orin
+
+[Install]
+WantedBy=multi-user.target

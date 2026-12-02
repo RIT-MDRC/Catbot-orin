@@ -1,0 +1,11 @@
+# Rendered by install.sh; edit this version-controlled template before reinstalling.
+# These are systemd EnvironmentFile assignments, not shell commands.
+CATBOT_WORKSPACE="@WORKSPACE@"
+PATH="@SERVICE_HOME@/.local/bin:@SERVICE_HOME@/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+PYTHONUNBUFFERED=1
+
+# Set the same ROS/DDS configuration used by the other robot processes as needed.
+# ROS_DOMAIN_ID=0
+# RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+# ROS_DISCOVERY_SERVER=192.168.0.2:11811
+# CATBOT_LAUNCH_DEFAULTS=/absolute/path/to/scenarios.yaml

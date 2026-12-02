@@ -17,6 +17,8 @@ source install/setup.bash
 
 ## Launch
 
+For automatic physical Orin startup, see the [boot service and dev controls](services/README.md).
+
 ```bash
 ros2 launch catbot_launcher main.launch.py
 ```
