@@ -105,7 +105,9 @@ install -d -m 0755 /etc/catbot-orin
 install -m 0644 "$stage_dir/$service_name" "$unit_path"
 install -m 0644 "$stage_dir/environment" "$environment_path"
 systemctl daemon-reload
-systemctl reset-failed "$service_name"
+# On a first install the unit has never been loaded, so reset-failed
+# errors with "not loaded" — don't let that abort before enable.
+systemctl reset-failed "$service_name" || true
 systemctl enable "$service_name"
 
 printf 'Installed %s for %s in %s. Enabled for next boot; not started.\n' \
