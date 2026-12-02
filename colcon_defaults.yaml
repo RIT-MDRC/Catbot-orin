@@ -1,0 +1,14 @@
+# Workspace build defaults, picked up automatically by every colcon
+# invocation run from this root. Keep the build command itself flag-free:
+#   colcon build
+#
+# The ZED component must not link Isaac ROS Nitros: when CMake finds
+# isaac_ros_common, zed_components links the GXF libraries
+# (libgxf_serialization.so and friends), which are not loadable in the
+# deployment environment, so the component container fails to dlopen
+# the camera node. Catbot does not use Nitros transport (launches run
+# with enable_ipc: false and consume the standard topics), so disable
+# the lookup for every build instead of passing --cmake-args by hand.
+build:
+  cmake-args:
+    - "-DCMAKE_DISABLE_FIND_PACKAGE_isaac_ros_common=TRUE"
