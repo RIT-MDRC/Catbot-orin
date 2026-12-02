@@ -2,10 +2,11 @@
 set -euo pipefail
 
 service_name=catbot-orin.service
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 
 usage() {
     cat <<'EOF'
-Usage: ./services/dev.sh [status|logs|follow|start|stop|restart]
+Usage: ./services/dev.sh [status|logs|follow|start|stop|restart|build]
 
   status    Show service status (default).
   logs      Show the last 100 journal entries from this boot.
@@ -13,8 +14,11 @@ Usage: ./services/dev.sh [status|logs|follow|start|stop|restart]
   start     Start the service using the remaining attempt budget.
   stop      Stop the service without triggering a retry.
   restart   Stop, reset the attempt budget, and start again.
+  build     Build the workspace (runs services/build.sh).
 
 logs/follow accept additional journalctl options, for example --since '10 min ago'.
+build accepts services/build.sh options, for example --pull or --full-clean;
+run ./services/dev.sh build --help for the full list.
 EOF
 }
 
@@ -41,7 +45,7 @@ case "$action" in
             exit 2
         fi
         ;;
-    logs|follow) ;;
+    logs|follow|build) ;;
     *)
         usage >&2
         exit 2
@@ -49,6 +53,8 @@ case "$action" in
 esac
 
 case "$action" in
+    # No sudo: build.sh must run as the workspace user and enforces that itself.
+    build) exec "$script_dir/build.sh" "$@" ;;
     status) as_root systemctl --no-pager --full status "$service_name" ;;
     logs) as_root journalctl --unit="$service_name" --boot --lines=100 --no-pager "$@" ;;
     follow) as_root journalctl --unit="$service_name" --boot --lines=100 --follow "$@" ;;
