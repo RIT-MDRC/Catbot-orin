@@ -17,7 +17,9 @@ EnvironmentFile=/etc/catbot-orin/environment
 TimeoutStartSec=infinity
 ExecStartPre=/bin/bash -c 'until ping -c 1 -W 2 "$${CATBOT_PI_HOST}" >/dev/null 2>&1; do sleep 2; done'
 # Double dollars defer expansion to Bash rather than systemd.
-ExecStart=/bin/bash -c 'source /opt/ros/humble/setup.bash && source "$${CATBOT_WORKSPACE}/install/setup.bash" && cd "$${CATBOT_WORKSPACE}" && exec ros2 launch catbot_launcher physical_orin.launch.py'
+# ros_environment.bash is the single environment source: it sources the
+# Humble underlay and the workspace overlay and exports the DDS settings.
+ExecStart=/bin/bash -c 'source "$${CATBOT_WORKSPACE}/services/ros_environment.bash" && cd "$${CATBOT_WORKSPACE}" && exec ros2 launch catbot_launcher physical_orin.launch.py'
 Restart=on-failure
 RestartSec=10s
 # Let ROS launch stop its children before killing any remaining processes.

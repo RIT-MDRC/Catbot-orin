@@ -25,8 +25,10 @@ resets the attempt counter, and enables the service for the next boot. It does
 
 ## Launch and configuration
 
-The service runs as the selected non-root account, sources ROS Humble and the
-workspace setup, changes into the workspace, and executes exactly:
+The service runs as the selected non-root account, sources the single
+environment file [`ros_environment.bash`](ros_environment.bash) (ROS Humble,
+the workspace overlay, and the DDS discovery settings), changes into the
+workspace, and executes exactly:
 
 ```bash
 ros2 launch catbot_launcher physical_orin.launch.py
@@ -36,11 +38,21 @@ It waits for `network-online.target`; this is boot ordering, not a check that
 the Pi, DDS peers, camera, or Policy worker are ready. Existing supervisor and
 operator controls govern policy startup and motion. No Pi service is installed.
 
-Edit the version-controlled [`environment`](environment) template for any
-ROS/DDS settings or `CATBOT_LAUNCH_DEFAULTS` needed by your deployment, then rerun
-the installer. Boot does not source `.bashrc`. The account's `.local/bin` and
-`.cargo/bin` are included in `PATH` for tools such as `uv`. Installation overwrites
-edits made directly to the installed environment file.
+Boot does not source `.bashrc`, which is why the service sources
+`ros_environment.bash` explicitly. Interactive shells should source the same
+file from `.bashrc` so `ros2 topic list` and manual launches see the same
+graph as the service:
+
+```bash
+source /home/catbot/projects/ros2_ws/services/ros_environment.bash
+```
+
+Edit the version-controlled [`environment`](environment) template for the
+workspace/host settings or `CATBOT_LAUNCH_DEFAULTS` needed by your deployment,
+and `ros_environment.bash` for ROS/DDS settings, then rerun the installer.
+The account's `.local/bin` and `.cargo/bin` are included in `PATH` for tools
+such as `uv`. Installation overwrites edits made directly to the installed
+environment file.
 
 ## Attempts and shutdown
 
