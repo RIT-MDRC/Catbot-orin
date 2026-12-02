@@ -9,8 +9,8 @@ usage() {
 Usage: ./services/dev.sh [status|logs|follow|start|stop|restart|build]
 
   status    Show service status (default).
-  logs      Show the last 100 journal entries from this boot.
-  follow    Stream journal entries from this boot.
+  logs      Show all journal entries from this boot.
+  follow    Stream journal entries from this boot (last 100 first).
   start     Start the service using the remaining attempt budget.
   stop      Stop the service without triggering a retry.
   restart   Stop, reset the attempt budget, and start again.
@@ -57,9 +57,10 @@ case "$action" in
     # No sudo: build.sh must run as the workspace user and enforces that itself.
     build) exec "$script_dir/build.sh" "$@" ;;
     status) as_root systemctl --no-pager --full status "$service_name" ;;
-    # No --no-pager here: journalctl pages by default on a tty, and a
-    # user-supplied --no-pager in "$@" turns that off.
-    logs) as_root journalctl --unit="$service_name" --boot --lines=100 "$@" ;;
+    # No --no-pager or --lines here: journalctl pages by default on a tty
+    # and shows all entries for this boot; user-supplied flags in "$@",
+    # e.g. --no-pager or --lines=100, still apply.
+    logs) as_root journalctl --unit="$service_name" --boot "$@" ;;
     follow) as_root journalctl --unit="$service_name" --boot --lines=100 --follow "$@" ;;
     start|stop) as_root systemctl "$action" "$service_name" ;;
     restart)
