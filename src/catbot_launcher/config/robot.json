@@ -261,7 +261,7 @@
   "sensors": {
     "body_to_camera_xyz": [
       0.45,
-      -0.015,
+      -0.0135,
       -0.03
     ],
     "body_from_camera_wxyz": [
@@ -301,7 +301,7 @@
     "torso_mass_kg": 9.0,
     "front_hip_x_m": 0.24,
     "rear_hip_x_m": -0.24,
-    "hip_y_m": 0.13,
+    "hip_y_m": 0.12,
     "hip_z_m": -0.03,
     "hip_axis_offset_m": -0.065,
     "flexion_mount_x_gap_m": 0.06,
