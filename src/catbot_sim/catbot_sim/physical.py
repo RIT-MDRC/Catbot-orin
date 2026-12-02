@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from geometry_msgs.msg import PoseStamped, TransformStamped, Vector3Stamped
 from nav_msgs.msg import Odometry
+from rclpy.duration import Duration
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, Image, Imu
@@ -246,11 +247,16 @@ class PhysicalInputs:
         info = samples["intrinsics"][0]
         captured = Time.from_msg(image.header.stamp)
         frame = self.world_frame or odom.header.frame_id
+        # Depth can arrive one camera frame before its matching TF. This runs
+        # in the dedicated ground thread, so a bounded wait leaves control and
+        # TF callbacks free to run. Keep the original capture timestamp; the
+        # completed result still has to pass the depth freshness checks.
+        timeout = Duration(seconds=min(0.1, self.ground_depth_timeout))
         transform = self.tf_buffer.lookup_transform(
-            frame, image.header.frame_id, captured
+            frame, image.header.frame_id, captured, timeout=timeout
         ).transform
         camera = self.tf_buffer.lookup_transform(
-            frame, odom.child_frame_id, captured
+            frame, odom.child_frame_id, captured, timeout=timeout
         ).transform
         q = camera.rotation
         body_q = multiply(

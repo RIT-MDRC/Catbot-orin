@@ -39,6 +39,7 @@ def inputs(monkeypatch):
     module("sensor_msgs.msg", CameraInfo=Mock(), Image=Mock(), Imu=Mock())
     module("std_msgs.msg", String=SimpleNamespace, UInt8MultiArray=Mock())
     module("std_srvs.srv", Trigger=Mock())
+    module("rclpy.duration", Duration=Mock())
     module(
         "rclpy.qos",
         DurabilityPolicy=Mock(),

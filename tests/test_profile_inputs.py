@@ -26,6 +26,7 @@ def test_profile_transforms_camera_pose_velocity_and_joint_feedback(
             "Vector3Stamped": Mock(),
         },
         "nav_msgs.msg": {"Odometry": object},
+        "rclpy.duration": {"Duration": Mock()},
         "rclpy.qos": {
             "qos_profile_sensor_data": object(),
             "QoSProfile": Mock(),
