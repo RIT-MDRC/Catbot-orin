@@ -12,6 +12,10 @@ Type=exec
 User=@SERVICE_USER@
 WorkingDirectory=~
 EnvironmentFile=/etc/catbot-orin/environment
+# Wait until the Pi answers a ping before starting ROS; the wait is unbounded,
+# so the start timeout is disabled (the burst limit above still caps restarts).
+TimeoutStartSec=infinity
+ExecStartPre=/bin/bash -c 'until ping -c 1 -W 2 "$${CATBOT_PI_HOST}" >/dev/null 2>&1; do sleep 2; done'
 # Double dollars defer expansion to Bash rather than systemd.
 ExecStart=/bin/bash -c 'source /opt/ros/humble/setup.bash && source "$${CATBOT_WORKSPACE}/install/setup.bash" && cd "$${CATBOT_WORKSPACE}" && exec ros2 launch catbot_launcher physical_orin.launch.py'
 Restart=on-failure

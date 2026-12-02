@@ -1,6 +1,9 @@
 # Rendered by install.sh; edit this version-controlled template before reinstalling.
 # These are systemd EnvironmentFile assignments, not shell commands.
 CATBOT_WORKSPACE="@WORKSPACE@"
+# Pi address the Orin service waits on (ping) before starting ROS; keep in sync
+# with remote_host in src/catbot_launcher/config/scenarios.yaml.
+CATBOT_PI_HOST=192.168.0.3
 PATH="@SERVICE_HOME@/.local/bin:@SERVICE_HOME@/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 PYTHONUNBUFFERED=1
 
