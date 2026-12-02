@@ -8,12 +8,22 @@ Foxglove bridge for remote diagnostics.
 ## Build
 
 ```bash
-cd /home/catbot/ROS/ros2_ws
+cd /home/catbot/projects/ros2_ws
+git submodule update --init external/Catbot external/catbot_sim_rollout
 source /opt/ros/humble/setup.bash
 rosdep install --from-paths src --ignore-src -r -y
+# Install the pinned Open3D dependency in Humble's Python environment.
+sudo apt-get install libgl1 libegl1
+/usr/bin/python3 -m pip install --user ./src/catbot_sim
 colcon build --symlink-install
 source install/setup.bash
 ```
+
+The shared ROS packages under `src/` link to the single pinned source copy in
+`external/Catbot`. Normal `colcon build` discovers them once; use it instead of
+passing `external/Catbot` paths through `--base-paths`. See the
+[scenario build instructions](docs/SIMULATION.md#one-policy-implementation-on-either-machine)
+for the one-time cleanup when upgrading an existing workspace.
 
 ## Launch
 
@@ -64,6 +74,12 @@ ros2 launch catbot_launcher physical_orin.launch.py    # Pi foundation, Orin pol
 ros2 launch catbot_launcher simulation_pi.launch.py    # Orin sim, Pi policy only
 ros2 launch catbot_launcher simulation_orin.launch.py  # Orin sim + policy; Pi idle
 ```
+
+`physical_orin.launch.py` starts the Pi's disarmed Foundation/supervisor services
+over SSH by default, alongside the Orin services. Calibration, policy startup and
+policy motion remain separate explicit Foxglove actions. Use `start_pi:=false`
+when Pi services are managed separately. See [supervisor deployment](docs/SUPERVISOR.md)
+for Pi setup, SSH/overlay settings and shutdown behavior.
 
 All start Foxglove and publish the live model on `/body/model`. Physical scenarios
 start the ZED camera and map odometry/IMU plus motor feedback into policy inputs.
@@ -189,9 +205,15 @@ require a separate stale-sensor stop in motion control before unattended use.
 
 ## Orin Supervisor
 
+Stationary four-foot camera mount calibration is available on the physical path.
+See [camera calibration](docs/CAMERA_CALIBRATION.md) for the start, preview and
+save controls, what can be estimated, and how to load a saved mount.
+
 The Orin-hosted physical and simulation scenarios now launch the managed Orin
-Supervisor next to the feedback bridge. Pi startup, body scripts and action
-forwarding remain on the independently launched Pi Supervisor. See
+Supervisor next to the feedback bridge. The physical launch starts disarmed Pi
+services over SSH by default; Pi scripts and action forwarding remain owned by
+the Pi Supervisor. Simulation waits for a Pi protocol peer and explicit policy start. See
 [deployment and API verification](docs/SUPERVISOR.md) and the Orin-owned
 [`orin_supervisor.yaml`](src/catbot_launcher/config/orin_supervisor.yaml).
-Recording and offline/shadow simulation remain deferred.
+Recording and allowlisted offline jobs are documented by the pinned Catbot supervisor;
+live shadow simulation remains gated on target validation.

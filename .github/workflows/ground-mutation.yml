@@ -1,0 +1,38 @@
+name: Ground tracker mutation tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Mutation campaign
+        type: choice
+        default: all
+        options: [all, tracker, geometry, commands, status]
+
+permissions:
+  contents: read
+
+jobs:
+  mutation:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Initialize shared Catbot source and fixture
+        run: |
+          git -c url.https://github.com/.insteadOf=git@github.com: submodule update --init external/Catbot
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: tests/mutation/uv.lock
+      - name: Install native estimator libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1 libegl1
+      - name: Run isolated mutation campaign
+        run: uv run --locked --project tests/mutation python tests/mutation/run.py --profile '${{ inputs.profile }}' --output "$RUNNER_TEMP/ground-mutations"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ground-mutations-${{ inputs.profile }}
+          path: ${{ runner.temp }}/ground-mutations

@@ -10,8 +10,9 @@ from types import SimpleNamespace as S
 from unittest.mock import Mock
 
 import pytest
-from catbot_description import load_profile, to_mapping
 from mapping_fixture import profile_values
+
+from catbot_description import load_profile, to_mapping
 
 
 @pytest.mark.parametrize("offset", [[0.2, 0.1, 0.05], [-0.1, 0.3, 0.08]])
@@ -19,13 +20,32 @@ def test_profile_transforms_camera_pose_velocity_and_joint_feedback(
     monkeypatch, offset
 ):
     for name, members in {
-        "geometry_msgs.msg": {"TransformStamped": Mock(), "Vector3Stamped": Mock()},
+        "geometry_msgs.msg": {
+            "PoseStamped": Mock(),
+            "TransformStamped": Mock(),
+            "Vector3Stamped": Mock(),
+        },
         "nav_msgs.msg": {"Odometry": object},
-        "rclpy.qos": {"qos_profile_sensor_data": object()},
-        "sensor_msgs.msg": {"Imu": object},
-        "std_msgs.msg": {"UInt8MultiArray": object},
-        "tf2_ros": {"StaticTransformBroadcaster": Mock()},
-        "catbot_interfaces.msg": {"BodyKinematicState": object},
+        "rclpy.qos": {
+            "qos_profile_sensor_data": object(),
+            "QoSProfile": Mock(),
+            "DurabilityPolicy": Mock(),
+            "ReliabilityPolicy": Mock(),
+        },
+        "rclpy.time": {"Time": Mock()},
+        "sensor_msgs.msg": {"Imu": object, "CameraInfo": object, "Image": object},
+        "std_msgs.msg": {"UInt8MultiArray": object, "String": Mock()},
+        "std_srvs.srv": {"Trigger": Mock()},
+        "tf2_ros": {
+            "StaticTransformBroadcaster": Mock(),
+            "Buffer": Mock(),
+            "TransformListener": Mock(),
+            "TransformException": RuntimeError,
+        },
+        "catbot_interfaces.msg": {
+            "BodyKinematicState": object,
+            "SupervisorStatus": Mock(),
+        },
     }.items():
         module = ModuleType(name)
         module.__dict__.update(members)

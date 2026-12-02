@@ -21,6 +21,11 @@ class Message:
         self.__dict__.update(values)
 
 
+class Twist(Message):
+    def __init__(self):
+        super().__init__(linear=Message(x=0.0, y=0.0), angular=Message(z=0.0))
+
+
 class Node:
     def __init__(self, name):
         self.node_name = name
@@ -80,7 +85,7 @@ def bridge_module(monkeypatch):
             )
         },
     )
-    module("geometry_msgs.msg", Twist=Message)
+    module("geometry_msgs.msg", Twist=Twist)
     module("std_msgs.msg", Empty=Message, String=Message)
     module(
         "catbot_sim.physical",
@@ -165,7 +170,10 @@ def test_profile_reaches_worker_sensors_and_hardware_agreement_gate(
     arguments = bridge_module.WorkerLaunchSpec.build.call_args.args[2]
     assert json.loads(arguments[arguments.index("--robot-description") + 1]) == profile
     bridge_module.PhysicalInputs.assert_called_with(
-        hardware, config.mapping, profile["sensors"]
+        hardware,
+        config.mapping,
+        sensors=profile["sensors"],
+        command_override=hardware.set_ground_override,
     )
     hardware.hardware_description(Message(data="different"))
     assert not hardware.hardware_profile_ready
@@ -240,6 +248,41 @@ def test_velocity_validation(node):
     assert node.command == [1, 2, 3]
 
 
+def test_override_discards_commands_and_requires_new_input_after_release(node):
+    node.effective_command_pub = Mock()
+    message = Message(linear=Message(x=0.5, y=0.2), angular=Message(z=0.1))
+    node.velocity(message)
+    node.set_ground_override(True)
+    node.velocity(message)
+    node.publish_operator_cmd()
+    published = node.effective_command_pub.publish.call_args.args[0]
+    assert [published.linear.x, published.linear.y, published.angular.z] == [0, 0, 0]
+    assert node.command == [0, 0, 0]
+    node.set_ground_override(False)
+    node.set_ground_override(False)
+    assert node.command == [0, 0, 0]
+    node.velocity(message)
+    node.publish_operator_cmd()
+    published = node.effective_command_pub.publish.call_args.args[0]
+    assert [published.linear.x, published.linear.y, published.angular.z] == [
+        0.5,
+        0.2,
+        0.1,
+    ]
+
+
+def test_close_always_closes_depth_worker(node, bridge_module, monkeypatch):
+    node.physical = Mock()
+    parent = Mock(side_effect=RuntimeError("cleanup failed"))
+    monkeypatch.setattr(bridge_module.WorkerProcess, "close", parent)
+    with pytest.raises(RuntimeError, match="cleanup failed"):
+        node.close()
+    node.physical.close.assert_called_once()
+    parent.side_effect = None
+    node.physical = None
+    node.close()
+
+
 def test_latest_keeps_visualization_when_feedback_is_replaced(node):
     node.latest({"scene": "scene", "poses": "poses"})
     node.latest({"feedback": GOLDEN["feedback"]})
@@ -248,7 +291,7 @@ def test_latest_keeps_visualization_when_feedback_is_replaced(node):
     node.visualization.publish.assert_called_once_with("scene", "poses")
 
 
-def test_hardware_visualization_requires_fresh_feedback(node):
+def test_hardware_visualization_requires_fresh_pose(node):
     node.backend = "hardware"
     node.physical = Mock(timeout=0.25)
     node.latest({"scene": "scene", "poses": "initial", "contract": {}})
@@ -256,10 +299,10 @@ def test_hardware_visualization_requires_fresh_feedback(node):
     node.publish_visualization()
     node.visualization.publish.assert_not_called()
     node.latest({"poses": "fresh"})
-    node.last_feedback = 99
+    node.last_visual_sample = 99
     node.publish_visualization()
     node.visualization.publish.assert_not_called()
-    node.last_feedback = 100
+    node.last_visual_sample = 100
     node.publish_visualization()
     node.visualization.publish.assert_called_once_with("scene", "fresh")
 
@@ -324,7 +367,9 @@ def test_publish_watchdogs(node, failure):
 def test_metrics(node, backend, estimate):
     node.backend = backend
     if backend == "hardware":
-        node.physical = Mock(timeout=0.25, estimate_contacts=estimate)
+        node.physical = Mock(
+            timeout=0.25, estimate_contacts=estimate, blocked_reason="Waiting for depth"
+        )
     node.metrics_started = 95
     node.sim_steps, node.sim_elapsed = 10, 0.2
     node.report_metrics()
@@ -332,6 +377,9 @@ def test_metrics(node, backend, estimate):
     assert metrics["physics_control_hz"] == 2
     assert metrics["real_time_factor"] == pytest.approx(0.04)
     assert metrics["feedback_status"] == "waiting_for_fresh_valid_inputs"
+    assert metrics["feedback_detail"] == (
+        "Waiting for depth" if backend == "hardware" else None
+    )
     node.last_feedback = node.received = 100
     node.metrics_started = 95
     node.report_metrics()
@@ -366,7 +414,9 @@ def test_worker_loop(node, backend, targets):
     payload = node.messages.get_nowait()
     assert payload["feedback"] == GOLDEN["feedback"]
     if targets:
-        assert json.loads(node.process.stdin.getvalue())["targets"] == node.targets
+        request = json.loads(node.process.stdin.getvalue())
+        assert request["version"] == 1
+        assert request["targets"] == node.targets
         assert node.sim_steps == 1
     if backend == "hardware":
         assert payload["sample_time"] == 99.9
@@ -408,3 +458,48 @@ def test_main_always_closes_and_shuts_down(bridge_module, monkeypatch, failure):
     node.close.assert_called_once()
     node.destroy_node.assert_called_once()
     bridge_module.rclpy.shutdown.assert_called_once()
+
+
+def test_hardware_preview_publishes_pose_without_policy_feedback(node):
+    node.backend = "hardware"
+    node.physical = Mock(timeout=0.25)
+    node.physical.snapshot.return_value = {
+        "sample_time": 99.9,
+        "preview_only": True,
+        "command": [0, 0, 0],
+    }
+    first = json.loads(json.dumps(GOLDEN["rollout"]))
+    node.read_worker = Mock(
+        side_effect=[first, {"poses": "preview", "feedback": GOLDEN["feedback"]}]
+    )
+    node.stopping = Mock()
+    node.stopping.wait.side_effect = [False, True]
+    node.run_worker()
+    assert node.errors.empty()
+    assert node.messages.empty()
+    assert node.last_feedback is None
+    assert "preview_only" not in json.loads(node.process.stdin.getvalue())
+    node.publish_visualization()
+    node.visualization.publish.assert_called_once_with(first["scene"], "preview")
+
+
+def test_ground_override_discovered_in_snapshot_reaches_same_feedback_command(node):
+    node.backend = "hardware"
+    node.effective_command_pub = Mock()
+    node.command = [0.5, 0.2, 0.1]
+    node.physical = Mock()
+
+    def snapshot(command):
+        node.set_ground_override(True)
+        return {"sample_time": 99.9, "command": command}
+
+    node.physical.snapshot.side_effect = snapshot
+    first = json.loads(json.dumps(GOLDEN["rollout"]))
+    node.read_worker = Mock(side_effect=[first, {"feedback": GOLDEN["feedback"]}])
+    node.stopping = Mock()
+    node.stopping.wait.side_effect = [False, True]
+    node.run_worker()
+    assert node.errors.empty()
+    assert json.loads(node.process.stdin.getvalue())["command"] == [0, 0, 0]
+    message = node.effective_command_pub.publish.call_args.args[0]
+    assert [message.linear.x, message.linear.y, message.angular.z] == [0, 0, 0]

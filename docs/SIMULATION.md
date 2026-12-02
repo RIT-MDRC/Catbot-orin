@@ -33,6 +33,18 @@ rollout. The adapter needs the same model/configuration as the policy to compute
 foot history and render measured joint positions. Simulation launches omit the
 camera by default. Every launch includes exactly one Foxglove bridge.
 
+`simulation_orin` starts the Orin supervisor and simulator, then waits for a
+Pi protocol peer and an explicit operator policy-start request. It does not start
+Pi hardware automatically. `physical_orin` retains the Pi lease, preflight and
+explicit policy-start requirements.
+`physical_orin` also starts the Pi's disarmed Foundation/supervisor services over
+SSH by default; use `start_pi:=false` when they are already managed separately.
+The Pi must already be built, with passwordless SSH and its shared ROS/DDS
+environment configured. `remote_ros_overlay` selects its built ROS overlay and
+defaults to the CLI-managed install. `remote_network_interface` defaults to `eth0`.
+Stopping the launch shuts down the remote services through the SSH lease.
+Simulation scenarios never start Pi hardware services through this option.
+
 ## Defaults and overrides
 
 The checked-in `src/catbot_launcher/config/scenarios.yaml` holds shared values.
@@ -183,22 +195,46 @@ a warning because uncommitted training code cannot be recovered from the SHA.
 
 ## One policy implementation on either machine
 
-Orin's `src/catbot_policy/catbot_policy` is a symlink to the pinned
-`external/Catbot/src/catbot_policy/catbot_policy` source. Its lightweight ament
-wrapper installs that source without requiring foundation/CAN on Orin. No policy
-logic is copied. The Pi uses the same package in Catbot. Keep Pi deployment and
-Orin's Catbot gitlink aligned when changing policy interfaces.
+Orin's `src/catbot_interfaces`, `src/catbot_policy`, `src/foundation`, and
+`src/catbot_supervisor` are package-directory symlinks into the pinned
+`external/Catbot/src` tree. The copied interface definitions and policy packaging
+wrapper have been removed. Normal colcon discovery builds each package once,
+using the same source paths as CI. Foundation is installed for supervisor imports;
+building it does not start hardware or install the separate inference workers.
+The Pi uses the same packages in Catbot. Keep Pi deployment and Orin's Catbot
+gitlink aligned when changing policy interfaces.
 
 ```bash
 git submodule update --init external/Catbot external/catbot_sim_rollout
 # On Orin: install locked simulator/kinematics dependencies in separate Python 3.14
 uv sync --locked --project external/catbot_sim_rollout
 source /opt/ros/humble/setup.bash
-colcon build --symlink-install --packages-select catbot_interfaces catbot_policy catbot_sim catbot_launcher
+# ROS-compatible Python; includes pinned Open3D for the Ground tracker.
+sudo apt-get install libgl1 libegl1
+/usr/bin/python3 -m pip install --user ./src/catbot_sim
+colcon build --symlink-install
 source install/setup.bash
 ```
 
-`external/COLCON_IGNORE` prevents colcon traversing either external project.
+`external/COLCON_IGNORE` prevents a second recursive discovery of the external
+projects; the `src/` links expose only the required shared ROS packages. Always
+build from this workspace root instead of selecting the external paths with
+`--base-paths`.
+
+When upgrading an existing workspace that was built using the external paths,
+clear the interfaces' generated build directory once before rebuilding:
+
+```bash
+rm -rf build/catbot_interfaces
+colcon build --symlink-install
+source install/setup.bash
+```
+
+This directory contains generated CMake/interface build files. Removing it lets
+CMake configure against `src/catbot_interfaces`; policy artifacts, simulator
+environments and installed packages are preserved. Subsequent builds use plain
+`colcon build --symlink-install` with the same source paths.
+
 Install the ROS package dependencies, including `nav_msgs`, `sensor_msgs`,
 `tf2_ros`, `visualization_msgs`, and Python YAML. The ROS adapter requires no
 PyTorch installation. Its interpreter must match ROS Humble's Python ABI and see
@@ -357,17 +393,103 @@ velocity. The adapter subscribes to:
 - `contact_topic` (default `/body/state/foot_contacts`): optional `UInt8MultiArray`
   containing four 0/1 contacts in FL, FR, RL, RR order.
 
-Configure `sensors.body_from_camera_wxyz` for the odometry child frame,
-`sensors.body_from_imu_wxyz` for the IMU message frame, and
-`sensors.body_to_camera_xyz` for the camera lever arm in body coordinates in the
-shared robot profile or calibration overlay. Defaults are identity rotation and zero translation; these are
-placeholders, not a measured camera mount. Base position, tilt, heading-frame
-velocity, body angular velocity and model-radian joint state are assembled using
-these transforms. Linear velocity includes the camera lever-arm correction.
+Configure `sensors.body_from_camera_wxyz` for the odometry child frame and
+`sensors.body_to_camera_xyz` for the camera lever arm in body coordinates in
+Orin's `config/robot.json`, or its `robot_calibration` overlay. Existing
+`camera_calibration_file` files still apply their validated mount to the resolved
+profile before it is shared with the Pi, policy and bridge. With
+`imu_mount_from_tf:=true` (default), the bridge composes this same camera mount
+with the ZED's factory camera-to-IMU TF, using the actual odometry child and IMU
+message frame IDs. Missing/invalid IMU TF prevents physical feedback instead of
+silently using an identity rotation. `main.launch.py` enables the ZED's
+`publish_imu_tf` option. For a different sensor setup, set
+`imu_mount_from_tf:=false` and supply `body_from_imu_wxyz` explicitly.
 
-`ground_height_offset` aligns odometry's vertical origin to the ground plane;
-0.35 m is a standing-height starting assumption. It is added to odometry Z after
-the mount correction. Calibrate this for the actual startup origin/terrain.
+The front ZED2i mount is configured in
+[`config/robot.json`](../src/catbot_launcher/config/robot.json):
+
+- `body_from_camera_wxyz`: **roll −90°, pitch +25°, yaw 0°**, with the camera's
+  RIGHT lens above its LEFT lens and its forward axis tilted 25° downward.
+  This is quaternion `[0.6903455, -0.6903455, 0.1530459, 0.1530459]` in **w,x,y,z**
+  order; roll is about the camera's forward axis before the body pitch.
+- `body_to_camera_xyz`: provisional **`[0.475, 0.0, 0.0]` meters** from the body
+  center: the selected model's torso front face is at +0.275 m, plus the requested
+  0.20 m forward protrusion. X is forward, Y left, Z up. Adjust Y/Z when measured.
+  The reference is `zed_camera_link` (ZED mounting point); the camera URDF keeps
+  its own center, lens/optical-frame offsets, and factory IMU calibration.
+
+Tune this profile and rebuild `catbot_launcher`, or supply a
+`robot_calibration:=/absolute/path/to/calibration.json` sensor overlay for one run.
+Legacy `mapping_file` launches retain their scalar sensor launch arguments.
+
+Base position, tilt, heading-frame velocity and body angular velocity use these
+transforms, including the camera lever-arm velocity correction. The model TF
+uses the corrected body pose. `world_frame:=map` selects ZED's gravity-aligned
+map as the reference for body position, orientation, velocity and the ground
+plane. The bridge transforms each odometry pose at its message timestamp through
+`map -> odom` before applying the mount correction. ZED initializes local odom
+at the camera's starting pose, so its axes can be rolled/pitched with the mount;
+treating those axes as gravity-aligned would lay the body on its side. Missing
+map-to-odom TF prevents feedback until that transform is available. The ZED
+profile explicitly enables `set_gravity_as_origin`.
+
+The ZED remains the sole publisher of `odom -> zed_camera_link`; camera/cloud
+frames and `robot/world` share the gravity-aligned map root. Do not add a second
+`body -> zed_camera_link` TF, which would give the camera conflicting parents.
+The body-to-camera transform is already available
+through the common map ancestor. This lets Foxglove align `/body/model` and the
+native point cloud while preserving all ZED internal transforms.
+
+`estimate_ground_from_depth:=true` fits the depth floor and applies its height
+beneath the body to both `robot/world` TF and policy feedback. It waits for an
+initial verified plane, then refines it at up to 2 Hz throughout Policy operation.
+A background thread resolves capture-time TF and prepares bounded depth samples;
+a persistent child process runs Open3D RANSAC, isolating native fitting from the
+ROS interpreter. It searches multiple planes and requires gravity alignment,
+broad connected nearby support and low floor-patch residual, allowing walls and people in
+the rest of the scene. A fully hidden floor cannot supply a new measurement.
+Inspect `/camera/ground/reference` and `/camera/ground/status`. No 43 cm input is required:
+`camera_ground_height` defaults to zero so mount calibration also measures height
+from depth. For an optional tape-measure reference, disable depth grounding and
+set `camera_ground_height` at `camera_height_frame`. With both disabled,
+`ground_height_offset` is a fixed fallback. The floor remains horizontal in the
+gravity-aligned world, consistent with the current flat-ground contact model.
+Ground tracker corrections over `ground_max_jump` (0.05 m), including cumulative
+changes since verification, require five distinct frames over at least two
+seconds. Two contradictory frames override Operator cmd to zero while the Policy
+worker continues producing Policy actions. Another correction within ten seconds
+requires four seconds of verification. Consensus checks a bounded robust linear
+drift trend (default maximum 0.05 m/s), so slow continuing drift does not prevent
+recovery merely because its total change exceeds the 0.01 m residual tolerance.
+All `ground_*` filter/grace settings are launch arguments. These thresholds are
+starting values for hardware evaluation, not measured camera accuracy guarantees.
+
+For a manual live reset:
+
+```bash
+ros2 service call /camera/ground/reset std_srvs/srv/Trigger '{}'
+```
+
+The service clears verification history and confidence while retaining the floor
+correction used by fresh Policy feedback. Pre-reset frames and in-flight results
+cannot satisfy the new acquisition. Initial startup without a verified floor
+still blocks Policy feedback. Reset does not change ZED tracking, IMU estimation,
+MC targets, or Policy worker lifecycle. Operator cmd is overridden to zero until
+verification completes; this requests standing through the learned policy and
+does not prove that a particular checkpoint will stand stably.
+
+The bridge owns `/policy/effective_cmd_vel`, used by the hardware Policy worker
+and feedback generation. Existing publishers keep sending Operator cmd on
+`/policy/cmd_vel`. Commands received during the override are discarded; recovery
+clears it automatically and waits for the next incoming command. No explicit
+resume, dashboard customization, or competing zero-command publisher is needed.
+
+Missing/obstructed floor produces one warning per episode. After the configurable
+five-second `ground_obstruction_grace_seconds`, an error is logged and Operator
+cmd is overridden to zero. The previous correction remains in use with fresh
+sensors, and automatic verification releases the override after recovery. Other
+sensor, MC and watchdog protections keep their existing behavior.
+
 `estimate_contacts:=true` permits flat-ground geometric contact estimates when a
 fresh contact topic is absent: foot sphere bottoms within `contact_height` (0.02 m)
 of that plane count as contact. Use `estimate_contacts:=false` to require measured
@@ -393,15 +515,30 @@ hardware behavior. The physical adapter never synthesizes encoder readiness.
 
 Connect to `ws://<orin-ip>:8765`, add a 3D panel and enable `/body/model`.
 For simulations select `sim/world`. For physical scenarios select `robot/world`
-or the camera's map/odom root: `robot/world` is connected below the received odom
-frame using the configured ground-height offset. Body transforms are derived
-from measured encoders and base pose, never merely the commanded targets.
+as the 3D panel's fixed frame (or `map` to use the camera's gravity-aligned root).
+`robot/world` is connected below `world_frame` using the configured ground-height
+offset. Use `world_frame:=your_map_frame` with a custom ZED map frame name; an
+empty value retains the received odometry frame for an already gravity-aligned
+non-ZED source. Body transforms are derived from measured encoders and base pose,
+never merely the commanded targets.
 
 The saved model provides primitive geometry and colors; capsules are rendered
 with cylinders and spheres. Infinite ground is shown as a finite patch. Textures
 and unsupported mesh types are not reproduced. Frames/poses refresh up to
-`visualization_rate` (30 Hz by default); markers repeat once per second for viewers
-that connect later. Stop/restart the session when changing odometry frames.
+`visualization_rate` (5 Hz in the scenario defaults). Motion is carried by TF;
+the marker geometry on `/body/model` repeats once per second for viewers that
+connect later. To request smoother 20 Hz motion, stop the current launch and run:
+
+```bash
+ros2 launch catbot_launcher physical_orin.launch.py visualization_rate:=20.0
+```
+
+The rate is passed to both the bridge's TF publisher and the kinematics worker's
+pose generation. It is independent of policy/control frequency. Fresh pose rate
+is also limited by measured feedback, the saved model's control timestep, and
+worker throughput. It is read at launch, so changing the ROS parameter alone does
+not rebuild the timer or change the worker's rate. Stop/restart the session when
+changing this rate or odometry frames.
 
 `/policy/metrics` uses `catbot_interfaces/msg/PolicyMetrics`, with directly plottable
 numeric fields such as `inference_p95_ms`, `round_trip_p99_ms`, and `published_hz`.
@@ -421,10 +558,8 @@ uncollected until the target systems run.
 
 ## Verification boundary
 
-Only static lint, syntax, XML/YAML, source-interface and launch-placement checks
-were performed on the development machine. Focused ty checks passed with
-unavailable ROS imports excluded; full ROS-dependent type resolution was not
-possible in this environment. No ROS nodes, simulator, camera,
+Hardware-profile lint, syntax and source-interface checks are supplemented by
+synthetic export/runtime and ROS integration tests. No physical camera,
 hardware, SSH workload or Foxglove session was started. Target package installation,
 calibration, DDS QoS/clock alignment and all four live scenarios remain unverified.
 
@@ -445,9 +580,28 @@ the pinned renderer with the complete explicit mapping, never training defaults.
 
 `foundation`, `joints`, `transmissions` and `sensors` provide hardware I/O, mapping,
 conversion and sensor mounting. Deploy the same Orin-owned profile to the Pi, or
-pass resolved JSON. The Pi is started independently and publishes its resolved
-hash on `/body/description`. Orin waits for a matching hash before physical
+pass resolved JSON. The physical launch forwards that resolved profile to the Pi, which publishes its
+resolved hash on `/body/description`. Orin waits for a matching hash before physical
 feedback is projected. The configured-model contract records source/effective
 model hashes and selected settings. Policy ranges, observation/action layout and
 cadence remain checkpoint-owned; timestep changes must preserve that cadence.
 Saved run files are not rewritten. Restart affected processes after changes.
+
+Unit tests, CPU export/runtime compatibility checks and ROS Humble integration
+regressions exercise synthetic inputs and fake inference workers. The ROS tests
+can run in a disposable ARM64 container, including real message generation,
+services, TF, launch and supervisor adapters. They do not establish ZED hardware
+recovery, physical calibration, stable learned standing, CUDA parity, SSH to the
+robot, or live Foxglove behavior. See `tests/README.md` for required commands.
+
+Visualization defaults to 5 Hz independently of control feedback. High-rate
+sensor subscriptions retain only the newest sample. `/simulation/metrics` reports
+`feedback_queue_depth` and cumulative `feedback_overwritten` for the application
+queue; these are not DDS/network loss counters. Inference already runs in a
+separate worker. Ground fitting continues in its own child process, with only
+one outstanding depth request; neither fitting nor live reset waits in the
+control feedback loop.
+Idle evaluation/replay commands can be allowlisted with
+`supervisor_offline_jobs_json`; see the pinned Catbot supervisor README for the
+queue, cancellation, and resource envelope. Live shadow simulation remains gated
+on a physical A/B test showing unchanged policy and link timing.

@@ -8,10 +8,14 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from catbot_description import resolve_mapping
 from catbot_policy.artifacts import available_models, resolve_downloaded
 from catbot_policy.configuration import POLICY_PARAMETERS
 from catbot_policy.worker_launch import WorkerLaunchSpec
+from catbot_sim.ground import GROUND_FILTER_DEFAULTS
+from catbot_supervisor.rpi_configuration import RPI_DEFAULTS
+from foundation.configuration import FOUNDATION_DEFAULTS
+
+from catbot_description import resolve_mapping
 
 SCENARIOS = {
     "physical_pi": ("hardware", "pi", "both"),
@@ -37,15 +41,24 @@ BRIDGE_KEYS = (
     "sensor_timeout",
     "sensor_max_skew",
     "ground_height_offset",
+    "estimate_ground_from_depth",
+    "depth_topic",
+    "camera_info_topic",
+    "camera_ground_height",
+    "camera_height_frame",
     "contact_height",
     "estimate_contacts",
     "body_from_camera_wxyz",
     "body_from_imu_wxyz",
+    "world_frame",
+    "imu_mount_from_tf",
     "body_to_camera_xyz",
     "imu_includes_gravity",
     "imu_topic",
     "odom_topic",
     "contact_topic",
+    "ground_depth_timeout",
+    *GROUND_FILTER_DEFAULTS,
 )
 
 
@@ -94,7 +107,7 @@ class ExpandedSettings(dict):
         try:
             value = (
                 self.raw[key]
-                if key == "robot_description"
+                if key == "robot_description" or key.endswith("_json")
                 else self.raw[key].format_map(self)
             )
         finally:
@@ -136,6 +149,38 @@ def build_launch(default_scenario="physical_orin"):
     defaults.setdefault("enable_diagnostics", True)
     defaults.setdefault("diagnostics_stream_timeout", 2.0)
     defaults.setdefault("diagnostics_frame_timeout", 10.0)
+    defaults.setdefault("start_pi", True)
+    defaults.setdefault(
+        "remote_ros_overlay",
+        "/home/{remote_user}/.local/share/catbot/ros/install/setup.bash",
+    )
+    defaults.setdefault("remote_network_interface", "eth0")
+    pi_defaults = {
+        **RPI_DEFAULTS,
+        **FOUNDATION_DEFAULTS,
+        "hardware_config_file": "",
+        "protocol_config_file": "",
+    }
+    for key, value in pi_defaults.items():
+        defaults.setdefault("rpi_" + key, value)
+    defaults.setdefault("imu_mount_from_tf", True)
+    defaults.setdefault("world_frame", "map")
+    defaults.setdefault("camera_ground_height", 0.0)
+    defaults.setdefault("estimate_ground_from_depth", False)
+    defaults.setdefault("ground_depth_timeout", 0.75)
+    for key, value in GROUND_FILTER_DEFAULTS.items():
+        defaults.setdefault(key, value)
+    defaults.setdefault("camera_height_frame", "{camera_name}_camera_center")
+    defaults.setdefault("enable_camera_calibration", True)
+    defaults.setdefault("camera_calibration_file", "")
+    defaults.setdefault(
+        "camera_calibration_output", "~/.config/catbot/camera_calibration.json"
+    )
+    defaults.setdefault("camera_frame", "{camera_name}_camera_link")
+    defaults.setdefault("depth_topic", "/{camera_name}/zed_node/depth/depth_registered")
+    defaults.setdefault(
+        "camera_info_topic", "/{camera_name}/zed_node/depth/camera_info"
+    )
     declarations = [
         DeclareLaunchArgument(
             "scenario", default_value=default_scenario, choices=list(SCENARIOS)
@@ -210,6 +255,19 @@ def build_launch(default_scenario="physical_orin"):
         ):
             if values[key]:
                 values[key] = str(Path(values[key]).expanduser())
+        if values["camera_calibration_file"]:
+            from catbot_sim.camera_calibration import load_calibration
+
+            calibration = load_calibration(
+                values["camera_calibration_file"],
+                (Path(values["run_directory"]) / "model.xml").read_text(),
+            )
+            values.update(calibration)
+            if description:
+                description["sensors"].update(calibration)
+        if description:
+            values.update(description["sensors"])
+            values["robot_description"] = json.dumps(description)
         for device, project, environment, sync in (
             ("device", "rollout_repository", "worker_environment", "worker_sync"),
             (
@@ -271,6 +329,38 @@ def build_launch(default_scenario="physical_orin"):
                 }.items(),
             )
         ]
+        if backend == "hardware" and values["enable_camera_calibration"]:
+            actions.append(
+                Node(
+                    package="catbot_sim",
+                    executable="camera_calibration",
+                    output="screen",
+                    parameters=[
+                        {
+                            **{
+                                key: values[key]
+                                for key in (
+                                    "run_directory",
+                                    "mapping_file",
+                                    "body_from_camera_wxyz",
+                                    "body_to_camera_xyz",
+                                    "world_frame",
+                                    "camera_frame",
+                                    "depth_topic",
+                                    "camera_info_topic",
+                                    "imu_topic",
+                                    "camera_calibration_output",
+                                    "camera_ground_height",
+                                    "camera_height_frame",
+                                )
+                            },
+                            "robot_description": ParameterValue(
+                                values["robot_description"], value_type=str
+                            ),
+                        }
+                    ],
+                )
+            )
         actions.append(
             Node(
                 package="catbot_sim",
@@ -289,6 +379,41 @@ def build_launch(default_scenario="physical_orin"):
             )
         )
         if policy_host == "orin":
+            policy_parameters = {
+                **{
+                    key: values[key]
+                    for key in POLICY_PARAMETERS
+                    if key != "simulation_mode"
+                },
+                "simulation_mode": backend == "simulation",
+                "policy_python": ParameterValue(
+                    values["policy_python"], value_type=str
+                ),
+                "policy_worker_environment": ParameterValue(
+                    values["policy_worker_environment"], value_type=str
+                ),
+                "policy_worker_sync": ParameterValue(
+                    values["policy_worker_sync"], value_type=str
+                ),
+            }
+            policy_parameters.update(
+                robot_description=ParameterValue(
+                    values["robot_description"], value_type=str
+                ),
+                ground_status_enabled=backend == "hardware"
+                and values["estimate_ground_from_depth"],
+                scenario=name,
+                **{
+                    key.removeprefix("supervisor_"): values[key]
+                    for key in values
+                    if key.startswith("supervisor_")
+                    and key not in ("supervisor_run_id", "supervisor_git_commit")
+                },
+                supervisor_run_id=values["supervisor_run_id"],
+                git_commit=values["supervisor_git_commit"],
+            )
+            if backend == "hardware":
+                policy_parameters["operator_cmd_topic"] = "/policy/effective_cmd_vel"
             actions.append(
                 Node(
                     package="catbot_supervisor",
@@ -296,37 +421,43 @@ def build_launch(default_scenario="physical_orin"):
                     prefix=shlex.quote(values["policy_ros_python"]),
                     output="screen",
                     on_exit=Shutdown(),
-                    parameters=[
-                        {
-                            **{
-                                key: values[key]
-                                for key in POLICY_PARAMETERS
-                                if key != "simulation_mode"
-                            },
-                            "simulation_mode": backend == "simulation",
-                            "scenario": name,
-                            "robot_description": ParameterValue(
-                                values["robot_description"], value_type=str
-                            ),
-                            **{
-                                key.removeprefix("supervisor_"): values[key]
-                                for key in values
-                                if key.startswith("supervisor_")
-                                and key
-                                not in ("supervisor_run_id", "supervisor_git_commit")
-                            },
-                            "supervisor_run_id": values["supervisor_run_id"],
-                            "git_commit": values["supervisor_git_commit"],
-                            "policy_python": ParameterValue(
-                                values["policy_python"], value_type=str
-                            ),
-                            "policy_worker_environment": ParameterValue(
-                                values["policy_worker_environment"], value_type=str
-                            ),
-                            "policy_worker_sync": ParameterValue(
-                                values["policy_worker_sync"], value_type=str
-                            ),
-                        }
+                    parameters=[policy_parameters],
+                )
+            )
+        if values["start_pi"] and name == "physical_orin":
+            if not description and not values["remote_mapping_file"]:
+                raise ValueError(
+                    "Legacy mapping_file with start_pi requires remote_mapping_file on the Pi"
+                )
+            actions.append(
+                ExecuteProcess(
+                    output="screen",
+                    on_exit=Shutdown(),
+                    cmd=[
+                        "ros2",
+                        "run",
+                        "catbot_sim",
+                        "remote",
+                        "--role",
+                        "supervisor",
+                        "--host",
+                        values["remote_host"],
+                        "--user",
+                        values["remote_user"],
+                        "--workspace",
+                        values["remote_workspace"],
+                        "--environment",
+                        values["remote_environment"],
+                        "--ros-overlay",
+                        values["remote_ros_overlay"],
+                        "--network-interface",
+                        values["remote_network_interface"],
+                        "--mapping-file",
+                        "" if description else values["remote_mapping_file"],
+                        "--robot-description",
+                        values["robot_description"],
+                        "--rpi-launch-arguments",
+                        json.dumps({key: values["rpi_" + key] for key in pi_defaults}),
                     ],
                 )
             )
@@ -356,6 +487,10 @@ def build_launch(default_scenario="physical_orin"):
                         ],
                         "--policy-ros-python",
                         values["remote_policy_ros_python"],
+                        "--operator-cmd-topic",
+                        "/policy/effective_cmd_vel"
+                        if backend == "hardware"
+                        else "/policy/cmd_vel",
                         "--role",
                         remote_role,
                         "--host",
