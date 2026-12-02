@@ -17,6 +17,7 @@ Usage: ./services/dev.sh [status|logs|follow|start|stop|restart|build]
   build     Build the workspace (runs services/build.sh).
 
 logs/follow accept additional journalctl options, for example --since '10 min ago'.
+logs uses journalctl's pager by default; pass --no-pager to print directly.
 build accepts services/build.sh options, for example --pull or --full-clean;
 run ./services/dev.sh build --help for the full list.
 EOF
@@ -56,7 +57,9 @@ case "$action" in
     # No sudo: build.sh must run as the workspace user and enforces that itself.
     build) exec "$script_dir/build.sh" "$@" ;;
     status) as_root systemctl --no-pager --full status "$service_name" ;;
-    logs) as_root journalctl --unit="$service_name" --boot --lines=100 --no-pager "$@" ;;
+    # No --no-pager here: journalctl pages by default on a tty, and a
+    # user-supplied --no-pager in "$@" turns that off.
+    logs) as_root journalctl --unit="$service_name" --boot --lines=100 "$@" ;;
     follow) as_root journalctl --unit="$service_name" --boot --lines=100 --follow "$@" ;;
     start|stop) as_root systemctl "$action" "$service_name" ;;
     restart)
