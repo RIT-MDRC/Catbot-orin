@@ -40,6 +40,7 @@ def test_profile_transforms_camera_pose_velocity_and_joint_feedback(
         "tf2_ros": {
             "StaticTransformBroadcaster": Mock(),
             "Buffer": Mock(),
+            "ExtrapolationException": RuntimeError,
             "TransformListener": Mock(),
             "TransformException": RuntimeError,
         },

@@ -17,6 +17,7 @@ from std_msgs.msg import String, UInt8MultiArray
 from std_srvs.srv import Trigger
 from tf2_ros import (
     Buffer,
+    ExtrapolationException,
     StaticTransformBroadcaster,
     TransformException,
     TransformListener,
@@ -247,11 +248,13 @@ class PhysicalInputs:
         info = samples["intrinsics"][0]
         captured = Time.from_msg(image.header.stamp)
         frame = self.world_frame or odom.header.frame_id
-        # Depth can arrive one camera frame before its matching TF. This runs
-        # in the dedicated ground thread, so a bounded wait leaves control and
-        # TF callbacks free to run. Keep the original capture timestamp; the
+        # Depth can arrive before its matching TF: at the ZED's 5 Hz publish
+        # rate one frame is 0.2 s, and the observed TF lag reached 0.3 s, so a
+        # 0.1 s wait could never close the gap. This runs in the dedicated
+        # ground thread, so a bounded 0.5 s wait leaves control and TF
+        # callbacks free to run. Keep the original capture timestamp; the
         # completed result still has to pass the depth freshness checks.
-        timeout = Duration(seconds=min(0.1, self.ground_depth_timeout))
+        timeout = Duration(seconds=min(0.5, self.ground_depth_timeout))
         transform = self.tf_buffer.lookup_transform(
             frame, image.header.frame_id, captured, timeout=timeout
         ).transform
@@ -342,6 +345,15 @@ class PhysicalInputs:
                             reference.pose.position.z = -self.height
                             reference.pose.orientation.w = 1.0
                             self.ground_pose.publish(reference)
+                    except ExtrapolationException as error:
+                        # The matching TF had still not arrived after the
+                        # bounded wait. Skip this depth frame only: the next
+                        # frame is attempted once TF catches up, so do not
+                        # wipe verification progress or start an obstruction
+                        # episode the way a real floor loss does. Any other
+                        # extrapolation (e.g. into the past) still reports.
+                        if "extrapolation into the future" not in str(error):
+                            self.ground_tracker.unavailable(str(error), now)
                     except (
                         TransformException,
                         ValueError,

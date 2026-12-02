@@ -22,6 +22,10 @@ def pose():
     )
 
 
+class FutureExtrapolation(RuntimeError):
+    pass
+
+
 @pytest.fixture
 def inputs(monkeypatch):
     def module(name, **members):
@@ -53,6 +57,7 @@ def inputs(monkeypatch):
     module(
         "tf2_ros",
         Buffer=Mock(),
+        ExtrapolationException=FutureExtrapolation,
         StaticTransformBroadcaster=Mock(),
         TransformException=RuntimeError,
         TransformListener=Mock(),
@@ -146,6 +151,86 @@ def test_distinct_depth_is_required_after_background_result(inputs):
     inputs.update_ground(inputs.samples, 100.1)
     inputs.ground_executor.submit.assert_not_called()
     assert inputs.height == pytest.approx(0.4) and inputs.ground_ready
+
+
+def failed(inputs, error, *, generation=0, observed=99.9):
+    inputs.ground_future = Future()
+    inputs.ground_future.set_exception(error)
+    inputs.future_generation, inputs.future_observed = generation, observed
+
+
+def test_future_extrapolation_skips_frame_without_unavailable(inputs):
+    failed(
+        inputs,
+        FutureExtrapolation(
+            "Lookup would require extrapolation into the future. "
+            "Requested time 100 but the latest data is at time 99"
+        ),
+    )
+    inputs.update_ground(inputs.samples, 100)
+    assert inputs.height == 0.4 and inputs.ground_ready
+    assert inputs.ground_filter.height == 0.4
+    assert inputs.ground_tracker.failure_started is None
+    assert inputs.ground_tracker.error == ""
+    inputs.node.get_logger.return_value.warning.assert_not_called()
+    inputs.command_override.assert_called_with(False)
+    report = json.loads(inputs.ground_status.publish.call_args.args[0].data)
+    assert report["state"] == "active" and not report["operator_cmd_overridden"]
+
+
+def test_past_extrapolation_still_reports_unavailable(inputs):
+    failed(
+        inputs,
+        FutureExtrapolation(
+            "Lookup would require extrapolation into the past. "
+            "Requested time 90 but the earliest data is at time 99"
+        ),
+    )
+    inputs.update_ground(inputs.samples, 100)
+    assert inputs.ground_tracker.failure_started is not None
+    inputs.node.get_logger.return_value.warning.assert_called_once()
+    assert inputs.height == 0.4 and inputs.ground_ready
+
+
+def test_fit_waits_half_a_second_for_capture_time_tf(inputs, monkeypatch):
+    physical = sys.modules["catbot_sim.physical"]
+    monkeypatch.setattr(
+        physical, "ground_reference", lambda *args, **kwargs: (0.4, {})
+    )
+    rotation = SimpleNamespace(w=1.0, x=0.0, y=0.0, z=0.0)
+    translation = SimpleNamespace(x=0.0, y=0.0, z=0.0)
+    transform = SimpleNamespace(rotation=rotation, translation=translation)
+    inputs.tf_buffer = Mock()
+    inputs.tf_buffer.lookup_transform.return_value = SimpleNamespace(
+        transform=transform
+    )
+    inputs.world_frame = "map"
+    inputs.camera_rotation = [1.0, 0.0, 0.0, 0.0]
+    inputs.camera_offset = [0.0, 0.0, 0.0]
+    samples = {
+        "odom": (
+            SimpleNamespace(
+                header=SimpleNamespace(frame_id="map"), child_frame_id="body"
+            ),
+            0,
+        ),
+        "depth": (
+            SimpleNamespace(
+                header=SimpleNamespace(
+                    stamp=123, frame_id="zed_left_camera_frame_optical"
+                )
+            ),
+            0,
+        ),
+        "intrinsics": (Mock(), 0),
+    }
+    height, *_ = inputs.fit_ground_sample(samples)
+    assert height == 0.4
+    duration = sys.modules["rclpy.duration"].Duration
+    assert duration.call_args.kwargs["seconds"] == 0.5
+    assert inputs.tf_buffer.lookup_transform.call_count == 2
+    for call in inputs.tf_buffer.lookup_transform.call_args_list:
+        assert call.kwargs["timeout"] is duration.return_value
 
 
 def test_expired_results_and_missing_depth_keep_feedback_floor(inputs):
