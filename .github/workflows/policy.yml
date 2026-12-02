@@ -57,7 +57,7 @@ jobs:
       - name: Install ROS test tools
         run: |
           apt-get update
-          apt-get install -y python3-pip python3-numpy python3-colcon-common-extensions ros-humble-geometry-msgs ros-humble-tf2-ros ros-humble-visualization-msgs ros-humble-diagnostic-msgs ros-humble-nav-msgs ros-humble-sensor-msgs ros-humble-std-srvs libgl1 libegl1
+          apt-get install -y python3-pip python3-numpy python3-colcon-common-extensions ros-humble-geometry-msgs ros-humble-tf2-ros ros-humble-visualization-msgs ros-humble-diagnostic-msgs ros-humble-nav-msgs ros-humble-sensor-msgs ros-humble-std-srvs libgl1 libegl1 libusb-1.0-0
           python3 -m pip install pytest==8.4.2 ./src/catbot_sim
       - name: Build adapters and generated interfaces
         shell: bash
