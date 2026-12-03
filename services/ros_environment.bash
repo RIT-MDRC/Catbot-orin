@@ -47,3 +47,6 @@ if [[ -d $_mujoco_lib && :$LD_LIBRARY_PATH: != *":$_mujoco_lib:"* ]]; then
     export LD_LIBRARY_PATH="$_mujoco_lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi
 unset _mujoco_lib
+
+# shortcut alias for dev.sh
+alias dev="$CATBOT_WORKSPACE/services/dev.sh"
