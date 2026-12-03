@@ -2,13 +2,17 @@
 # invocation run from this root. Keep the build command itself flag-free:
 #   colcon build
 build:
-  # Plain installs only. Symlink/develop installs depend on the setuptools
-  # develop command, whose --uninstall option is gone in the user-site
-  # setuptools on the Orin (84.x in ~/.local); switching modes on an
-  # existing build tree fails one package at a time with
-  # "setup.py error: option --uninstall not recognized". Locking the mode
-  # here means no shell or stray user defaults file can flip it.
-  symlink-install: false
+  # Symlink installs: Python/config/launch edits take effect without a
+  # rebuild. This depends on setuptools' legacy develop command
+  # (setup.py develop --uninstall --editable), which setuptools 80+
+  # dropped, so the Orin's system Python must stay on the pinned
+  # setuptools (68.1.2 in ~/.local, over apt's 59.6 — both are < 80):
+  #   /usr/bin/python3 -m pip install --user "setuptools==68.1.2"
+  # services/build.sh preflights this and refuses to build on an
+  # unpinned setuptools. Switching modes on an existing build tree
+  # fails one package at a time, so after changing this setting do one
+  # full clean (build.sh --full-clean).
+  symlink-install: true
   # Cap parallelism: the ZED component is one very large translation unit,
   # and an uncapped parallel build spikes RAM on the Jetson.
   parallel-workers: 4

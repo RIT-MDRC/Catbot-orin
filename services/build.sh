@@ -20,7 +20,7 @@ Options:
                       cannot sustain a full parallel C++ build).
   --full-clean        Delete build/ and install/ before building.
   --allow-running     Build while catbot-orin.service is active. Dangerous:
-                      a plain install replaces files under the live nodes.
+                      a rebuild rewrites the install tree under the live nodes.
   --no-fix-rollout    Skip the rollout venv MuJoCo overlay repair.
   --min-free-gb N     Require this much free disk before building (default 5).
   -h, --help          Show this help.
@@ -100,6 +100,19 @@ done
 [[ -z ${VIRTUAL_ENV:-} ]] || fail "A Python venv is active ($VIRTUAL_ENV). Deactivate it: ROS Humble must build with the system Python 3.10, not the simulation Python."
 [[ -r /opt/ros/humble/setup.bash ]] || fail 'ROS Humble is not installed (/opt/ros/humble/setup.bash missing).'
 command -v colcon >/dev/null || fail 'colcon is missing (python3-colcon-common-extensions).'
+# Symlink installs (colcon_defaults.yaml) run each ament_python package's
+# setup.py develop, and colcon undoes a previous develop install with
+# --uninstall on rebuilds. setuptools 80+ dropped those develop options,
+# so the system Python must stay on the pinned setuptools (< 80); an
+# unpinned ~/.local setuptools (84.x) shadows apt's and breaks every
+# rebuild with "option --uninstall not recognized".
+python3 - <<'PYEOF' || fail 'setuptools for the system Python lacks the legacy develop --uninstall/--editable options (setuptools 80+). Pin it first: /usr/bin/python3 -m pip install --user "setuptools==68.1.2", then re-run.'
+from setuptools import __version__
+from setuptools.command.develop import develop
+
+options = {name.rstrip('=') for name, _, _ in develop.user_options}
+assert {'uninstall', 'editable'} <= options, __version__
+PYEOF
 cd -- "$workspace"
 
 # Single-instance lock; released when this process exits for any reason.
@@ -107,7 +120,7 @@ exec 9>"$workspace/.build.lock"
 flock -n 9 || fail 'Another build is already running in this workspace.'
 
 if command -v systemctl >/dev/null && systemctl is-active --quiet catbot-orin.service; then
-    (( allow_running )) || fail 'catbot-orin.service is active and a plain install replaces files under the live nodes. Stop it (./services/dev.sh stop) or pass --allow-running.'
+    (( allow_running )) || fail 'catbot-orin.service is active and a rebuild rewrites the install tree under the live nodes. Stop it (./services/dev.sh stop) or pass --allow-running.'
     note 'WARNING: building while catbot-orin.service is active (--allow-running).'
 fi
 
@@ -211,11 +224,10 @@ source /opt/ros/humble/setup.bash
 pyver=$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')
 [[ $pyver == 3.10 ]] || note "WARNING: building with Python $pyver, not the ROS Humble 3.10 ABI."
 
-# Plain mode only, per colcon_defaults.yaml (symlink-install: false):
-# symlink/develop installs depend on setuptools' develop --uninstall,
-# which the Orin's setuptools 84.2.1 no longer provides. Do NOT pass
-# --symlink-install or --cmake-args here: CLI flags override the defaults
-# file, so --cmake-args would also drop its Nitros disable
+# Build mode comes from colcon_defaults.yaml (symlink-install: true,
+# which needs the pinned setuptools < 80 preflighted above). Do NOT pass
+# --cmake-args here: CLI flags override the defaults file, so
+# --cmake-args would drop its Nitros disable
 # (-DCMAKE_DISABLE_FIND_PACKAGE_isaac_ros_common=TRUE) and re-link GXF.
 colcon_args=(build --parallel-workers "$jobs")
 if [[ -n $packages ]]; then
