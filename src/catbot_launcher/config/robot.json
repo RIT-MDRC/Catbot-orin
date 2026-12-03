@@ -20,7 +20,7 @@
 			"actuator_name": "flf",
 			"model_sign": -1,
 			"model_offset_deg": 0,
-			"limits_deg": [-40, 40],
+			"limits_deg": [-60, 60],
 			"transmission": "standard_64_to_1",
 			"mc": {
 				"bus": "can_bus_1",
@@ -62,7 +62,7 @@
 			"actuator_name": "frf",
 			"model_sign": -1,
 			"model_offset_deg": 0,
-			"limits_deg": [-40, 40],
+			"limits_deg": [-60, 60],
 			"transmission": "standard_64_to_1_inverted",
 			"mc": {
 				"bus": "can_bus_1",
@@ -104,7 +104,7 @@
 			"actuator_name": "blf",
 			"model_sign": -1,
 			"model_offset_deg": 0,
-			"limits_deg": [-40, 40],
+			"limits_deg": [-60, 60],
 			"transmission": "standard_64_to_1",
 			"mc": {
 				"bus": "can_bus_1",
@@ -146,7 +146,7 @@
 			"actuator_name": "brf",
 			"model_sign": -1,
 			"model_offset_deg": 0,
-			"limits_deg": [-40, 40],
+			"limits_deg": [-60, 60],
 			"transmission": "standard_64_to_1_inverted",
 			"mc": {
 				"bus": "can_bus_1",
