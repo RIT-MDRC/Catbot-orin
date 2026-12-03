@@ -1,0 +1,7 @@
+# Installed by services/install.sh as /etc/sudoers.d/catbot-orin-system-control.
+# The Orin Supervisor's /orin/supervisor/restart_ros and
+# /orin/supervisor/reboot_system services schedule exactly these two delayed
+# systemd actions (see catbot_supervisor/system_control.py in Catbot, whose
+# argv must stay byte-identical to the commands below) and nothing else.
+@SERVICE_USER@ ALL=(root) NOPASSWD: /usr/bin/systemd-run --on-active=2s --collect /usr/bin/systemctl restart catbot-orin.service
+@SERVICE_USER@ ALL=(root) NOPASSWD: /usr/bin/systemd-run --on-active=2s --collect /usr/bin/systemctl reboot

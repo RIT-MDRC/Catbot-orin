@@ -18,10 +18,11 @@ sudo ./services/install.sh --user catbot --workspace /home/catbot/projects/ros2_
 The installer checks the account's access to `/opt/ros/humble/setup.bash` and
 `<workspace>/install/setup.bash`, renders and verifies the unit, then stops any
 existing instance. It deletes and reinstalls only
-`/etc/systemd/system/catbot-orin.service` and `/etc/catbot-orin/environment`, without
-backups. Unrelated services and scripts are left alone. It reloads systemd,
-resets the attempt counter, and enables the service for the next boot. It does
-**not** start the service, including on reinstallation.
+`/etc/systemd/system/catbot-orin.service`, `/etc/catbot-orin/environment`, and
+`/etc/sudoers.d/catbot-orin-system-control`, without backups. Unrelated services
+and scripts are left alone. It reloads systemd, resets the attempt counter,
+and enables the service for the next boot. It does **not** start the service,
+including on reinstallation.
 
 ## Launch and configuration
 
@@ -71,6 +72,34 @@ exit propagation. Systemd status reports process state, not robot readiness.
 
 Stopping sends SIGINT to ROS launch and gives it 30 seconds to clean up its
 children before systemd kills any remaining service processes.
+
+## ROS restart and reboot services
+
+The Orin Supervisor exposes two `std_srvs/Trigger` services that act through
+this unit rather than killing their own process tree:
+
+```bash
+ros2 service call /orin/supervisor/restart_ros std_srvs/srv/Trigger "{}"
+ros2 service call /orin/supervisor/reboot_system std_srvs/srv/Trigger "{}"
+```
+
+`restart_ros` runs `systemctl restart catbot-orin.service`; `reboot_system`
+runs `systemctl reboot` for the Orin machine (on boot this unit waits for the
+Pi to answer ping, then relaunches the whole system). Both are scheduled 2 s
+ahead via a detached `systemd-run` transient unit so the service reply lands
+first, and both bring the system back disarmed with no auto-resume.
+
+Both refuse unless the Pi Supervisor's fresh status shows the robot disarmed
+(Pi mode `idle`, no script running) or in operator emergency (Pi mode
+`emergency`, reason `operator emergency`, no script running). Any other state,
+or a missing/stale Pi status, is refused with the reason in the response.
+
+The supervisor process is unprivileged, so the installer also writes
+`/etc/sudoers.d/catbot-orin-system-control` (mode 0440, checked with
+`visudo -cf` before install): the service account may run, via `sudo -n`,
+exactly the two delayed `systemd-run` command lines above and nothing else.
+Re-run `sudo ./services/install.sh` on the Orin after pulling this change so
+the rule is installed; without it the services refuse with the sudo error.
 
 ## Development controls
 
