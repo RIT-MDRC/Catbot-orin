@@ -180,7 +180,7 @@
 				"unit": "motor_turns_per_second"
 			},
 			"trajectory_acceleration": {
-				"value": 30,
+				"value": 40,
 				"unit": "motor_turns_per_second_squared"
 			}
 		},
@@ -192,7 +192,7 @@
 				"unit": "motor_turns_per_second"
 			},
 			"trajectory_acceleration": {
-				"value": 30,
+				"value": 40,
 				"unit": "motor_turns_per_second_squared"
 			}
 		},
@@ -203,7 +203,7 @@
 				"unit": "motor_turns_per_second"
 			},
 			"trajectory_acceleration": {
-				"value": 30,
+				"value": 60,
 				"unit": "motor_turns_per_second_squared"
 			},
 			"ballscrew_linkage": {
