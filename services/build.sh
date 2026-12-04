@@ -219,8 +219,13 @@ mkdir -p -- "$log_dir"
 build_log=$log_dir/build-$(date +%Y%m%d-%H%M%S).log
 note "Building (log: $build_log)"
 
+# ROS setup.bash references unset variables (AMENT_TRACE_SETUP_FILES on
+# line 8), which is fatal under this script's `set -u`; the verify block
+# below already sources it with `set +u` for the same reason.
+set +u
 # shellcheck disable=SC1091
 source /opt/ros/humble/setup.bash
+set -u
 pyver=$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')
 [[ $pyver == 3.10 ]] || note "WARNING: building with Python $pyver, not the ROS Humble 3.10 ABI."
 
