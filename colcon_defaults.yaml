@@ -1,0 +1,31 @@
+# Workspace build defaults, picked up automatically by every colcon
+# invocation run from this root. Keep the build command itself flag-free:
+#   colcon build
+build:
+  # Symlink installs: Python/config/launch edits take effect without a
+  # rebuild. This depends on setuptools' legacy develop command
+  # (setup.py develop --uninstall --editable), which setuptools 80+
+  # dropped, so the Orin's system Python must stay on the pinned
+  # setuptools (68.1.2 in ~/.local, over apt's 59.6 — both are < 80):
+  #   /usr/bin/python3 -m pip install --user "setuptools==68.1.2"
+  # services/build.sh preflights this and refuses to build on an
+  # unpinned setuptools. Switching modes on an existing build tree
+  # fails one package at a time, so after changing this setting do one
+  # full clean (build.sh --full-clean).
+  symlink-install: true
+  # Cap parallelism: the ZED component is one very large translation unit,
+  # and an uncapped parallel build spikes RAM on the Jetson.
+  parallel-workers: 4
+  # Print each package's full output as one block when it finishes, so a
+  # failure's stderr is visible in context instead of only in log/.
+  event-handlers:
+    - "console_cohesion+"
+  cmake-args:
+    # The ZED component must not link Isaac ROS Nitros: when CMake finds
+    # isaac_ros_common, zed_components links the GXF libraries
+    # (libgxf_serialization.so and friends), which are not loadable in the
+    # deployment environment, so the component container fails to dlopen
+    # the camera node. Catbot does not use Nitros transport (launches run
+    # with enable_ipc: false and consume the standard topics), so disable
+    # the lookup for every build instead of passing --cmake-args by hand.
+    - "-DCMAKE_DISABLE_FIND_PACKAGE_isaac_ros_common=TRUE"

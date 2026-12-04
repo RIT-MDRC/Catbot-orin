@@ -2,6 +2,9 @@
 /build/
 /install/
 /log/
+src/catbot_sim/build/
+*.egg-info/
+/tests/mutation/.venv/
 
 # Python caches and test artifacts
 __pycache__/

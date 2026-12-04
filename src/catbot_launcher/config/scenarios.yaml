@@ -5,6 +5,10 @@ remote_user: catbot
 remote_workspace: /home/catbot/main
 # Sources ROS and the Pi's shared DDS exports before its workspace and nodes.
 remote_environment: /home/catbot/.config/catbot/ros_environment.bash
+# Disarm-only Pi service startup for physical_orin; opt out with start_pi:=false.
+start_pi: true
+remote_ros_overlay: '/home/{remote_user}/.local/share/catbot/ros/install/setup.bash'
+remote_network_interface: eth0
 run_id: ''
 checkpoint: ''
 policy_entity: hiromon-rochester-institute-of-technology
@@ -12,9 +16,13 @@ policy_project: catbot
 policy_artifacts_directory: '{workspace}/external/Catbot/src/catbot_policy/artifacts'
 remote_policy_artifacts_directory: '{remote_workspace}/src/catbot_policy/artifacts'
 remote_policy_bundle: '{remote_workspace}/src/catbot_policy/artifacts/selected/bundle'
-remote_mapping_file: '{remote_workspace}/src/catbot_policy/catbot_policy/default_mapping.json'
+remote_mapping_file: ''
 policy_bundle: '{workspace}/external/Catbot/src/catbot_policy/artifacts/selected/bundle'
-mapping_file: '{workspace}/default_mapping.json'
+# Empty selects Catbot's packaged profile. Legacy mapping_file is explicit only.
+mapping_file: ''
+robot_profile: auto
+robot_calibration: ''
+robot_description: ''
 rollout_repository: '{workspace}/external/catbot_sim_rollout'
 run_directory: '{workspace}/external/Catbot/src/catbot_policy/artifacts/selected'
 uv_executable: uv
@@ -37,23 +45,39 @@ remote_policy_torch_compatibility: auto
 command_timeout: 0.25
 worker_timeout: 2.0
 feedback_timeout: 0.25
-visualization_rate: 30.0
+visualization_rate: 5.0
 startup_timeout: 120.0
 sensor_timeout: 0.25
 sensor_max_skew: 0.1
 ground_height_offset: 0.35
+# Continuously fit depth, sharing the floor correction between model TF and
+# Policy feedback. Only first acquisition blocks feedback; live reset retains it.
+# Large shifts need five frames / 2 s (4 s after a correction within 10 s).
+# Obstruction warns immediately and overrides Operator cmd to zero after 5 s.
+estimate_ground_from_depth: true
+# Optional tape-measure override; disable depth grounding before enabling this.
+# Zero uses depth for camera mount calibration as well.
+camera_ground_height: 0.0
+camera_height_frame: '{camera_name}_camera_center'
 contact_height: 0.02
 estimate_contacts: true
-body_from_camera_wxyz: [1.0, 0.0, 0.0, 0.0]
-body_from_imu_wxyz: [1.0, 0.0, 0.0, 0.0]
-body_to_camera_xyz: [0.0, 0.0, 0.0]
-imu_includes_gravity: true
+# ZED odometry's gravity-aligned frame; camera mount is owned by robot.json.
+world_frame: map
+# Compose the configured camera mount with the ZED's factory camera-to-IMU TF.
+imu_mount_from_tf: true
 camera_model: zed2i
 camera_name: zed
 serial_number: '0'
 imu_topic: '/{camera_name}/zed_node/imu/data'
 odom_topic: '/{camera_name}/zed_node/odom'
 contact_topic: /body/state/foot_contacts
+# Explicit stationary calibration services; saving does not change a running mount.
+enable_camera_calibration: true
+camera_calibration_file: ''
+camera_calibration_output: '~/.config/catbot/camera_calibration.json'
+camera_frame: '{camera_name}_camera_link'
+depth_topic: '/{camera_name}/zed_node/depth/depth_registered'
+camera_info_topic: '/{camera_name}/zed_node/depth/camera_info'
 enable_foxglove: true
 enable_diagnostics: true
 # Health reporting thresholds, independent of the motion-control safety timeouts.

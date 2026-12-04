@@ -1,0 +1,14 @@
+# Rendered by install.sh; edit this version-controlled template before reinstalling.
+# These are systemd EnvironmentFile assignments, not shell commands.
+CATBOT_WORKSPACE="@WORKSPACE@"
+# Robot LAN addresses; keep in sync with remote_host in
+# src/catbot_launcher/config/scenarios.yaml. CATBOT_PI_HOST is the address
+# the service pings before starting ROS, and both hosts form the DDS
+# discovery server list in services/ros_environment.bash.
+CATBOT_PI_HOST=192.168.0.3
+CATBOT_ORIN_HOST=192.168.0.2
+PATH="@SERVICE_HOME@/.local/bin:@SERVICE_HOME@/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+PYTHONUNBUFFERED=1
+
+# All ROS/DDS environment settings live in services/ros_environment.bash,
+# which the service sources at startup; do not duplicate them here.

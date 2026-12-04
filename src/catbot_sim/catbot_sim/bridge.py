@@ -44,6 +44,22 @@ class Bridge(WorkerProcess, Node):
         self.visualization_rate = config.visualization_rate
         self.timeout = config.timeout
         self.startup_timeout = config.startup_timeout
+        self.robot_profile_sha256 = config.description_sha256
+        self.geometry = (
+            config.description.get("geometry") if config.description else None
+        )
+        self.model_settings = (
+            config.description.get("model") if config.description else None
+        )
+        self.world_settings = (
+            config.description.get("world") if config.description else None
+        )
+        self.hardware_profile_ready = not self.robot_profile_sha256
+        profile_arguments = (
+            ["--robot-description", json.dumps(config.description)]
+            if config.description
+            else []
+        )
         spec = WorkerLaunchSpec.build(
             config.repository,
             config.uv,
@@ -56,15 +72,23 @@ class Bridge(WorkerProcess, Node):
                 str(config.visualization_rate),
                 "--mode",
                 config.backend,
+                *profile_arguments,
             ],
             device=config.device,
             environment=config.environment,
             sync=config.sync,
         )
         self.command = [0.0] * 3
+        self.operator_cmd_overridden = False
+        self.effective_command_pub = (
+            self.create_publisher(Twist, "/policy/effective_cmd_vel", 1)
+            if self.backend == "hardware"
+            else None
+        )
         self.targets = None
         self.received = None
         self.messages = queue.Queue(maxsize=1)
+        self.feedback_overwritten = 0
         self.errors = queue.Queue()
         self.request_started = None
         self.stopping = threading.Event()
@@ -109,14 +133,31 @@ class Bridge(WorkerProcess, Node):
         )
         self.backend_pub.publish(String(data=self.backend))
         self.physical = (
-            PhysicalInputs(self, self.mapping) if self.backend == "hardware" else None
+            PhysicalInputs(
+                self,
+                self.mapping,
+                sensors=config.description["sensors"] if config.description else None,
+                command_override=self.set_ground_override,
+            )
+            if self.backend == "hardware"
+            else None
         )
+        if self.backend == "hardware" and self.robot_profile_sha256:
+            self.create_subscription(
+                String,
+                "/body/description",
+                self.hardware_description,
+                QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
+            )
         self.create_subscription(Twist, "/policy/cmd_vel", self.velocity, 1)
+        if self.backend == "hardware":
+            self.create_timer(0.05, self.publish_operator_cmd)
         self.visualization = ScenePublisher(
             self, prefix="sim" if self.backend == "simulation" else "robot"
         )
         self.visual_scene = None
         self.visual_poses = None
+        self.last_visual_sample = None
         self.create_timer(1 / self.visualization_rate, self.publish_visualization)
         self.process = subprocess.Popen(
             spec.command,
@@ -151,12 +192,37 @@ class Bridge(WorkerProcess, Node):
             )
             self.targets, self.received = targets, time.monotonic()
 
+    def hardware_description(self, message):
+        self.hardware_profile_ready = message.data == self.robot_profile_sha256
+        if not self.hardware_profile_ready:
+            self.get_logger().error(
+                "Pi and Orin robot profiles differ; feedback is blocked"
+            )
+
     def velocity(self, message):
         values = [message.linear.x, message.linear.y, message.angular.z]
         if not all(math.isfinite(v) for v in values):
             raise ValueError("Non-finite velocity command")
         with self.lock:
-            self.command = values
+            self.command = [0.0] * 3 if self.operator_cmd_overridden else values
+
+    def set_ground_override(self, enabled):
+        with self.lock:
+            if self.operator_cmd_overridden != enabled:
+                self.operator_cmd_overridden = enabled
+                # Discard commands on both edges; only the next incoming
+                # Operator cmd after release may restore commanded travel.
+                self.command = [0.0] * 3
+                self.publish_operator_cmd_locked()
+
+    def publish_operator_cmd_locked(self):
+        message = Twist()
+        message.linear.x, message.linear.y, message.angular.z = self.command
+        self.effective_command_pub.publish(message)
+
+    def publish_operator_cmd(self):
+        with self.lock:
+            self.publish_operator_cmd_locked()
 
     def latest(self, payload):
         # Keep visualization independently: physics feedback uses a latest-only queue.
@@ -169,14 +235,15 @@ class Bridge(WorkerProcess, Node):
                 self.visual_poses = payload["poses"]
         try:
             self.messages.get_nowait()
+            self.feedback_overwritten = getattr(self, "feedback_overwritten", 0) + 1
         except queue.Empty:
             pass
         self.messages.put_nowait(payload)
 
     def publish_visualization(self):
         if self.backend == "hardware" and (
-            self.last_feedback is None
-            or time.monotonic() - self.last_feedback > self.physical.timeout
+            self.last_visual_sample is None
+            or time.monotonic() - self.last_visual_sample > self.physical.timeout
         ):
             return
         with self.lock:
@@ -192,6 +259,22 @@ class Bridge(WorkerProcess, Node):
                     "Update the rollout submodule: worker lacks visualization data"
                 )
             contract = first["contract"]
+            if (
+                self.robot_profile_sha256
+                and contract.get("robot_profile_sha256") != self.robot_profile_sha256
+            ):
+                raise ValueError(
+                    "Rollout robot profile mismatch; update the rollout worker"
+                )
+            if self.robot_profile_sha256 and contract.get("mapping") != self.mapping:
+                raise ValueError("Rollout hardware mapping mismatch")
+            if self.robot_profile_sha256 and contract.get("geometry") != self.geometry:
+                raise ValueError("Rollout limb geometry mismatch")
+            if self.robot_profile_sha256 and (
+                contract.get("model") != self.model_settings
+                or contract.get("world") != self.world_settings
+            ):
+                raise ValueError("Rollout model configuration mismatch")
             contract["mapping"] = self.mapping
             self.contract = contract
             dt = float(contract["policy_contract"]["control_timestep"])
@@ -211,8 +294,17 @@ class Bridge(WorkerProcess, Node):
                         list(self.command),
                     )
                 if self.backend == "hardware":
-                    request = self.physical.snapshot(command)
+                    request = (
+                        self.physical.snapshot(command)
+                        if self.hardware_profile_ready
+                        else None
+                    )
                     if request is not None:
+                        # snapshot may have changed the Ground tracker gate.
+                        # Use the same effective command for both consumers.
+                        with self.lock:
+                            request["command"] = list(self.command)
+                        preview_only = request.pop("preview_only", False)
                         self.request_started = time.monotonic()
                         self.process.stdin.write(
                             json.dumps(request, allow_nan=False) + "\n"
@@ -220,7 +312,15 @@ class Bridge(WorkerProcess, Node):
                         self.process.stdin.flush()
                         response = self.read_worker()
                         response["sample_time"] = request["sample_time"]
-                        self.latest(response)
+                        if preview_only:
+                            with self.lock:
+                                if "poses" in response:
+                                    self.visual_poses = response["poses"]
+                                    self.last_visual_sample = request["sample_time"]
+                        else:
+                            with self.lock:
+                                self.last_visual_sample = request["sample_time"]
+                            self.latest(response)
                         self.request_started = None
                 elif targets is None:
                     # Keep the initial pose until the Pi starts responding.
@@ -259,12 +359,18 @@ class Bridge(WorkerProcess, Node):
                         if self.last_feedback is not None
                         and now - self.last_feedback
                         <= (self.physical.timeout if self.physical else self.timeout)
+                        and not getattr(self.physical, "blocked_reason", None)
                         else "waiting_for_fresh_valid_inputs",
+                        "feedback_detail": getattr(
+                            self.physical, "blocked_reason", None
+                        ),
                         "contacts": "measured_or_estimated"
                         if self.physical and self.physical.estimate_contacts
                         else "measured"
                         if self.physical
                         else "simulated",
+                        "feedback_queue_depth": self.messages.qsize(),
+                        "feedback_overwritten": self.feedback_overwritten,
                         "window_seconds": elapsed,
                         "physics_control_hz": steps / elapsed,
                         "real_time_factor": simulated / elapsed,
@@ -338,6 +444,13 @@ class Bridge(WorkerProcess, Node):
             errors.stamp = message.stamp
             self.error_pub.publish(errors)
         self.last_feedback = sample_time
+
+    def close(self):
+        try:
+            super().close()
+        finally:
+            if self.physical is not None:
+                self.physical.close()
 
 
 def main(args=None):

@@ -1,17 +1,20 @@
 # Tests
 
-Run `uv run --locked --project external/Catbot/tests python -m pytest -m 'not ros'`
+Run `uv run --locked --project external/Catbot/tests --with ./src/catbot_sim python -m pytest -m 'not ros'`
 for pure scenario helpers, randomized settings validation, mapping contract and
 real subprocess supervision checks. CI also runs Catbot's behavioral and policy
 suites from the pinned submodule and enforces its per-file coverage floors.
 
-The ROS job builds `catbot_interfaces`, `catbot_policy`, `catbot_sim`, and
-`catbot_launcher`, then runs `pytest -m ros tests/test_ros_scenario.py` with pytest
+The ROS job uses normal colcon discovery to build the workspace, including the
+shared packages linked from `src/` into the pinned Catbot source. It checks that
+colcon discovers exactly one copy of each shared package at its `src/` path,
+then runs `pytest -m ros tests/test_ros_scenario.py` with pytest
 plugin autoload disabled. It launches the real `simulation_orin.launch.py` entry
 point with camera/Foxglove disabled and the shared stdlib fake worker replacing
 both external workers. It requires both adapter nodes, `/policy/contract`, and
-actuator commands matching the shared fixture. No hardware or model artifacts
-are required. Missing ROS bindings fail this job instead of skipping it.
+actuator commands matching the shared fixture, without a Pi protocol peer or
+policy-start request. No hardware or model artifacts are required. Missing ROS
+bindings fail this job instead of skipping it.
 
 Unit launch tests use `fixtures/launch_defaults.yaml` and explicit CLI overrides,
 then check typed node parameters and local/remote placement. Mapping and SSH tests
@@ -36,8 +39,76 @@ a stubborn descendant surviving its launch leader. SSH and target hardware are
 not required.
 
 The Orin-hosted scenario checks require the `catbot_supervisor` package from the
-pinned Catbot dependency. The ROS scenario test uses a Pi protocol peer to exercise
+pinned Catbot dependency. The physical Orin ROS scenario test uses synthetic
+sensor input and a Pi protocol peer to exercise
 probe/clock replies, preflight, explicit policy start, forwarding acknowledgements,
 verified readiness, telemetry tags and the status service. It does not launch Pi
 hardware or introduce a separate joint-repository test framework. The physical
-Orin launch no longer starts Foundation over SSH; Pi launch/config is independent.
+Orin launch starts disarmed Pi infrastructure over SSH by default.
+
+Shared-profile tests use explicit joint/transmission fixtures, vary offsets and
+sensor lever arms, check forward/inverse measured feedback, and reject mismatched
+Pi/Orin/rollout hashes. The ROS scenario runs both legacy mapping and resolved
+profile inputs. Deployment calibration values are not test expectations.
+
+The collection hook returns no decision for ordinary directories so pytest can
+exclude virtual environments, including disposable mutation environments.
+
+Orin launch starts the Pi services over SSH by default, with `start_pi:=false`
+preserving separate Pi management. The ROS test covers both paths, replacing SSH
+with a lease-reading stand-in so no hardware connection is made. Remote command
+tests execute the shared-environment/ROS-overlay chain with a harmless ros2 probe;
+the existing process-group tests cover lease expiry and descendant cleanup.
+
+The ROS mount test uses a vertical, downward-tilted camera, an independent factory
+IMU rotation, and a nonzero lever arm. It checks body pose/velocity, refuses
+missing IMU TF, and resolves the native cloud frame against the model body frame
+through their common gravity-aligned map root. It covers camera-aligned and
+gravity-aligned odometry origins, requires map-to-odom TF, and preserves real
+body tilt while correcting the reference axes. Mount inputs are explicit test values;
+deployment offsets can be tuned without changing the test.
+
+`test_camera_calibration.py` checks recovery of known camera tilt/height, retained
+unobservable components, spherical-foot geometry, noisy-floor/outlier rejection,
+depth decoding and atomic calibration files. `test_ros_camera_calibration.py`
+exercises the real ROS start/preview/save/cancel flow with synthetic depth, TF,
+encoder and supervisor publishers, including policy/fault/motion interlocks.
+It is required in the ROS CI job and does not contact physical hardware.
+
+`test_ground_geometry.py` uses real Open3D plane detection against synthetic floor,
+wall and person point clouds, including a visible minority floor and complete
+obstruction. `test_ground.py` checks startup consensus, large and accumulated drift,
+continuous slow drift during verification, repeated corrections, duplicate frames, gaps,
+manual reset, and obstruction warning/error/recovery transitions.
+`test_ground_worker.py` exercises the real isolated estimator, recovery after a
+child exit, reuse after an invalid scene, and process cleanup.
+`test_physical_ground.py` doubles ROS boundaries to check retained feedback
+correction during reset, ignored pre-reset work, asynchronous fitting and stale
+depth. These are software checks, not learned standing or ZED hardware evidence.
+
+The ROS scenario regression uses capture-time TF with immediate and delayed
+depth. It checks first acquisition while the Policy worker is active, synchronized
+TF/body-height corrections, live reset through the real service, uninterrupted
+otherwise-valid feedback during reset/obstruction, automatic recovery, and
+unchanged joint timestamp rejection. Catbot's supervisor ROS regression checks
+that Ground tracker errors appear in status while the Pi gate can remain running.
+`test_ros_ground_tracker.py` observes real ROS topics and the reset service for
+Operator cmd override/release, uninterrupted feedback, ignored pre-reset depth,
+and one warning/error log pair per obstruction episode.
+
+Run the optional mutation campaigns using the separate locked environment and
+disposable snapshots described in [mutation/README.md](mutation/README.md).
+
+The dedicated estimator samples at most 4000 nearby points and runs outside the
+ROS interpreter. Depth can be up to `ground_depth_timeout` (0.75 s) old at
+submission and completion; CameraInfo must match projection/frame/dimensions but
+need not have the same timestamp. Control sensor freshness remains unchanged.
+The filter verifies five distinct frames over two seconds, extends repeated
+correction verification to four seconds, and inhibits Operator cmd rather than
+stopping the Policy worker. First acquisition blocks feedback; subsequent reset
+retains the existing correction and publishes explicit verification status.
+
+The physical model preview also tolerates an out-of-sync Pi joint clock when
+joint messages arrive freshly, are valid, and IMU/odometry timestamps agree.
+It uses receipt age for those joints and labels the snapshot preview-only;
+policy feedback remains blocked until the original timestamp checks pass.

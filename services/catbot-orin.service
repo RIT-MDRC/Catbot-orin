@@ -1,0 +1,34 @@
+[Unit]
+Description=Catbot physical Orin launch
+Wants=network-online.target
+After=network-online.target
+# One initial attempt and two retries across the entire boot.
+StartLimitIntervalSec=infinity
+StartLimitBurst=3
+CollectMode=inactive
+
+[Service]
+Type=exec
+User=@SERVICE_USER@
+WorkingDirectory=~
+EnvironmentFile=/etc/catbot-orin/environment
+# Wait until the Pi answers a ping before starting ROS; the wait is unbounded,
+# so the start timeout is disabled (the burst limit above still caps restarts).
+TimeoutStartSec=infinity
+ExecStartPre=/bin/bash -c 'until ping -c 1 -W 2 "$${CATBOT_PI_HOST}" >/dev/null 2>&1; do sleep 2; done'
+# Double dollars defer expansion to Bash rather than systemd.
+# ros_environment.bash is the single environment source: it sources the
+# Humble underlay and the workspace overlay and exports the DDS settings.
+ExecStart=/bin/bash -c 'source "$${CATBOT_WORKSPACE}/services/ros_environment.bash" && cd "$${CATBOT_WORKSPACE}" && exec ros2 launch catbot_launcher physical_orin.launch.py'
+Restart=on-failure
+RestartSec=10s
+# Let ROS launch stop its children before killing any remaining processes.
+KillSignal=SIGINT
+KillMode=mixed
+TimeoutStopSec=30s
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=catbot-orin
+
+[Install]
+WantedBy=multi-user.target
