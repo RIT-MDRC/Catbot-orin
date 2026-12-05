@@ -180,7 +180,7 @@
 				"unit": "motor_turns_per_second"
 			},
 			"trajectory_acceleration": {
-				"value": 40,
+				"value": 60,
 				"unit": "motor_turns_per_second_squared"
 			}
 		},
@@ -192,7 +192,7 @@
 				"unit": "motor_turns_per_second"
 			},
 			"trajectory_acceleration": {
-				"value": 40,
+				"value": 60,
 				"unit": "motor_turns_per_second_squared"
 			}
 		},
