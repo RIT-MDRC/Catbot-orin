@@ -49,6 +49,7 @@ def main():
     parser.add_argument("--policy-worker-timeout", type=float, default=2.0)
     parser.add_argument("--policy-startup-timeout", type=float, default=120.0)
     parser.add_argument("--feedback-timeout", type=float, default=0.25)
+    parser.add_argument("--command-timeout", type=float, default=0.5)
     parser.add_argument("--host", default="192.168.0.3")
     parser.add_argument("--user", required=True)
     parser.add_argument("--workspace", required=True)
@@ -123,6 +124,7 @@ def main():
         math.isfinite(v) and v > 0
         for v in (
             args.feedback_timeout,
+            args.command_timeout,
             args.policy_worker_timeout,
             args.policy_startup_timeout,
         )

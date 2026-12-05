@@ -43,6 +43,7 @@ class Bridge(WorkerProcess, Node):
         self.worker_timeout = config.worker_timeout
         self.visualization_rate = config.visualization_rate
         self.timeout = config.timeout
+        self.operator_command_timeout = config.operator_command_timeout
         self.startup_timeout = config.startup_timeout
         self.robot_profile_sha256 = config.description_sha256
         self.geometry = (
@@ -79,6 +80,7 @@ class Bridge(WorkerProcess, Node):
             sync=config.sync,
         )
         self.command = [0.0] * 3
+        self.command_received = None
         self.operator_cmd_overridden = False
         self.effective_command_pub = (
             self.create_publisher(Twist, "/policy/effective_cmd_vel", 1)
@@ -205,6 +207,7 @@ class Bridge(WorkerProcess, Node):
             raise ValueError("Non-finite velocity command")
         with self.lock:
             self.command = [0.0] * 3 if self.operator_cmd_overridden else values
+            self.command_received = time.monotonic()
 
     def set_ground_override(self, enabled):
         with self.lock:
@@ -222,6 +225,15 @@ class Bridge(WorkerProcess, Node):
 
     def publish_operator_cmd(self):
         with self.lock:
+            if any(self.command) and (
+                self.command_received is None
+                or time.monotonic() - self.command_received
+                > self.operator_command_timeout
+            ):
+                # The operator command stream stopped: drop the stored
+                # command instead of forwarding it forever. Only a new
+                # incoming command may restore commanded travel.
+                self.command = [0.0] * 3
             self.publish_operator_cmd_locked()
 
     def latest(self, payload):

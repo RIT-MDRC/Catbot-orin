@@ -271,6 +271,73 @@ def test_override_discards_commands_and_requires_new_input_after_release(node):
     ]
 
 
+def published_command(node):
+    message = node.effective_command_pub.publish.call_args.args[0]
+    return [message.linear.x, message.linear.y, message.angular.z]
+
+
+@pytest.fixture
+def clock(bridge_module, monkeypatch):
+    now = {"value": 100.0}
+    monkeypatch.setattr(
+        bridge_module,
+        "time",
+        SimpleNamespace(monotonic=lambda: now["value"]),
+    )
+    return now
+
+
+def test_operator_command_timeout_drops_stale_command(node, clock):
+    node.effective_command_pub = Mock()
+    node.operator_command_timeout = 0.5
+    message = Message(linear=Message(x=0.5, y=0.2), angular=Message(z=0.1))
+    node.velocity(message)
+    assert node.command_received == 100.0
+    clock["value"] = 100.4
+    node.publish_operator_cmd()
+    assert published_command(node) == [0.5, 0.2, 0.1]
+    assert node.command == [0.5, 0.2, 0.1]
+    # Exactly at the timeout the command is still fresh.
+    clock["value"] = 100.5
+    node.publish_operator_cmd()
+    assert published_command(node) == [0.5, 0.2, 0.1]
+    # Past it, the stored command is dropped, not just masked for one tick.
+    clock["value"] = 100.6
+    node.publish_operator_cmd()
+    assert published_command(node) == [0, 0, 0]
+    assert node.command == [0, 0, 0]
+    clock["value"] = 105.0
+    node.publish_operator_cmd()
+    assert published_command(node) == [0, 0, 0]
+    # A genuinely new message restores forwarding.
+    node.velocity(message)
+    assert node.command_received == 105.0
+    node.publish_operator_cmd()
+    assert published_command(node) == [0.5, 0.2, 0.1]
+
+
+def test_operator_command_timeout_counts_from_the_new_message_after_override(
+    node, clock
+):
+    node.effective_command_pub = Mock()
+    node.operator_command_timeout = 0.5
+    message = Message(linear=Message(x=0.5, y=0.2), angular=Message(z=0.1))
+    node.velocity(message)
+    node.set_ground_override(True)
+    clock["value"] = 104.0
+    node.set_ground_override(False)
+    node.publish_operator_cmd()
+    assert published_command(node) == [0, 0, 0]
+    # Freshness restarts at the post-release message, not the discarded one.
+    node.velocity(message)
+    clock["value"] = 104.4
+    node.publish_operator_cmd()
+    assert published_command(node) == [0.5, 0.2, 0.1]
+    clock["value"] = 104.6
+    node.publish_operator_cmd()
+    assert published_command(node) == [0, 0, 0]
+
+
 def test_close_always_closes_depth_worker(node, bridge_module, monkeypatch):
     node.physical = Mock()
     parent = Mock(side_effect=RuntimeError("cleanup failed"))

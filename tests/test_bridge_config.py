@@ -41,6 +41,7 @@ def test_configuration_preserves_settings(parameters, backend):
         worker_timeout=1.75,
         visualization_rate=17.0,
         command_timeout=0.4,
+        command_timeout_seconds=0.9,
         startup_timeout=45.0,
     )
     config = BridgeConfig.from_parameters(
@@ -53,11 +54,13 @@ def test_configuration_preserves_settings(parameters, backend):
         config.worker_timeout,
         config.visualization_rate,
         config.timeout,
+        config.operator_command_timeout,
         config.startup_timeout,
     ) == (
         1.75,
         17.0,
         0.4,
+        0.9,
         45.0,
     )
     assert config.mapping == json.loads(Path(parameters["mapping_file"]).read_text())
@@ -79,7 +82,13 @@ def test_invalid_backend(parameters):
 
 @pytest.mark.parametrize(
     "key",
-    ["worker_timeout", "visualization_rate", "command_timeout", "startup_timeout"],
+    [
+        "worker_timeout",
+        "visualization_rate",
+        "command_timeout",
+        "command_timeout_seconds",
+        "startup_timeout",
+    ],
 )
 @pytest.mark.parametrize("value", [0, -1, float("inf"), float("nan")])
 def test_invalid_timing(parameters, key, value):

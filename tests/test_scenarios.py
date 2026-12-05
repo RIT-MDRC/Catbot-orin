@@ -251,6 +251,7 @@ def test_launch_applies_overrides_and_routes_workers(
         "hardware" if scenario.startswith("physical") else "simulation"
     )
     assert bridge["worker_timeout"] == 7.5
+    assert bridge["command_timeout_seconds"] == 0.9
     assert bridge["camera_ground_height"] == 0.28
     assert bridge["camera_height_frame"] == "front_center"
     assert bridge["body_to_camera_xyz"] == expected_xyz
@@ -280,6 +281,9 @@ def test_launch_applies_overrides_and_routes_workers(
         policy = supervisor["parameters"][0]
         assert policy["policy_bundle"] == "/test workspace/bundle"
         assert policy["feedback_timeout"] == 0.6
+        # The policy command timeout comes from policy_command_timeout,
+        # not the bridge's shared command_timeout setting (0.4 here).
+        assert policy["command_timeout"] == 0.7
         assert policy["simulation_mode"] is scenario.startswith("simulation")
         assert policy["scenario"] == scenario
         assert "supervised_actions" not in policy
@@ -319,6 +323,7 @@ def test_launch_applies_overrides_and_routes_workers(
         )
         assert options["--policy-bundle"] == "/remote workspace/bundle"
         assert options["--feedback-timeout"] == "0.6"
+        assert options["--command-timeout"] == "0.7"
         assert options["--host"] == "test-pi.local"
 
 

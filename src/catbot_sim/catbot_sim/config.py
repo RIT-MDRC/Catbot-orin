@@ -17,6 +17,7 @@ class BridgeConfig:
     worker_timeout: float = 2.0
     visualization_rate: float = 30.0
     timeout: float = 0.25
+    operator_command_timeout: float = 0.5
     startup_timeout: float = 120.0
     device: str = "cpu"
     environment: str = ""
@@ -57,11 +58,13 @@ class BridgeConfig:
         self.worker_timeout = float(param("worker_timeout", 2.0))
         self.visualization_rate = float(param("visualization_rate", 30.0))
         self.timeout = float(param("command_timeout", 0.25))
+        self.operator_command_timeout = float(param("command_timeout_seconds", 0.5))
         self.startup_timeout = float(param("startup_timeout", 120.0))
         if not all(
             math.isfinite(v) and v > 0
             for v in (
                 self.timeout,
+                self.operator_command_timeout,
                 self.startup_timeout,
                 self.worker_timeout,
                 self.visualization_rate,

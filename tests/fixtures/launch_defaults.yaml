@@ -32,8 +32,10 @@ remote_policy_worker_sync: auto
 policy_torch_compatibility: exact
 remote_policy_torch_compatibility: load
 command_timeout: 0.4
+command_timeout_seconds: 0.9
 worker_timeout: 3.5
 feedback_timeout: 0.6
+policy_command_timeout: 0.7
 visualization_rate: 17.0
 startup_timeout: 40.0
 sensor_timeout: 0.5

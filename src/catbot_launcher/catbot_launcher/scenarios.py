@@ -33,6 +33,7 @@ BRIDGE_KEYS = (
     "device",
     "uv_executable",
     "command_timeout",
+    "command_timeout_seconds",
     "worker_timeout",
     "worker_environment",
     "worker_sync",
@@ -400,6 +401,10 @@ def build_launch(default_scenario="physical_orin"):
                 robot_description=ParameterValue(
                     values["robot_description"], value_type=str
                 ),
+                # The shared command_timeout setting belongs to the bridge;
+                # the policy's operator-command timeout is configured
+                # separately so the two cannot retune each other.
+                command_timeout=values["policy_command_timeout"],
                 ground_status_enabled=backend == "hardware"
                 and values["estimate_ground_from_depth"],
                 scenario=name,
@@ -475,8 +480,13 @@ def build_launch(default_scenario="physical_orin"):
                             argument
                             for name in POLICY_PARAMETERS
                             if name != "simulation_mode"
+                            # Resolve remote_<name>, then policy_<name>
+                            # (e.g. policy_command_timeout), then <name>.
                             for value in [
-                                values.get("remote_" + name, values.get(name))
+                                values.get(
+                                    "remote_" + name,
+                                    values.get("policy_" + name, values.get(name)),
+                                )
                             ]
                             for argument in (
                                 "--" + name.replace("_", "-"),
