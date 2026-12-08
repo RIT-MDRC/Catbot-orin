@@ -275,11 +275,16 @@ def test_launch_applies_overrides_and_routes_workers(
         assert parameters["run_directory"] == str(tmp_path)
         assert parameters["imu_topic"] == "/custom/imu"
     if scenario in ("simulation_orin", "physical_orin"):
-        assert "catbot_policy" not in nodes
-        supervisor = nodes["catbot_supervisor"]
-        assert supervisor["executable"] == "orin"
-        assert supervisor["prefix"] == "/test/python3"
-        policy = supervisor["parameters"][0]
+        if scenario == "physical_orin":
+            assert "catbot_policy" not in nodes
+            owner = nodes["catbot_supervisor"]
+            assert owner["executable"] == "orin"
+        else:
+            assert "catbot_supervisor" not in nodes
+            owner = nodes["catbot_policy"]
+            assert owner["executable"] == "policy"
+        assert owner["prefix"] == "/test/python3"
+        policy = owner["parameters"][0]
         assert policy["policy_bundle"] == "/test workspace/bundle"
         assert policy["feedback_timeout"] == 0.6
         assert policy["startup_activation_rate_degrees_per_second"] == 17.5
@@ -288,7 +293,12 @@ def test_launch_applies_overrides_and_routes_workers(
         assert policy["command_timeout"] == 0.7
         assert policy["simulation_mode"] is scenario.startswith("simulation")
         assert policy["scenario"] == scenario
-        assert "supervised_actions" not in policy
+        if scenario == "physical_orin":
+            assert "supervised_actions" not in policy
+        else:
+            assert policy["supervised_actions"] is False
+            assert policy["require_provider_contract"] is True
+            assert policy["provider_contract_topic"] == "/policy/contract"
     else:
         assert "catbot_policy" not in nodes
     processes = modules["launch.actions"]["ExecuteProcess"].call_args_list

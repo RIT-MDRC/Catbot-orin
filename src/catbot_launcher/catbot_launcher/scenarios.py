@@ -421,10 +421,19 @@ def build_launch(default_scenario="physical_orin"):
             )
             if backend == "hardware":
                 policy_parameters["operator_cmd_topic"] = "/policy/effective_cmd_vel"
+            if backend == "simulation":
+                # All-local simulation has no Pi lease or forwarding gate.
+                policy_parameters.update(
+                    supervised_actions=False,
+                    require_provider_contract=True,
+                    provider_contract_topic="/policy/contract",
+                )
             actions.append(
                 Node(
-                    package="catbot_supervisor",
-                    executable="orin",
+                    package="catbot_supervisor"
+                    if backend == "hardware"
+                    else "catbot_policy",
+                    executable="orin" if backend == "hardware" else "policy",
                     prefix=shlex.quote(values["policy_ros_python"]),
                     output="screen",
                     on_exit=Shutdown(),

@@ -33,10 +33,11 @@ rollout. The adapter needs the same model/configuration as the policy to compute
 foot history and render measured joint positions. Simulation launches omit the
 camera by default. Every launch includes exactly one Foxglove bridge.
 
-`simulation_orin` starts the Orin supervisor and simulator, then waits for a
-Pi protocol peer and an explicit operator policy-start request. It does not start
-Pi hardware automatically. `physical_orin` retains the Pi lease, preflight and
-explicit policy-start requirements.
+`simulation_orin` starts the simulator and policy locally. The policy waits for
+fresh simulator feedback and a matching provider contract, then publishes joint
+commands directly to the simulator. It needs no Pi, SSH connection, supervisor
+lease, or operator policy-start request. `physical_orin` retains the Pi lease,
+preflight and explicit policy-start requirements.
 `physical_orin` also starts the Pi's disarmed Foundation/supervisor services over
 SSH by default; use `start_pi:=false` when they are already managed separately.
 The Pi must already be built, with passwordless SSH and its shared ROS/DDS

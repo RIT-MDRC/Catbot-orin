@@ -175,6 +175,7 @@ class Bridge(WorkerProcess, Node):
         self.started = time.monotonic()
         self.last_feedback = None
         self.sim_steps = 0
+        self.simulation_started = False
         self.sim_elapsed = 0.0
         self.metrics_started = self.started
         self.metrics_pub = self.create_publisher(String, "/simulation/metrics", 1)
@@ -336,19 +337,23 @@ class Bridge(WorkerProcess, Node):
                             self.latest(response)
                         self.request_started = None
                 elif targets is None:
-                    # Keep the initial pose until the Pi starts responding.
+                    # Keep the initial pose until the policy starts responding.
                     self.latest({"feedback": first["feedback"]})
                 else:
                     if time.monotonic() - received > self.timeout:
                         raise RuntimeError(
-                            "Pi commands timed out; restart the entire launch"
+                            "Policy commands timed out; restart the entire launch"
                         )
                     request = {"version": 1, "targets": targets, "command": command}
+                    self.request_started = time.monotonic()
                     self.process.stdin.write(
                         json.dumps(request, allow_nan=False) + "\n"
                     )
                     self.process.stdin.flush()
-                    self.latest(self.read_worker())
+                    response = self.read_worker()
+                    self.request_started = None
+                    response["physics_step"] = True
+                    self.latest(response)
                     with self.lock:
                         self.sim_steps += 1
                         self.sim_elapsed += dt
@@ -400,11 +405,22 @@ class Bridge(WorkerProcess, Node):
         if not self.errors.empty():
             raise RuntimeError(str(self.errors.get_nowait()))
         now = time.monotonic()
+        # The first physics step can compile kernels after the startup message.
+        # Bound that step by startup_timeout, then use the configured worker budget.
+        worker_budget = (
+            self.startup_timeout
+            if self.backend == "simulation" and not self.simulation_started
+            else self.worker_timeout
+        )
         if (
             self.request_started is not None
-            and now - self.request_started > self.worker_timeout
+            and now - self.request_started > worker_budget
         ):
-            raise RuntimeError("Kinematics worker stalled")
+            raise RuntimeError(
+                "Simulation worker stalled"
+                if self.backend == "simulation"
+                else "Kinematics worker stalled"
+            )
         self.check_startup(now)
         if (
             self.backend == "simulation"
@@ -412,12 +428,13 @@ class Bridge(WorkerProcess, Node):
             and now - self.started > self.startup_timeout
         ):
             raise RuntimeError(
-                "Timed out waiting for simulation initialization and Pi commands"
+                "Timed out waiting for simulation initialization and policy commands"
             )
         if (
             self.backend == "simulation"
             and self.last_feedback is not None
-            and now - self.last_feedback > max(2.0, self.timeout)
+            and now - self.last_feedback > worker_budget
+            and self.messages.empty()
         ):
             raise RuntimeError("Simulation worker stalled")
         if hasattr(self, "contract") and not getattr(self, "contract_sent", False):
@@ -458,6 +475,8 @@ class Bridge(WorkerProcess, Node):
             errors.stamp = message.stamp
             self.error_pub.publish(errors)
         self.last_feedback = sample_time
+        if self.backend == "simulation" and payload.get("physics_step"):
+            self.simulation_started = True
 
     def close(self):
         try:

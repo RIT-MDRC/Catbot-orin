@@ -112,3 +112,14 @@ The physical model preview also tolerates an out-of-sync Pi joint clock when
 joint messages arrive freshly, are valid, and IMU/odometry timestamps agree.
 It uses receipt age for those joints and labels the snapshot preview-only;
 policy feedback remains blocked until the original timestamp checks pass.
+
+
+For the all-local CPU path with real workers, run
+`pytest -m ros tests/test_ros_simulation_runtime.py` in the prepared ROS Humble
+environment. Set `CATBOT_SIM_RUN` to a disposable synthetic run containing
+`config.json`, `model.xml`, and `training-bundle`, and `CATBOT_SIM_ENVIRONMENT`
+to its prepared Python 3.14 worker environment. This separate integration check
+starts the actual `simulation_orin` launch without a Pi peer or fake workers. It
+requires policy commands, advancing feedback timestamps, positive policy and
+physics rates, and the configured-model provider contract. A synthetic untrained
+actor establishes the software path, not a learned standing or walking behavior.

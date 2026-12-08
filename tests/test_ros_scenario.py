@@ -997,66 +997,6 @@ def test_simulation_orin_entrypoint(tmp_path, use_profile):
     node = rclpy.create_node("scenario_test_probe")
     contracts, actions, diagnostics = [], [], []
     metrics = []
-    heartbeats, telemetry = [], []
-    node.create_subscription(
-        OrinHeartbeat, "/orin/supervisor/heartbeat", heartbeats.append, 1
-    )
-    node.create_subscription(
-        OrinTelemetry, "/orin/supervisor/telemetry", telemetry.append, 1
-    )
-    # Pi protocol peer: tests this repository's service wiring without launching hardware.
-    probes = node.create_publisher(UInt64, "/orin/supervisor/probe", 1)
-    replies = node.create_publisher(ClockReply, "/rpi/supervisor/clock_reply", 1)
-    acknowledgements = node.create_publisher(
-        PolicyActionAck, "/rpi/supervisor/action_ack", 1
-    )
-    positions = node.create_publisher(
-        ActuatorPositionCommand, "/body/control/position", 1
-    )
-    sequence = [0]
-
-    def probe():
-        sequence[0] += 1
-        probes.publish(UInt64(data=sequence[0]))
-
-    node.create_timer(0.1, probe)
-
-    def clock(message):
-        stamp = node.get_clock().now().to_msg()
-        replies.publish(
-            ClockReply(
-                id=message.id,
-                origin_stamp=message.stamp,
-                received_stamp=stamp,
-                reply_stamp=node.get_clock().now().to_msg(),
-            )
-        )
-
-    node.create_subscription(ClockProbe, "/orin/supervisor/clock_probe", clock, 1)
-
-    last_action = [None]
-
-    def forward_action():
-        message = last_action[0]
-        if message is None:
-            return
-        positions.publish(message.command)
-        acknowledgements.publish(
-            PolicyActionAck(
-                session=message.session, sequence=message.sequence, forwarded=True
-            )
-        )
-
-    def accept(message):
-        last_action[0] = message
-        forward_action()
-
-    node.create_timer(0.05, forward_action)
-    node.create_subscription(PolicyAction, "/orin/policy/action", accept, 1)
-    job = node.create_client(SupervisorJob, "/orin/supervisor/job")
-    status = node.create_client(GetSupervisorStatus, "/orin/supervisor/get_status")
-    start_future = None
-    standby_since = None
     node.create_subscription(PolicyMetrics, "/policy/metrics", metrics.append, 1)
     node.create_subscription(DiagnosticArray, "/diagnostics", diagnostics.append, 10)
     node.create_subscription(
@@ -1079,22 +1019,6 @@ def test_simulation_orin_entrypoint(tmp_path, use_profile):
                 rclpy.spin_once(node, timeout_sec=0.1)
                 names = node.get_node_names()
                 if (
-                    start_future is None
-                    and heartbeats
-                    and heartbeats[-1].preflight_passed
-                    and job.service_is_ready()
-                ):
-                    assert not actions and "catbot_policy" not in names
-                    if standby_since is None:
-                        standby_since = time.monotonic()
-                    if time.monotonic() - standby_since < 0.3:
-                        continue
-                    start_future = job.call_async(
-                        SupervisorJob.Request(name="policy", operation="start")
-                    )
-                if start_future is not None and start_future.done():
-                    assert start_future.result().success, start_future.result().message
-                if (
                     contracts
                     and actions
                     and metrics
@@ -1106,25 +1030,16 @@ def test_simulation_orin_entrypoint(tmp_path, use_profile):
                         "catbot_sim",
                         "catbot_policy",
                         "catbot_diagnostics",
-                        "orin_supervisor",
                     }
                     <= set(names)
                 ):
                     break
                 assert process.poll() is None, log.read_text()
             assert contracts and actions, log.read_text()
-            assert heartbeats[-1].policy_ready and heartbeats[-1].policy_verified
-            assert heartbeats[-1].bundle_id == fixture["metadata"]["policy_sha256"]
-            assert telemetry and telemetry[-1].scenario == "simulation_orin"
-            assert telemetry[-1].bundle_id == fixture["metadata"]["policy_sha256"]
-            assert telemetry[-1].run_id and telemetry[-1].git_commit == "test-commit"
-            query = status.call_async(GetSupervisorStatus.Request(name="policy"))
-            deadline = time.monotonic() + 3
-            while not query.done() and time.monotonic() < deadline:
-                rclpy.spin_once(node, timeout_sec=0.02)
-            assert query.done() and query.result().success
-            state = json.loads(query.result().status_json)
-            assert state["version"] == 1 and state["policy"]["verified"]
+            assert "orin_supervisor" not in node.get_node_names()
+            assert "/orin/supervisor/job" not in dict(
+                node.get_service_names_and_types()
+            )
             assert metrics and metrics[-1].published_hz > 0, log.read_text()
             assert metrics[-1].sample_count > 0
             assert metrics[-1].control_interval_ms == pytest.approx(
@@ -1139,6 +1054,16 @@ def test_simulation_orin_entrypoint(tmp_path, use_profile):
             }
             assert all(s.level == DiagnosticStatus.OK for s in diagnostics[-1].status)
             contract = json.loads(contracts[-1].data)
+            if profile:
+                from catbot_description import profile_hash, to_mapping
+
+                assert contract["robot_profile_sha256"] == profile_hash(profile)
+                assert contract["mapping"] == to_mapping(profile)
+                assert (
+                    contract["source_model_sha256"]
+                    == fixture["metadata"]["model_sha256"]
+                )
+                assert contract["version"] == 2
             assert contract["policy_contract"] == fixture["metadata"]["policy_contract"]
             assert list(actions[-1].positions_degrees) == pytest.approx(
                 fixture["degrees"]

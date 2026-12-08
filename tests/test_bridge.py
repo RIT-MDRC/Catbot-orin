@@ -414,6 +414,7 @@ def test_hardware_drops_stale_sample(node):
 )
 def test_publish_watchdogs(node, failure):
     if failure == "worker":
+        node.simulation_started = True
         node.request_started = 90
     elif failure == "startup":
         node.started = -100
@@ -421,6 +422,7 @@ def test_publish_watchdogs(node, failure):
         node.contract = {}
         node.started = -100
     elif failure == "feedback":
+        node.simulation_started = True
         node.received = 99.9
         node.last_feedback = 90
     else:
@@ -571,3 +573,35 @@ def test_ground_override_discovered_in_snapshot_reaches_same_feedback_command(no
     assert json.loads(node.process.stdin.getvalue())["command"] == [0, 0, 0]
     message = node.effective_command_pub.publish.call_args.args[0]
     assert [message.linear.x, message.linear.y, message.angular.z] == [0, 0, 0]
+
+
+def test_first_physics_step_uses_bounded_startup_budget(node, clock):
+    node.startup_timeout = 120
+    node.worker_timeout = 3
+    node.received = 99.9
+    node.last_feedback = 90
+    node.request_started = 90
+    node.publish()
+    clock["value"] = 211
+    with pytest.raises(RuntimeError, match="Simulation worker stalled"):
+        node.publish()
+
+
+def test_running_simulation_uses_configured_worker_timeout(node, clock):
+    node.simulation_started = True
+    node.worker_timeout = 12
+    node.received = 99.9
+    node.last_feedback = 90
+    node.publish()
+    clock["value"] = 103
+    with pytest.raises(RuntimeError, match="Simulation worker stalled"):
+        node.publish()
+
+
+def test_first_completed_physics_step_finishes_startup_grace(node):
+    node.last_feedback = 90
+    node.received = 99.9
+    node.latest({"feedback": GOLDEN["feedback"], "physics_step": True})
+    node.publish()
+    assert node.simulation_started
+    assert node.last_feedback == 100
