@@ -516,7 +516,12 @@ def test_depth_floor_live_tracking_reset_and_obstruction_preserve_feedback(
 )
 def test_orin_entrypoint(tmp_path, scenario, start_pi):
     simulation = scenario == "simulation_orin"
+    from mapping_fixture import profile_values
+
+    from catbot_description import load_profile, profile_hash
+
     fixture = json.loads((FIXTURES / "contract.json").read_text())
+    profile = load_profile(profile_values(fixture["mapping"]))
     mapping = tmp_path / "mapping.json"
     mapping.write_text(json.dumps(fixture["mapping"]))
     # Only the external workers are fake: launch and both adapter executables are real.
@@ -555,8 +560,7 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
         "orin_device:=cpu",
         "supervisor_git_commit:=test-commit",
         f"supervisor_resource_sys_root:={tmp_path / 'sys'}",
-        f"mapping_file:={mapping}",
-        f"remote_mapping_file:={mapping}",
+        "robot_description:=" + json.dumps(profile),
         f"policy_bundle:={bundle}",
         f"rollout_repository:={tmp_path}",
         f"run_directory:={tmp_path}",
@@ -645,6 +649,35 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
         imu = node.create_publisher(Imu, "/test/imu", 1)
         odom = node.create_publisher(Odometry, "/test/odom", 1)
         joints = node.create_publisher(BodyKinematicState, "/body/state/position", 1)
+        pi_status = node.create_publisher(SupervisorStatus, "/rpi/supervisor/status", 1)
+        profile_pub = node.create_publisher(
+            String,
+            "/body/description",
+            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
+        )
+        measured = [
+            offset if i % 3 == 2 else 0.0
+            for i, offset in enumerate(fixture["mapping"]["offsets_degrees"])
+        ]
+
+        def ready_status():
+            profile_pub.publish(String(data=profile_hash(profile)))
+            pi_status.publish(
+                SupervisorStatus(
+                    mode="holding",
+                    hardware_ready=True,
+                    actuator_positions=[
+                        ActuatorKinematicState(
+                            actuator_name=name, valid=True, position_degrees=value
+                        )
+                        for name, value in zip(
+                            fixture["mapping"]["actuator_names"], measured
+                        )
+                    ],
+                )
+            )
+
+        node.create_timer(0.05, ready_status)
         effective_commands = []
         node.create_subscription(
             Twist, "/policy/effective_cmd_vel", effective_commands.append, 1
@@ -673,8 +706,12 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
                 BodyKinematicState(
                     stamp=stamp,
                     actuators=[
-                        ActuatorKinematicState(actuator_name=name, valid=True)
-                        for name in fixture["mapping"]["actuator_names"]
+                        ActuatorKinematicState(
+                            actuator_name=name, valid=True, position_degrees=value
+                        )
+                        for name, value in zip(
+                            fixture["mapping"]["actuator_names"], measured
+                        )
                     ],
                 )
             )
@@ -809,9 +846,20 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
                 )
             contract = json.loads(contracts[-1].data)
             assert contract["policy_contract"] == fixture["metadata"]["policy_contract"]
-            assert list(actions[-1].positions_degrees) == pytest.approx(
-                fixture["degrees"]
-            )
+            expected = [
+                min(
+                    hi,
+                    max(lo, math.degrees((bounds[0] + bounds[1]) / 2) * sign + offset),
+                )
+                for bounds, sign, offset, lo, hi in zip(
+                    fixture["metadata"]["policy_contract"]["control_ranges"],
+                    fixture["mapping"]["signs"],
+                    fixture["mapping"]["offsets_degrees"],
+                    fixture["mapping"]["minimum_degrees"],
+                    fixture["mapping"]["maximum_degrees"],
+                )
+            ]
+            assert list(actions[-1].positions_degrees) == pytest.approx(expected)
     finally:
         try:
             if process is not None:

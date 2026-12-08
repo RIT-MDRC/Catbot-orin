@@ -123,8 +123,9 @@ def test_invalid_mapping(parameters):
 def test_profile_mapping_and_calibration_are_resolved_before_startup(
     parameters, transport, tmp_path
 ):
-    from catbot_description import load_profile, profile_hash
     from mapping_fixture import profile_values
+
+    from catbot_description import load_profile, profile_hash
 
     design = profile_values()
     design["joints"]["fl_hip_abduction"]["model_offset_deg"] = 23

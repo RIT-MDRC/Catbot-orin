@@ -156,8 +156,9 @@ def test_hardware_initialization(node, bridge_module):
 def test_profile_reaches_worker_sensors_and_hardware_agreement_gate(
     node, bridge_module
 ):
-    from catbot_description import load_profile, profile_hash, to_mapping
     from mapping_fixture import profile_values
+
+    from catbot_description import load_profile, profile_hash, to_mapping
 
     profile = load_profile(profile_values())
     profile["sensors"]["body_to_camera_xyz"] = [0.25, -0.1, 0.05]

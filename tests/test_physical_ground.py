@@ -194,9 +194,7 @@ def test_past_extrapolation_still_reports_unavailable(inputs):
 
 def test_fit_waits_half_a_second_for_capture_time_tf(inputs, monkeypatch):
     physical = sys.modules["catbot_sim.physical"]
-    monkeypatch.setattr(
-        physical, "ground_reference", lambda *args, **kwargs: (0.4, {})
-    )
+    monkeypatch.setattr(physical, "ground_reference", lambda *args, **kwargs: (0.4, {}))
     rotation = SimpleNamespace(w=1.0, x=0.0, y=0.0, z=0.0)
     translation = SimpleNamespace(x=0.0, y=0.0, z=0.0)
     transform = SimpleNamespace(rotation=rotation, translation=translation)

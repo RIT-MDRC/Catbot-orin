@@ -2,12 +2,12 @@
 """Exercise ZED SDK capture without ROS or a display; stop on the first error."""
 
 import argparse
-from datetime import datetime, timezone
 import time
+from datetime import UTC, datetime
 
 
 def report(message):
-    print(f"{datetime.now(timezone.utc).isoformat()} {message}", flush=True)
+    print(f"{datetime.now(UTC).isoformat()} {message}", flush=True)
 
 
 def main():
@@ -20,7 +20,7 @@ def main():
     if args.seconds <= 0:
         parser.error("--seconds must be positive")
 
-    import pyzed.sl as sl
+    from pyzed import sl
 
     camera = sl.Camera()
     init = sl.InitParameters()
@@ -29,8 +29,10 @@ def main():
     init.depth_mode = getattr(sl.DEPTH_MODE, args.depth)
     init.set_from_serial_number(args.serial)
     init.sdk_verbose = 1
-    report(f"SDK={sl.Camera.get_sdk_version()} HD720 fps={args.fps} "
-           f"depth={args.depth} serial={args.serial} duration={args.seconds}s")
+    report(
+        f"SDK={sl.Camera.get_sdk_version()} HD720 fps={args.fps} "
+        f"depth={args.depth} serial={args.serial} duration={args.seconds}s"
+    )
     frames = 0
     started = None
     try:
@@ -39,26 +41,34 @@ def main():
             report(f"OPEN FAILED: {status}")
             return 1
         config = camera.get_camera_information().camera_configuration
-        report(f"Opened {config.resolution.width}x{config.resolution.height} "
-               f"at {config.fps} FPS")
+        report(
+            f"Opened {config.resolution.width}x{config.resolution.height} "
+            f"at {config.fps} FPS"
+        )
         runtime = sl.RuntimeParameters()
         started = last_report = time.monotonic()
         last_frames = 0
         while time.monotonic() - started < args.seconds:
             status = camera.grab(runtime)
             if status != sl.ERROR_CODE.SUCCESS:
-                report(f"GRAB FAILED after {time.monotonic() - started:.1f}s, "
-                       f"{frames} successful frames: {status}")
+                report(
+                    f"GRAB FAILED after {time.monotonic() - started:.1f}s, "
+                    f"{frames} successful frames: {status}"
+                )
                 return 1
             frames += 1
             now = time.monotonic()
             if now - last_report >= 10:
-                report(f"elapsed={now - started:.1f}s frames={frames} "
-                       f"successful_grabs_per_second="
-                       f"{(frames - last_frames) / (now - last_report):.1f}")
+                report(
+                    f"elapsed={now - started:.1f}s frames={frames} "
+                    f"successful_grabs_per_second="
+                    f"{(frames - last_frames) / (now - last_report):.1f}"
+                )
                 last_frames, last_report = frames, now
-        report(f"PASS: {frames} successful grabs over "
-               f"{time.monotonic() - started:.1f}s; no grab errors")
+        report(
+            f"PASS: {frames} successful grabs over "
+            f"{time.monotonic() - started:.1f}s; no grab errors"
+        )
         return 0
     except KeyboardInterrupt:
         report(f"INTERRUPTED: {frames} successful grabs; test incomplete")

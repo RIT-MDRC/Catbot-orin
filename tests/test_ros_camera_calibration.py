@@ -18,11 +18,11 @@ from std_srvs.srv import Trigger
 from tf2_ros import StaticTransformBroadcaster
 
 from catbot_interfaces.msg import (
-    SupervisorStatus,
     ActuatorErrorState,
     ActuatorKinematicState,
     BodyErrorState,
     BodyKinematicState,
+    SupervisorStatus,
 )
 
 pytestmark = pytest.mark.ros

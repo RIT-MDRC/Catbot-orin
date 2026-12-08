@@ -4,8 +4,9 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 
-from catbot_description import profile_hash, resolve_mapping
 from catbot_policy.configuration import validate_mapping
+
+from catbot_description import profile_hash, resolve_mapping
 
 
 @dataclass
