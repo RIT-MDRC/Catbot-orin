@@ -7,6 +7,7 @@ import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 
+from catbot_policy.mapping import actuator_to_joint_radians
 from geometry_msgs.msg import PoseStamped, TransformStamped, Vector3Stamped
 from nav_msgs.msg import Odometry
 from rclpy.duration import Duration
@@ -556,11 +557,13 @@ class PhysicalInputs:
             state = by_name[name]
             sign = self.mapping["signs"][i]
             positions.append(
-                math.radians(
-                    (state.position_degrees - self.mapping["offsets_degrees"][i]) / sign
+                actuator_to_joint_radians(
+                    state.position_degrees, sign, self.mapping["offsets_degrees"][i]
                 )
             )
-            velocities.append(math.radians(state.velocity_degrees_per_second / sign))
+            velocities.append(
+                actuator_to_joint_radians(state.velocity_degrees_per_second, sign)
+            )
         qpos, qvel = (
             [*position, *body_q, *positions],
             [*velocity_world, *angular, *velocities],

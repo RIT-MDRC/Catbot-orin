@@ -254,7 +254,10 @@ def test_unknown_option_never_spawns(ssh):
     spawn.assert_not_called()
 
 
-def test_policy_arguments_survive_shell_quoting(ssh, tmp_path, monkeypatch):
+@pytest.mark.parametrize("activation_rate", [None, 7.5])
+def test_policy_arguments_survive_shell_quoting(
+    ssh, tmp_path, monkeypatch, activation_rate
+):
     argv, _, spawn = ssh
     environment = tmp_path / "ros environment.bash"
     environment.touch()
@@ -284,6 +287,11 @@ def test_policy_arguments_survive_shell_quoting(ssh, tmp_path, monkeypatch):
         "--policy-device",
         "cpu",
     ]
+    if activation_rate is not None:
+        argv += [
+            "--startup-activation-rate-degrees-per-second",
+            str(activation_rate),
+        ]
     remote.main()
     shipped = shlex.split(spawn.call_args.args[0][-1])
     script = json.loads(shipped[4])["command"]
@@ -305,6 +313,11 @@ def test_policy_arguments_survive_shell_quoting(ssh, tmp_path, monkeypatch):
     assert json.loads(parameters["feedback_timeout"]) == 0.75
     assert json.loads(parameters["policy_worker_timeout"]) == 4.5
     assert json.loads(parameters["policy_device"]) == "cpu"
+    assert json.loads(parameters["startup_activation_rate_degrees_per_second"]) == (
+        remote.POLICY_DEFAULTS["startup_activation_rate_degrees_per_second"]
+        if activation_rate is None
+        else activation_rate
+    )
 
 
 def test_lease_is_written_and_flushed(ssh, monkeypatch):

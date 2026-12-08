@@ -2,6 +2,8 @@
 
 import math
 
+from catbot_policy.mapping import actuator_to_joint_radians
+
 
 def apply_positions(mapping, indices, previous, names, values):
     targets = list(previous) if previous is not None else [0.0] * 12
@@ -16,7 +18,7 @@ def apply_positions(mapping, indices, previous, names, values):
             <= mapping["maximum_degrees"][i]
         ):
             raise ValueError("Invalid actuator target")
-        targets[i] = math.radians(
-            (value - mapping["offsets_degrees"][i]) / mapping["signs"][i]
+        targets[i] = actuator_to_joint_radians(
+            value, mapping["signs"][i], mapping["offsets_degrees"][i]
         )
     return targets

@@ -43,3 +43,20 @@ def test_unknown_actuator_is_rejected():
     mapping = json.loads(FIXTURE.read_text())["mapping"]
     with pytest.raises(ValueError, match="Unknown actuator"):
         apply_positions(mapping, {}, None, ["unknown"], [0])
+
+
+@pytest.mark.parametrize("sign,target", [(1, 42), (-1, -18)])
+def test_sparse_mapping_uses_configured_sign_and_offset(sign, target):
+    import math
+
+    mapping = {
+        "signs": [sign] * 12,
+        "offsets_degrees": [12] * 12,
+        "minimum_degrees": [-100] * 12,
+        "maximum_degrees": [100] * 12,
+    }
+    previous = [0.1] * 12
+    result = apply_positions(mapping, {"test": 4}, previous, ["test"], [target])
+    assert result[4] == pytest.approx(math.pi / 6)
+    assert result[:4] + result[5:] == [0.1] * 11
+    assert previous == [0.1] * 12

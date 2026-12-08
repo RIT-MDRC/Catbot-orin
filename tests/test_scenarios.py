@@ -194,6 +194,7 @@ def test_launch_applies_overrides_and_routes_workers(
         "imu_topic": "/custom/imu",
         "odom_topic": "/custom/odom",
         "worker_timeout": "7.5",
+        "startup_activation_rate_degrees_per_second": "17.5",
         "body_to_camera_xyz": "[0.4, -0.2, 0.1]",
         "estimate_contacts": "true",
         "enable_camera_calibration": str(start_pi).lower(),
@@ -281,6 +282,7 @@ def test_launch_applies_overrides_and_routes_workers(
         policy = supervisor["parameters"][0]
         assert policy["policy_bundle"] == "/test workspace/bundle"
         assert policy["feedback_timeout"] == 0.6
+        assert policy["startup_activation_rate_degrees_per_second"] == 17.5
         # The policy command timeout comes from policy_command_timeout,
         # not the bridge's shared command_timeout setting (0.4 here).
         assert policy["command_timeout"] == 0.7
@@ -323,6 +325,7 @@ def test_launch_applies_overrides_and_routes_workers(
         )
         assert options["--policy-bundle"] == "/remote workspace/bundle"
         assert options["--feedback-timeout"] == "0.6"
+        assert options["--startup-activation-rate-degrees-per-second"] == "17.5"
         assert options["--command-timeout"] == "0.7"
         assert options["--host"] == "test-pi.local"
 

@@ -8,6 +8,7 @@ import threading
 import time
 
 import rclpy
+from catbot_policy.mapping import joint_to_actuator_degrees
 from catbot_policy.worker_launch import WorkerLaunchSpec
 from geometry_msgs.msg import Twist
 from rclpy.node import Node
@@ -443,12 +444,13 @@ class Bridge(WorkerProcess, Node):
                 # Simulation has no physical CAN address or motor readiness.
                 actuator.axis_id = i
                 actuator.valid = True
-                actuator.position_degrees = (
-                    math.degrees(message.joint_positions[i]) * self.mapping["signs"][i]
-                    + self.mapping["offsets_degrees"][i]
+                actuator.position_degrees = joint_to_actuator_degrees(
+                    message.joint_positions[i],
+                    self.mapping["signs"][i],
+                    self.mapping["offsets_degrees"][i],
                 )
-                actuator.velocity_degrees_per_second = (
-                    math.degrees(message.joint_velocities[i]) * self.mapping["signs"][i]
+                actuator.velocity_degrees_per_second = joint_to_actuator_degrees(
+                    message.joint_velocities[i], self.mapping["signs"][i]
                 )
                 state.actuators.append(actuator)
             self.state_pub.publish(state)

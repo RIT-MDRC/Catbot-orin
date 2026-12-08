@@ -9,7 +9,7 @@ from typing import Any
 
 import yaml
 from catbot_policy.artifacts import available_models, resolve_downloaded
-from catbot_policy.configuration import POLICY_PARAMETERS
+from catbot_policy.configuration import POLICY_DEFAULTS, POLICY_PARAMETERS
 from catbot_policy.worker_launch import WorkerLaunchSpec
 from catbot_sim.ground import GROUND_FILTER_DEFAULTS
 from catbot_supervisor.rpi_configuration import RPI_DEFAULTS
@@ -146,6 +146,8 @@ def build_launch(default_scenario="physical_orin"):
     defaults.setdefault("camera_config", str(share / "config/zed_policy.yaml"))
     for key in ("robot_profile", "robot_calibration", "robot_description"):
         defaults.setdefault(key, "auto" if key == "robot_profile" else "")
+    for key, value in POLICY_DEFAULTS.items():
+        defaults.setdefault(key, value)
     defaults.setdefault("enable_camera", "auto")
     defaults.setdefault("enable_diagnostics", True)
     defaults.setdefault("diagnostics_stream_timeout", 2.0)

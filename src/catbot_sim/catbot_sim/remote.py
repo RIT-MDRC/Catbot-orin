@@ -21,43 +21,24 @@ def main():
     parser.add_argument(
         "--role", choices=["both", "foundation", "policy", "supervisor"], default="both"
     )
-    parser.add_argument("--policy-device", default="cpu")
-    for name in (
-        "run_id",
-        "checkpoint",
-        "policy_entity",
-        "policy_project",
-        "policy_artifacts_directory",
-    ):
-        parser.add_argument(
-            "--" + name.replace("_", "-"), default=POLICY_DEFAULTS[name]
-        )
-    parser.add_argument("--policy-worker-environment", default="auto")
-    parser.add_argument(
-        "--policy-worker-sync", choices=["auto", "true", "false"], default="auto"
-    )
-    parser.add_argument("--policy-python", default="auto")
-    parser.add_argument(
-        "--policy-torch-compatibility",
-        choices=["auto", "exact", "load"],
-        default="auto",
-    )
+    policy_choices = {
+        "policy_worker_sync": ("auto", "true", "false"),
+        "policy_torch_compatibility": ("auto", "exact", "load"),
+    }
+    for name, default in POLICY_DEFAULTS.items():
+        if name == "simulation_mode":
+            continue
+        options = {"default": "" if name == "policy_worker_project" else default}
+        if isinstance(default, float):
+            options["type"] = float
+        if name in policy_choices:
+            options["choices"] = policy_choices[name]
+        parser.add_argument("--" + name.replace("_", "-"), **options)
     parser.add_argument("--policy-ros-python", default="/usr/bin/python3")
     parser.add_argument("--operator-cmd-topic", default="/policy/cmd_vel")
-    parser.add_argument("--policy-worker-project", default="")
-    parser.add_argument("--policy-uv-executable", default="uv")
-    parser.add_argument("--policy-worker-timeout", type=float, default=2.0)
-    parser.add_argument("--policy-startup-timeout", type=float, default=120.0)
-    parser.add_argument("--feedback-timeout", type=float, default=0.25)
-    parser.add_argument("--command-timeout", type=float, default=0.5)
     parser.add_argument("--host", default="192.168.0.3")
     parser.add_argument("--user", required=True)
     parser.add_argument("--workspace", required=True)
-    parser.add_argument("--policy-bundle", default="")
-    parser.add_argument("--mapping-file", default="")
-    parser.add_argument("--robot-profile", default="")
-    parser.add_argument("--robot-calibration", default="")
-    parser.add_argument("--robot-description", default="")
     parser.add_argument("--ros-overlay", default="")
     parser.add_argument("--network-interface", default="eth0")
     parser.add_argument(
