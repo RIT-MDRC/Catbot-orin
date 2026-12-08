@@ -3,7 +3,7 @@
 import json
 import math
 import time
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -371,7 +371,7 @@ class CameraCalibration(Node):
             result[key] = float(np.median([r[key] for r in records]))
         result.update(
             samples=len(records),
-            captured_at=datetime.now(UTC).isoformat(),
+            captured_at=datetime.now(timezone.utc).isoformat(),
             assumptions="Four planted feet; calibrated joint zeros/leg geometry; level floor. X/Y/yaw retained from prior.",
             world_frame=self.world_frame,
         )
