@@ -98,8 +98,13 @@ def test_all_local_simulation_with_real_workers(tmp_path):
             while time.monotonic() < deadline:
                 rclpy.spin_once(node, timeout_sec=0.1)
                 assert process.poll() is None, log.read_text()
-                if run_future is None and contracts and run_client.service_is_ready():
-                    assert feedback and not actions
+                if (
+                    run_future is None
+                    and contracts
+                    and feedback
+                    and run_client.service_is_ready()
+                ):
+                    assert not actions
                     run_future = run_client.call_async(Trigger.Request())
                 if run_future is not None and run_future.done():
                     assert run_future.result().success, run_future.result().message
