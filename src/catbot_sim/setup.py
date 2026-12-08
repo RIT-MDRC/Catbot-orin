@@ -16,6 +16,7 @@ setup(
     entry_points={
         "console_scripts": [
             "bridge = catbot_sim.bridge:main",
+            "supervisor = catbot_sim.supervisor:main",
             "remote = catbot_sim.remote:main",
             "camera_calibration = catbot_sim.camera_calibration_node:main",
         ]

@@ -72,7 +72,7 @@ Four scenario launch commands share one configuration:
 ros2 launch catbot_launcher physical_pi.launch.py      # Pi foundation + policy
 ros2 launch catbot_launcher physical_orin.launch.py    # Pi foundation, Orin policy
 ros2 launch catbot_launcher simulation_pi.launch.py    # Orin sim, Pi policy only
-ros2 launch catbot_launcher simulation_orin.launch.py  # Orin sim + policy; Pi idle
+ros2 launch catbot_launcher simulation_orin.launch.py  # Orin sim standby; local policy services
 ```
 
 `physical_orin.launch.py` starts the Pi's disarmed Foundation/supervisor services
@@ -209,10 +209,12 @@ Stationary four-foot camera mount calibration is available on the physical path.
 See [camera calibration](docs/CAMERA_CALIBRATION.md) for the start, preview and
 save controls, what can be estimated, and how to load a saved mount.
 
-The Orin-hosted physical and simulation scenarios now launch the managed Orin
-Supervisor next to the feedback bridge. The physical launch starts disarmed Pi
-services over SSH by default; Pi scripts and action forwarding remain owned by
-the Pi Supervisor. Simulation waits for a Pi protocol peer and explicit policy start. See
+The physical Orin scenario launches the managed Orin Supervisor next to the
+feedback bridge and starts disarmed Pi services over SSH by default; Pi scripts
+and action forwarding remain owned by the Pi Supervisor. All-local simulation
+starts its own local supervisor in standby, with the body visible in `robot/world`
+and no Pi connection. The existing dashboard run, idle, policy-stop, and recovery
+services control the simulated Policy worker and action gate. See
 [deployment and API verification](docs/SUPERVISOR.md) and the Orin-owned
 [`orin_supervisor.yaml`](src/catbot_launcher/config/orin_supervisor.yaml).
 Recording and allowlisted offline jobs are documented by the pinned Catbot supervisor;

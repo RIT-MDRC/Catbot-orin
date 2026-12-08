@@ -605,3 +605,35 @@ def test_first_completed_physics_step_finishes_startup_grace(node):
     node.publish()
     assert node.simulation_started
     assert node.last_feedback == 100
+
+
+def test_managed_standby_is_indefinite_but_worker_initialization_is_bounded(node):
+    node.managed_policy = True
+    node.contract = {"policy_contract": GOLDEN["metadata"]["policy_contract"]}
+    node.started = -1000
+    node.latest({"feedback": GOLDEN["feedback"]})
+    node.last_feedback = 100
+    node.publish()
+    node.feedback_pub.publish.assert_called_once()
+    node.last_feedback = None
+    with pytest.raises(RuntimeError, match="initialization"):
+        node.publish()
+
+
+def test_managed_hold_keeps_physics_and_visualization_alive_without_commands(node):
+    node.managed_policy = True
+    node.targets, node.received = [0.0] * 12, 0
+    first = json.loads(json.dumps(GOLDEN["rollout"]))
+    node.read_worker = Mock(return_value=first)
+    node.stopping = Mock()
+    node.stopping.wait.side_effect = [False, True]
+    node.run_worker()
+    assert node.errors.empty()
+    assert node.sim_steps == 1
+    assert json.loads(node.process.stdin.getvalue())["targets"] == node.targets
+    node.publish_visualization()
+    node.visualization.publish.assert_called_once_with(first["scene"], first["poses"])
+
+
+def test_simulation_uses_physical_dashboard_frame(node, bridge_module):
+    bridge_module.ScenePublisher.assert_called_with(node, prefix="robot")

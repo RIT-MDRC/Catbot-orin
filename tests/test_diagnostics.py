@@ -129,6 +129,7 @@ def adapter(monkeypatch):
             "DiagnosticStatus": DiagnosticStatus,
             "KeyValue": Message,
         },
+        "std_msgs.msg": {"String": Message},
         "nav_msgs.msg": {"Odometry": Message},
         "sensor_msgs.msg": {"Image": Message, "Imu": Message},
         "rclpy.qos": {
@@ -144,6 +145,7 @@ def adapter(monkeypatch):
                 "BodyErrorState",
                 "BodyKinematicState",
                 "PolicyFeedback",
+                "SupervisorStatus",
             )
         },
     }.items():
@@ -193,6 +195,8 @@ def test_camera_names_topics_and_serialization(adapter):
         "/front/zed_node/rgb/image_rect_color",
         "/custom/imu",
         "/front/zed_node/odom",
+        "/foundation/backend",
+        "/rpi/supervisor/status",
     }
     status = statuses(node)["catbot/zed/image"]
     assert status.level == bytes([WARN]) and status.hardware_id
@@ -268,3 +272,36 @@ def test_missing_streams_become_errors(adapter, monkeypatch):
 def test_invalid_diagnostics_settings(adapter, name, value):
     with pytest.raises(ValueError):
         make_monitor(adapter, **{name: value})
+
+
+def test_simulation_standby_output_is_expected_but_fault_and_disconnect_are_errors(
+    adapter, monkeypatch
+):
+    clock = [100.0]
+    monkeypatch.setattr(adapter, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    node, monitor = make_monitor(
+        adapter,
+        monitor_robot=True,
+        monitor_motors=False,
+        monitor_camera=False,
+        startup_timeout=1.0,
+    )
+    monitor.receive_backend(SimpleNamespace(data="simulation"))
+    monitor.receive_supervisor(SimpleNamespace(mode="holding", reason="Standby"))
+    monitor.publish()
+
+    def output():
+        return next(
+            s
+            for s in node.create_publisher.return_value.publish.call_args.args[0].status
+            if s.name == "catbot/policy/output"
+        )
+
+    assert output().level == bytes([OK]) and output().message == "Standby"
+    monitor.receive_supervisor(SimpleNamespace(mode="fault", reason="Policy crashed"))
+    monitor.publish()
+    assert output().level == bytes([ERROR]) and output().message == "Policy crashed"
+    monitor.receive_supervisor(SimpleNamespace(mode="holding", reason="Standby"))
+    clock[0] += 10
+    monitor.publish()
+    assert output().level == bytes([ERROR])

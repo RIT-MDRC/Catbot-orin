@@ -97,11 +97,19 @@ revision. A config-schema mismatch in that worker must be repaired with the
 existing `catbot_policy.rollout_setup.prepare_rollout` helper before the full
 stack can become healthy. It is not evidence that a trained policy was started.
 
-`simulation_orin.launch.py` starts the Orin supervisor and simulator, then waits
-for a Pi protocol peer and an explicit operator policy-start request. It never
-starts Pi hardware services, regardless of `start_pi`. Tests supply a simulated
-Pi peer; use a simulation-compatible peer rather than physical Foundation for
-simulated actions.
+`simulation_orin.launch.py` starts the simulator and a local simulation supervisor
+in standby, without a Pi connection. It exposes the existing dashboard's
+`/orin/supervisor/job` and `/rpi/supervisor/{run,idle,policy_stop,emergency,recover}`
+services. Run prepares/restarts the Policy worker and enables forwarding after
+verified, fresh actions arrive. Idle holds the last joint targets with physics
+running; policy_stop also stops inference. A crash, stale action stream, or
+emergency latches a fault: recover stops the worker and returns to standby, then
+an explicit run is required. Standby body visualization and joint feedback remain
+available. MC readiness is unavailable; no hardware health is synthesized.
+The local supervisor publishes `/rpi/supervisor/status`,
+`/orin/supervisor/heartbeat`, and both supervisors' `get_status` services; it does
+not emulate physical preflight, Pi leases, resource telemetry, or hardware scripts.
+Physical and simulation sessions must use separate ROS domains if run together.
 
 The shared Catbot package documents the API. Useful endpoints:
 

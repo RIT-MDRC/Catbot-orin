@@ -20,6 +20,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.time import Time
 from sensor_msgs.msg import Imu
 from std_msgs.msg import String, UInt64
+from std_srvs.srv import Trigger
 from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 
 from catbot_interfaces.msg import (
@@ -631,8 +632,7 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
         )
 
     if not simulation:
-        # Only hardware scenarios have a Pi peer. The local simulation must
-        # produce actions without leases, clock replies, jobs or forwarding.
+        # Only hardware scenarios have an external Pi protocol peer.
         probes = node.create_publisher(UInt64, "/orin/supervisor/probe", 1)
         replies = node.create_publisher(ClockReply, "/rpi/supervisor/clock_reply", 1)
         acknowledgements = node.create_publisher(
@@ -717,6 +717,11 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
             )
 
         node.create_timer(0.05, sensors)
+    if simulation:
+        job = node.create_client(SupervisorJob, "/orin/supervisor/job")
+        status = node.create_client(GetSupervisorStatus, "/orin/supervisor/get_status")
+        run = node.create_client(Trigger, "/rpi/supervisor/run")
+    run_future = None
     start_future = None
     node.create_subscription(PolicyMetrics, "/policy/metrics", metrics.append, 1)
     node.create_subscription(
@@ -750,8 +755,7 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
                 rclpy.spin_once(node, timeout_sec=0.1)
                 names = node.get_node_names()
                 if (
-                    not simulation
-                    and start_future is None
+                    start_future is None
                     and heartbeats
                     and heartbeats[-1].preflight_passed
                     and job.service_is_ready()
@@ -768,6 +772,10 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
                         )
                 if start_future is not None and start_future.done():
                     assert start_future.result().success, start_future.result().message
+                    if simulation and run_future is None and run.service_is_ready():
+                        run_future = run.call_async(Trigger.Request())
+                if run_future is not None and run_future.done():
+                    assert run_future.result().success, run_future.result().message
                 if (
                     contracts
                     and actions
@@ -793,8 +801,8 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
             assert readiness[-1].ready and readiness[-1].verified
             assert readiness[-1].bundle_id == fixture["metadata"]["policy_sha256"]
             if simulation:
-                assert "orin_supervisor" not in node.get_node_names()
-                assert not heartbeats and not telemetry
+                assert "simulation_supervisor" in node.get_node_names()
+                assert saw_standby and heartbeats and not telemetry
             else:
                 assert saw_standby, (
                     "Hardware launch did not wait for an explicit policy start request"
@@ -996,7 +1004,21 @@ def test_simulation_orin_entrypoint(tmp_path, use_profile):
     rclpy.init()
     node = rclpy.create_node("scenario_test_probe")
     contracts, actions, diagnostics = [], [], []
-    metrics = []
+    metrics, models, simulation_states = [], [], []
+    from visualization_msgs.msg import MarkerArray
+
+    node.create_subscription(
+        MarkerArray,
+        "/body/model",
+        models.append,
+        QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
+    )
+    node.create_subscription(
+        SupervisorStatus, "/rpi/supervisor/status", simulation_states.append, 1
+    )
+    run = node.create_client(Trigger, "/rpi/supervisor/run")
+    run_future = None
+    standby_since = None
     node.create_subscription(PolicyMetrics, "/policy/metrics", metrics.append, 1)
     node.create_subscription(DiagnosticArray, "/diagnostics", diagnostics.append, 10)
     node.create_subscription(
@@ -1019,6 +1041,20 @@ def test_simulation_orin_entrypoint(tmp_path, use_profile):
                 rclpy.spin_once(node, timeout_sec=0.1)
                 names = node.get_node_names()
                 if (
+                    run_future is None
+                    and contracts
+                    and models
+                    and run.service_is_ready()
+                ):
+                    assert not actions and "catbot_policy" not in names
+                    assert models[-1].markers[0].header.frame_id == "robot/world"
+                    if standby_since is None:
+                        standby_since = time.monotonic()
+                    if time.monotonic() - standby_since > 0.5:
+                        run_future = run.call_async(Trigger.Request())
+                if run_future is not None and run_future.done():
+                    assert run_future.result().success, run_future.result().message
+                if (
                     contracts
                     and actions
                     and metrics
@@ -1037,9 +1073,9 @@ def test_simulation_orin_entrypoint(tmp_path, use_profile):
                 assert process.poll() is None, log.read_text()
             assert contracts and actions, log.read_text()
             assert "orin_supervisor" not in node.get_node_names()
-            assert "/orin/supervisor/job" not in dict(
-                node.get_service_names_and_types()
-            )
+            assert "/orin/supervisor/job" in dict(node.get_service_names_and_types())
+            assert simulation_states and not simulation_states[-1].hardware_ready
+            assert "simulation_supervisor" in node.get_node_names()
             assert metrics and metrics[-1].published_hz > 0, log.read_text()
             assert metrics[-1].sample_count > 0
             assert metrics[-1].control_interval_ms == pytest.approx(
@@ -1068,6 +1104,60 @@ def test_simulation_orin_entrypoint(tmp_path, use_profile):
             assert list(actions[-1].positions_degrees) == pytest.approx(
                 fixture["degrees"]
             )
+
+            def call(service, kind=Trigger, request=None):
+                client = node.create_client(kind, service)
+                assert client.wait_for_service(timeout_sec=3), service
+                future = client.call_async(request or kind.Request())
+                limit = time.monotonic() + 10
+                while not future.done() and time.monotonic() < limit:
+                    rclpy.spin_once(node, timeout_sec=0.02)
+                assert future.done(), service
+                return future.result()
+
+            def wait_mode(mode):
+                limit = time.monotonic() + 5
+                while time.monotonic() < limit:
+                    rclpy.spin_once(node, timeout_sec=0.05)
+                    if simulation_states and simulation_states[-1].mode == mode:
+                        return
+                pytest.fail(
+                    f"Expected {mode}: {simulation_states[-1] if simulation_states else log.read_text()}"
+                )
+
+            def assert_held():
+                # Drain already queued targets, then prove none are forwarded
+                # while the bridge and model publisher remain alive.
+                until = time.monotonic() + 0.2
+                while time.monotonic() < until:
+                    rclpy.spin_once(node, timeout_sec=0.02)
+                count = len(actions)
+                model_count = len(models)
+                until = time.monotonic() + 1.2
+                while time.monotonic() < until:
+                    rclpy.spin_once(node, timeout_sec=0.02)
+                    assert process.poll() is None, log.read_text()
+                assert len(actions) == count
+                assert len(models) > model_count
+
+            assert call("/rpi/supervisor/idle").success
+            wait_mode("holding")
+            assert_held()
+            assert call("/rpi/supervisor/policy_stop").success
+            wait_mode("holding")
+            assert_held()
+            assert call("/rpi/supervisor/run").success
+            wait_mode("running")
+            query = call("/orin/supervisor/get_status", GetSupervisorStatus)
+            pid = json.loads(query.status_json)["jobs"]["policy"]["pid"]
+            os.kill(pid, signal.SIGKILL)
+            wait_mode("fault")
+            assert_held()
+            assert not call("/rpi/supervisor/run").success
+            assert call("/rpi/supervisor/recover").success
+            wait_mode("holding")
+            assert call("/rpi/supervisor/run").success
+            wait_mode("running")
     finally:
         try:
             if process is not None:

@@ -33,10 +33,10 @@ rollout. The adapter needs the same model/configuration as the policy to compute
 foot history and render measured joint positions. Simulation launches omit the
 camera by default. Every launch includes exactly one Foxglove bridge.
 
-`simulation_orin` starts the simulator and policy locally. The policy waits for
-fresh simulator feedback and a matching provider contract, then publishes joint
-commands directly to the simulator. It needs no Pi, SSH connection, supervisor
-lease, or operator policy-start request. `physical_orin` retains the Pi lease,
+`simulation_orin` starts the simulator and local simulation supervisor in standby.
+The body is visible before inference starts. An explicit run service call prepares
+the Policy worker and enables its verified, fresh actions through the local gate.
+It needs no Pi, SSH connection, or supervisor lease. `physical_orin` retains the Pi lease,
 preflight and explicit policy-start requirements.
 `physical_orin` also starts the Pi's disarmed Foundation/supervisor services over
 SSH by default; use `start_pi:=false` when they are already managed separately.
@@ -252,7 +252,28 @@ to `cpu`: it retains the Python 3.14 MuJoCo/training dependencies, independent o
 policy inference. Changing the policy interpreter does not port that training
 stack to older Python or JetPack CUDA.
 
-| Policy device | Python with `policy_python:=auto` | Environment | Dependency handling |
+| Policy device | Python with The body appears in `robot/world` before the Policy worker starts; the existing
+physical dashboard can be used unchanged (camera and hardware-only panels remain
+unavailable). Simulation supplies the body pose directly, without Ground tracker.
+Do not run physical and simulated publishers in the same ROS domain.
+
+```bash
+# Run prepares the Policy worker, then enables fresh verified actions.
+ros2 service call /rpi/supervisor/run std_srvs/srv/Trigger '{}'
+# Pause: physics continues, holding the last joint targets.
+ros2 service call /rpi/supervisor/idle std_srvs/srv/Trigger '{}'
+# Stop inference as well as holding.
+ros2 service call /rpi/supervisor/policy_stop std_srvs/srv/Trigger '{}'
+# After an unexpected policy failure: recover, then explicitly run again.
+ros2 service call /rpi/supervisor/recover std_srvs/srv/Trigger '{}'
+```
+
+`/orin/supervisor/job` accepts policy `start`, `stop`, `restart`, and
+`clear_errors`. Start/restart prepares inference in hold; `/rpi/supervisor/run`
+activates motion. The bridge retains visualization and feedback during standby,
+hold, and policy faults. Simulator-worker failure still terminates the launch.
+
+`policy_python:=auto` | Environment | Dependency handling |
 | --- | --- | --- | --- |
 | CUDA | 3.10 | `<inference>/.venv-cuda` | Prepared Jetson Torch; no automatic sync |
 | CPU | 3.14 | `<inference>/.venv` | Locked PyTorch 2.14 CPU environment |
@@ -377,9 +398,12 @@ observation interface; simulation does not emulate CAN maintenance or faults.
 
 The simulator applies physical backlash to already smoothed/mapped targets.
 Automatic episode resets and randomization are disabled. Physics is paced against
-wall time, without catch-up bursts. Missing commands abort simulation after
-`command_timeout` (0.25 s). Worker initialization/request stalls have separate
-configurable timeouts. Either main scenario process exiting stops the rest;
+wall time, without catch-up bursts. In `simulation_orin`, missing actions while
+enabled latch a local supervisor fault after `command_timeout` (0.25 s); physics
+holds the last targets and visualization continues. Standby and intentional hold
+have no command deadline. The legacy `simulation_pi` path retains its fatal
+command timeout. Worker initialization/request stalls have separate configurable
+timeouts. Either main scenario process exiting stops the rest;
 SSH disconnects terminate the remote process group through its lease supervisor.
 
 ## Physical observations and calibration
@@ -515,7 +539,7 @@ hardware behavior. The physical adapter never synthesizes encoder readiness.
 ## Foxglove and performance
 
 Connect to `ws://<orin-ip>:8765`, add a 3D panel and enable `/body/model`.
-For simulations select `sim/world`. For physical scenarios select `robot/world`
+For both simulation and physical scenarios select `robot/world`
 as the 3D panel's fixed frame (or `map` to use the camera's gravity-aligned root).
 `robot/world` is connected below `world_frame` using the configured ground-height
 offset. Use `world_frame:=your_map_frame` with a custom ZED map frame name; an

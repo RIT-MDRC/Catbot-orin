@@ -8,12 +8,14 @@ from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from nav_msgs.msg import Odometry
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from sensor_msgs.msg import Image, Imu
+from std_msgs.msg import String
 
 from catbot_interfaces.msg import (
     ActuatorPositionCommand,
     BodyErrorState,
     BodyKinematicState,
     PolicyFeedback,
+    SupervisorStatus,
 )
 from catbot_launcher.health import (
     ERROR,
@@ -59,7 +61,23 @@ class Diagnostics:
         self.streams = {}
         self.image_health = None
         self.errors = None
-        self.subscriptions = []
+        self.backend = ""
+        self.supervisor = None
+        self.supervisor_at = None
+        self.subscriptions = [
+            node.create_subscription(
+                String,
+                "/foundation/backend",
+                self.receive_backend,
+                QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
+            ),
+            node.create_subscription(
+                SupervisorStatus,
+                "/rpi/supervisor/status",
+                self.receive_supervisor,
+                QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
+            ),
+        ]
         self.publisher = node.create_publisher(DiagnosticArray, "/diagnostics", 10)
         if param("monitor_camera", True):
             camera = param("camera_name", "zed").strip("/")
@@ -133,6 +151,13 @@ class Diagnostics:
             )
         )
 
+    def receive_backend(self, message):
+        self.backend = message.data
+
+    def receive_supervisor(self, message):
+        self.supervisor = message
+        self.supervisor_at = time.monotonic()
+
     def receive_errors(self, message):
         self.errors = message
 
@@ -171,6 +196,16 @@ class Diagnostics:
             )
         for name, (topic, health) in self.streams.items():
             level, message = health.status(now)
+            if name == "policy/output" and self.backend == "simulation":
+                status = self.supervisor
+                if (
+                    status is not None
+                    and now - self.supervisor_at < self.stream_timeout
+                ):
+                    if status.mode == "fault":
+                        level, message = ERROR, status.reason
+                    elif status.mode in ("holding", "starting"):
+                        level, message = OK, status.reason
             if level == OK and name == "body/joints":
                 level, message = joint_status(health.message)
             if (

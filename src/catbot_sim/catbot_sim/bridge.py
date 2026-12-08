@@ -38,6 +38,7 @@ class Bridge(WorkerProcess, Node):
 
         config = BridgeConfig.from_parameters(param)
         self.backend = config.backend
+        self.managed_policy = bool(param("managed_policy", False))
         self.mapping = config.mapping
         self.names = self.mapping["actuator_names"]
         self.name_indices = {name: i for i, name in enumerate(self.names)}
@@ -101,6 +102,11 @@ class Bridge(WorkerProcess, Node):
             "/policy/feedback",
             QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT),
         )
+        self.physics_ready_pub = self.create_publisher(
+            String,
+            "/simulation/physics_ready",
+            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
+        )
         self.contract_pub = self.create_publisher(
             String,
             "/policy/contract",
@@ -155,9 +161,7 @@ class Bridge(WorkerProcess, Node):
         self.create_subscription(Twist, "/policy/cmd_vel", self.velocity, 1)
         if self.backend == "hardware":
             self.create_timer(0.05, self.publish_operator_cmd)
-        self.visualization = ScenePublisher(
-            self, prefix="sim" if self.backend == "simulation" else "robot"
-        )
+        self.visualization = ScenePublisher(self, prefix="robot")
         self.visual_scene = None
         self.visual_poses = None
         self.last_visual_sample = None
@@ -340,7 +344,10 @@ class Bridge(WorkerProcess, Node):
                     # Keep the initial pose until the policy starts responding.
                     self.latest({"feedback": first["feedback"]})
                 else:
-                    if time.monotonic() - received > self.timeout:
+                    if (
+                        not self.managed_policy
+                        and time.monotonic() - received > self.timeout
+                    ):
                         raise RuntimeError(
                             "Policy commands timed out; restart the entire launch"
                         )
@@ -424,7 +431,10 @@ class Bridge(WorkerProcess, Node):
         self.check_startup(now)
         if (
             self.backend == "simulation"
-            and (self.received is None or self.last_feedback is None)
+            and (
+                self.last_feedback is None
+                or (not self.managed_policy and self.received is None)
+            )
             and now - self.started > self.startup_timeout
         ):
             raise RuntimeError(
@@ -476,6 +486,8 @@ class Bridge(WorkerProcess, Node):
             self.error_pub.publish(errors)
         self.last_feedback = sample_time
         if self.backend == "simulation" and payload.get("physics_step"):
+            if not self.simulation_started:
+                self.physics_ready_pub.publish(String(data="ready"))
             self.simulation_started = True
 
     def close(self):

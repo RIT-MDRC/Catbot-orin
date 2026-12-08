@@ -17,6 +17,7 @@ import rclpy
 from mapping_fixture import profile_values
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import String
+from std_srvs.srv import Trigger
 
 from catbot_description import load_profile, profile_hash
 from catbot_interfaces.msg import ActuatorPositionCommand, PolicyFeedback, PolicyMetrics
@@ -84,6 +85,8 @@ def test_all_local_simulation_with_real_workers(tmp_path):
     )
     node.create_subscription(PolicyMetrics, "/policy/metrics", policy_metrics.append, 1)
     node.create_subscription(String, "/simulation/metrics", physics_metrics.append, 1)
+    run_client = node.create_client(Trigger, "/rpi/supervisor/run")
+    run_future = None
     log = tmp_path / "launch.log"
     process = None
     try:
@@ -95,6 +98,11 @@ def test_all_local_simulation_with_real_workers(tmp_path):
             while time.monotonic() < deadline:
                 rclpy.spin_once(node, timeout_sec=0.1)
                 assert process.poll() is None, log.read_text()
+                if run_future is None and contracts and run_client.service_is_ready():
+                    assert feedback and not actions
+                    run_future = run_client.call_async(Trigger.Request())
+                if run_future is not None and run_future.done():
+                    assert run_future.result().success, run_future.result().message
                 if (
                     len(actions) > 3
                     and len(feedback) > 3

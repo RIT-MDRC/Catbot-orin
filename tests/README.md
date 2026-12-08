@@ -12,8 +12,9 @@ then runs `pytest -m ros tests/test_ros_scenario.py` with pytest
 plugin autoload disabled. It launches the real `simulation_orin.launch.py` entry
 point with camera/Foxglove disabled and the shared stdlib fake worker replacing
 both external workers. It requires both adapter nodes, `/policy/contract`, and
-actuator commands matching the shared fixture, without a Pi protocol peer or
-policy-start request. No hardware or model artifacts are required. Missing ROS
+actuator commands matching the shared fixture, without a Pi protocol peer. It verifies standby visualization in `robot/world`,
+explicit run, pause/hold, policy stop, crash fault, recovery, and re-enable through
+the same service endpoints as the hardware dashboard. No hardware or model artifacts are required. Missing ROS
 bindings fail this job instead of skipping it.
 
 Unit launch tests use `fixtures/launch_defaults.yaml` and explicit CLI overrides,
@@ -123,3 +124,8 @@ starts the actual `simulation_orin` launch without a Pi peer or fake workers. It
 requires policy commands, advancing feedback timestamps, positive policy and
 physics rates, and the configured-model provider contract. A synthetic untrained
 actor establishes the software path, not a learned standing or walking behavior.
+
+Simulation supervisor unit tests cover session/replay rejection, verified readiness,
+complete bounded targets, action freshness, standby, pause, stop, process exit,
+startup timeout, emergency and explicit recovery. The first physics step retains
+its startup budget for kernel compilation before the normal action watchdog applies.

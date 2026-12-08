@@ -373,6 +373,8 @@ def build_launch(default_scenario="physical_orin"):
                 parameters=[
                     {
                         "backend": backend,
+                        "managed_policy": backend == "simulation"
+                        and policy_host == "orin",
                         **{key: values[key] for key in BRIDGE_KEYS if key in values},
                         "robot_description": ParameterValue(
                             values["robot_description"], value_type=str
@@ -422,18 +424,15 @@ def build_launch(default_scenario="physical_orin"):
             if backend == "hardware":
                 policy_parameters["operator_cmd_topic"] = "/policy/effective_cmd_vel"
             if backend == "simulation":
-                # All-local simulation has no Pi lease or forwarding gate.
-                policy_parameters.update(
-                    supervised_actions=False,
-                    require_provider_contract=True,
-                    provider_contract_topic="/policy/contract",
-                )
+                # A local gate provides the physical dashboard service lifecycle
+                # without a Pi peer or any synthesized hardware readiness.
+                policy_parameters["action_timeout"] = values["command_timeout"]
             actions.append(
                 Node(
                     package="catbot_supervisor"
                     if backend == "hardware"
-                    else "catbot_policy",
-                    executable="orin" if backend == "hardware" else "policy",
+                    else "catbot_sim",
+                    executable="orin" if backend == "hardware" else "supervisor",
                     prefix=shlex.quote(values["policy_ros_python"]),
                     output="screen",
                     on_exit=Shutdown(),

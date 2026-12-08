@@ -247,7 +247,11 @@ def test_launch_applies_overrides_and_routes_workers(
         call.kwargs["package"]: call.kwargs
         for call in modules["launch_ros.actions"]["Node"].call_args_list
     }
-    bridge = nodes["catbot_sim"]["parameters"][0]
+    bridge = next(
+        call.kwargs["parameters"][0]
+        for call in modules["launch_ros.actions"]["Node"].call_args_list
+        if call.kwargs["executable"] == "bridge"
+    )
     assert bridge["backend"] == (
         "hardware" if scenario.startswith("physical") else "simulation"
     )
@@ -281,8 +285,8 @@ def test_launch_applies_overrides_and_routes_workers(
             assert owner["executable"] == "orin"
         else:
             assert "catbot_supervisor" not in nodes
-            owner = nodes["catbot_policy"]
-            assert owner["executable"] == "policy"
+            owner = nodes["catbot_sim"]
+            assert owner["executable"] == "supervisor"
         assert owner["prefix"] == "/test/python3"
         policy = owner["parameters"][0]
         assert policy["policy_bundle"] == "/test workspace/bundle"
@@ -296,9 +300,8 @@ def test_launch_applies_overrides_and_routes_workers(
         if scenario == "physical_orin":
             assert "supervised_actions" not in policy
         else:
-            assert policy["supervised_actions"] is False
-            assert policy["require_provider_contract"] is True
-            assert policy["provider_contract_topic"] == "/policy/contract"
+            assert policy["action_timeout"] == 0.4
+            assert bridge["managed_policy"] is True
     else:
         assert "catbot_policy" not in nodes
     processes = modules["launch.actions"]["ExecuteProcess"].call_args_list

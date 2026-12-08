@@ -9,7 +9,7 @@ from visualization_msgs.msg import Marker, MarkerArray
 
 
 class ScenePublisher:
-    """Keep simulation frames separate from the real camera's TF tree."""
+    """Render the selected backend in the dashboard TF tree."""
 
     def __init__(self, node, prefix="sim"):
         self.prefix = prefix
