@@ -38,6 +38,28 @@ The body is visible before inference starts. An explicit run service call prepar
 the Policy worker and enables its verified, fresh actions through the local gate.
 It needs no Pi, SSH connection, or supervisor lease. `physical_orin` retains the Pi lease,
 preflight and explicit policy-start requirements.
+
+The body appears in `robot/world` before the Policy worker starts; the existing
+physical dashboard can be used unchanged (camera and hardware-only panels remain
+unavailable). Simulation supplies the body pose directly, without Ground tracker.
+Do not run physical and simulated publishers in the same ROS domain.
+
+```bash
+# Run prepares the Policy worker, then enables fresh verified actions.
+ros2 service call /rpi/supervisor/run std_srvs/srv/Trigger '{}'
+# Pause: physics continues, holding the last joint targets.
+ros2 service call /rpi/supervisor/idle std_srvs/srv/Trigger '{}'
+# Stop inference as well as holding.
+ros2 service call /rpi/supervisor/policy_stop std_srvs/srv/Trigger '{}'
+# After an unexpected policy failure: recover, then explicitly run again.
+ros2 service call /rpi/supervisor/recover std_srvs/srv/Trigger '{}'
+```
+
+`/orin/supervisor/job` accepts policy `start`, `stop`, `restart`, and
+`clear_errors`. Start/restart prepares inference in hold; `/rpi/supervisor/run`
+activates motion. The bridge retains visualization and feedback during standby,
+hold, and policy faults. Simulator-worker failure still terminates the launch.
+
 `physical_orin` also starts the Pi's disarmed Foundation/supervisor services over
 SSH by default; use `start_pi:=false` when they are already managed separately.
 The Pi must already be built, with passwordless SSH and its shared ROS/DDS
@@ -252,28 +274,7 @@ to `cpu`: it retains the Python 3.14 MuJoCo/training dependencies, independent o
 policy inference. Changing the policy interpreter does not port that training
 stack to older Python or JetPack CUDA.
 
-| Policy device | Python with The body appears in `robot/world` before the Policy worker starts; the existing
-physical dashboard can be used unchanged (camera and hardware-only panels remain
-unavailable). Simulation supplies the body pose directly, without Ground tracker.
-Do not run physical and simulated publishers in the same ROS domain.
-
-```bash
-# Run prepares the Policy worker, then enables fresh verified actions.
-ros2 service call /rpi/supervisor/run std_srvs/srv/Trigger '{}'
-# Pause: physics continues, holding the last joint targets.
-ros2 service call /rpi/supervisor/idle std_srvs/srv/Trigger '{}'
-# Stop inference as well as holding.
-ros2 service call /rpi/supervisor/policy_stop std_srvs/srv/Trigger '{}'
-# After an unexpected policy failure: recover, then explicitly run again.
-ros2 service call /rpi/supervisor/recover std_srvs/srv/Trigger '{}'
-```
-
-`/orin/supervisor/job` accepts policy `start`, `stop`, `restart`, and
-`clear_errors`. Start/restart prepares inference in hold; `/rpi/supervisor/run`
-activates motion. The bridge retains visualization and feedback during standby,
-hold, and policy faults. Simulator-worker failure still terminates the launch.
-
-`policy_python:=auto` | Environment | Dependency handling |
+| Policy device | Python with `policy_python:=auto` | Environment | Dependency handling |
 | --- | --- | --- | --- |
 | CUDA | 3.10 | `<inference>/.venv-cuda` | Prepared Jetson Torch; no automatic sync |
 | CPU | 3.14 | `<inference>/.venv` | Locked PyTorch 2.14 CPU environment |

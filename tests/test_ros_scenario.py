@@ -757,7 +757,9 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
                 if (
                     start_future is None
                     and heartbeats
-                    and heartbeats[-1].preflight_passed
+                    # Simulation has no hardware preflight to pass; its
+                    # heartbeat in standby is the start signal there.
+                    and (simulation or heartbeats[-1].preflight_passed)
                     and job.service_is_ready()
                 ):
                     assert not actions and "catbot_policy" not in names
@@ -803,6 +805,8 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
             if simulation:
                 assert "simulation_supervisor" in node.get_node_names()
                 assert saw_standby and heartbeats and not telemetry
+                assert not heartbeats[-1].preflight_passed
+                assert "unavailable" in heartbeats[-1].preflight_reason
             else:
                 assert saw_standby, (
                     "Hardware launch did not wait for an explicit policy start request"

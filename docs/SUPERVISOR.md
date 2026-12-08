@@ -109,6 +109,10 @@ available. MC readiness is unavailable; no hardware health is synthesized.
 The local supervisor publishes `/rpi/supervisor/status`,
 `/orin/supervisor/heartbeat`, and both supervisors' `get_status` services; it does
 not emulate physical preflight, Pi leases, resource telemetry, or hardware scripts.
+Its heartbeat therefore always reports `preflight_passed=false` with the reason
+that hardware preflight is unavailable; standby is conveyed by the status mode.
+Malformed job requests (unknown job or operation) are refused without latching
+a fault; only operational failures latch one.
 Physical and simulation sessions must use separate ROS domains if run together.
 
 The shared Catbot package documents the API. Useful endpoints:

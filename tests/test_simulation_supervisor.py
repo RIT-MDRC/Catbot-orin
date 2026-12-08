@@ -4,7 +4,7 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import ModuleType
 from unittest.mock import Mock
 
 import pytest
@@ -157,6 +157,8 @@ def test_standby_start_run_pause_stop_and_fresh_session(supervisor):
     node.jobs.start.assert_not_called()
     assert node.status.publish.call_args.args[0].mode == "holding"
     assert not node.status.publish.call_args.args[0].hardware_ready
+    # Simulation has no hardware preflight; the heartbeat must not claim one.
+    assert not node.heartbeat.publish.call_args.args[0].preflight_passed
     reply = node.job(Message(name="policy", operation="start"), Message())
     assert reply.success and node.mode == "holding"
     command = node.jobs.commands["policy"]
@@ -280,6 +282,16 @@ def test_startup_timeout_and_emergency(supervisor):
     assert not invoke(node, "run").success
     reply = node.job(Message(name="policy", operation="clear_errors"), Message())
     assert reply.success and node.mode == "holding"
+
+
+def test_invalid_job_requests_are_refused_without_latching_a_fault(supervisor):
+    node, _, _ = supervisor
+    reply = node.job(Message(name="camera", operation="start"), Message())
+    assert not reply.success and not node.fault_reason and node.mode == "holding"
+    reply = node.job(Message(name="policy", operation="launch"), Message())
+    assert not reply.success and not node.fault_reason and node.mode == "holding"
+    # A valid request still works afterwards, with no recovery needed.
+    assert invoke(node, "run").success
 
 
 def test_failed_stop_does_not_claim_recovered(supervisor):

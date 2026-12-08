@@ -208,21 +208,30 @@ class SimulationSupervisor(Node):
         )
 
     def job(self, request, response):
+        # Request validation is not a fault: a wrong job name or operation
+        # is refused without latching fault_reason, matching the physical
+        # Orin supervisor. Only operational failures below latch a fault.
+        if request.name != "policy":
+            response.success, response.message = (
+                False,
+                "Simulation supports only the policy job",
+            )
+            return response
+        operation = request.operation or ("start" if request.start else "stop")
+        if operation not in ("start", "stop", "restart", "clear_errors"):
+            response.success, response.message = (
+                False,
+                "Operation must be start, stop, restart, or clear_errors",
+            )
+            return response
         try:
-            if request.name != "policy":
-                raise ValueError("Simulation supports only the policy job")
-            operation = request.operation or ("start" if request.start else "stop")
             if operation == "clear_errors":
                 self.recover(Trigger.Request(), response)
                 return response
             if operation == "stop":
                 self.stop_policy()
-            elif operation in ("start", "restart"):
+            else:  # start or restart; clear_errors returned above
                 self.start_policy(restart=operation == "restart")
-            else:
-                raise ValueError(
-                    "Operation must be start, stop, restart, or clear_errors"
-                )
             response.success, response.message = True, self.reason
         except (ValueError, OSError) as error:
             self.fault(str(error))
@@ -314,7 +323,9 @@ class SimulationSupervisor(Node):
                 degraded=bool(self.fault_reason),
                 reason=self.reason,
                 load_error=self.fault_reason,
-                preflight_passed=not bool(self.fault_reason),
+                # No hardware preflight exists in simulation; never report
+                # one as passed. Standby is conveyed by mode/reason instead.
+                preflight_passed=False,
                 preflight_reason="Local simulation; hardware preflight unavailable",
             )
         )
