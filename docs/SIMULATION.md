@@ -165,6 +165,14 @@ Other common overrides: `enable_camera:=false`, `enable_foxglove:=false`, `enabl
 ### Select policies by run ID
 
 The default W&B project is `hiromon-rochester-institute-of-technology/catbot`.
+Hardware-conditioned version-6 runs (124 observations) are supported alongside
+version-3 runs (90 observations). The extra 34 values come from the rollout
+provider contract, normalized using the saved run's training ranges; the Policy
+worker appends them after the original 90 inputs. Keep both `external/Catbot` and
+`external/catbot_sim_rollout` at this workspace's recorded pins. Updating only the
+policy exporter is insufficient. Version-6 geometry overrides require a complete
+model profile, as provided by the packaged schema-3 robot profile.
+
 From the Orin workspace, download a run's latest checkpoint, or a specific number:
 
 ```bash
