@@ -7,4 +7,4 @@
 [submodule "external/Catbot"]
 	path = external/Catbot
 	url = git@github.com:RIT-MDRC/Catbot.git
-	branch = Dev
+	branch = dev
