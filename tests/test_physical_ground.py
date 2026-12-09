@@ -244,3 +244,13 @@ def test_expired_results_and_missing_depth_keep_feedback_floor(inputs):
     inputs.ground_executor.shutdown.assert_called_once_with(
         wait=True, cancel_futures=True
     )
+
+
+def test_floor_tracking_runs_without_a_worker_snapshot(inputs, monkeypatch):
+    module = sys.modules[type(inputs).__module__]
+    monkeypatch.setattr(module.time, "monotonic", lambda: 100.0)
+    inputs.track_ground()
+    inputs.ground_executor.submit.assert_called_once()
+    inputs.ground_status.publish.assert_called_once()
+    report = json.loads(inputs.ground_status.publish.call_args.args[0].data)
+    assert report["state"] != "starting"

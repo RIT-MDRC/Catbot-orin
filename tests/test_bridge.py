@@ -637,3 +637,18 @@ def test_managed_hold_keeps_physics_and_visualization_alive_without_commands(nod
 
 def test_simulation_uses_physical_dashboard_frame(node, bridge_module):
     bridge_module.ScenePublisher.assert_called_with(node, prefix="robot")
+
+
+def test_metrics_explain_missing_pi_profile_without_unlocking_feedback(node):
+    node.metrics_started = 95
+    node.last_feedback = 100
+    node.backend = "hardware"
+    node.hardware_profile_ready = False
+    node.physical = Mock(timeout=0.25, blocked_reason=None)
+    node.report_metrics()
+    report = json.loads(node.metrics_pub.publish.call_args.args[0].data)
+    assert report["feedback_detail"] == (
+        "Waiting for matching Pi robot profile on /body/description"
+    )
+    assert report["feedback_status"] == "waiting_for_fresh_valid_inputs"
+    assert not node.hardware_profile_ready

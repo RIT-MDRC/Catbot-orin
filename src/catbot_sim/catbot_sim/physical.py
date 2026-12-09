@@ -166,6 +166,7 @@ class PhysicalInputs:
                 PoseStamped, "/camera/ground/reference", 1
             )
             node.create_service(Trigger, "/camera/ground/reset", self.reset_ground)
+            node.create_timer(0.1, self.track_ground)
             for key, message, topic, qos in (
                 (
                     "depth",
@@ -216,6 +217,12 @@ class PhysicalInputs:
                 else "A fresh four-foot contact topic is required."
             )
         )
+
+    def track_ground(self):
+        """Keep floor acquisition independent of worker/profile readiness."""
+        with self.node.lock:
+            samples = dict(self.samples)
+        self.update_ground(samples, time.monotonic())
 
     def receive(self, name, message):
         with self.node.lock:

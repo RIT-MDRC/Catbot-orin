@@ -381,14 +381,17 @@ class Bridge(WorkerProcess, Node):
                     {
                         "backend": self.backend,
                         "feedback_status": "fresh"
-                        if self.last_feedback is not None
+                        if self.hardware_profile_ready
+                        and self.last_feedback is not None
                         and now - self.last_feedback
                         <= (self.physical.timeout if self.physical else self.timeout)
                         and not getattr(self.physical, "blocked_reason", None)
                         else "waiting_for_fresh_valid_inputs",
                         "feedback_detail": getattr(
                             self.physical, "blocked_reason", None
-                        ),
+                        )
+                        if self.hardware_profile_ready
+                        else "Waiting for matching Pi robot profile on /body/description",
                         "contacts": "measured_or_estimated"
                         if self.physical and self.physical.estimate_contacts
                         else "measured"
