@@ -448,9 +448,15 @@ def test_depth_floor_live_tracking_reset_and_obstruction_preserve_feedback(
     def verified(camera_z, distance, *, active=True):
         deadline = time.monotonic() + 7
         while time.monotonic() < deadline:
-            result = sample(camera_z, distance, active=active)
-            if inputs.ground_tracker.status(time.monotonic())["state"] == "active":
-                return result
+            sample(camera_z, distance, active=active)
+            if (
+                inputs.ground_tracker.status(time.monotonic())["state"] == "active"
+                and abs(inputs.height - (distance - camera_z)) < 1e-6
+            ):
+                # Tracking can still be active on the previous floor while a
+                # new fit is pending. Read feedback after the expected floor
+                # has actually been verified, including timer-driven updates.
+                return inputs.snapshot([0.0, 0.0, 0.0])
             # Keep synthetic telemetry fresh while the independent Ground tracker
             # timer runs. With 0.35 s capture delay, a 0.55 s source pause exceeds
             # the 0.75 s depth bound and correctly interrupts floor acquisition.
