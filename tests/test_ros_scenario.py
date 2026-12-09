@@ -451,7 +451,10 @@ def test_depth_floor_live_tracking_reset_and_obstruction_preserve_feedback(
             result = sample(camera_z, distance, active=active)
             if inputs.ground_tracker.status(time.monotonic())["state"] == "active":
                 return result
-            time.sleep(0.55)
+            # Keep synthetic telemetry fresh while the independent Ground tracker
+            # timer runs. With 0.35 s capture delay, a 0.55 s source pause exceeds
+            # the 0.75 s depth bound and correctly interrupts floor acquisition.
+            time.sleep(0.05)
         pytest.fail(inputs.ground_detail)
 
     try:
