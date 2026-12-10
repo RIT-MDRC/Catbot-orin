@@ -125,7 +125,11 @@ The shared Catbot package documents the API. Useful endpoints:
 - `/rpi/supervisor/script` with `restart_policy`: safe explicit robot-side restart;
   the Pi returns to ready, awaiting an explicit run request.
 
-Watchdog decision: keep fail-latched behavior. There is no automatic restart.
+There is no automatic restart. Freshness failures block forwarding immediately;
+the Pi latches emergency after the configured persistence window (default 1 second).
+Hard faults still latch immediately. Healthy heartbeats alone cannot clear a
+missing action stream. First-ever streams are reported as waiting during bounded
+boot grace, with motion blocked. Actor warmup completes before worker readiness.
 Sequence gaps are judged on the Pi. A restart requested directly while the Pi is
 ready/running will trip its safety gate; use the Pi restart script instead.
 
