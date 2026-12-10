@@ -50,7 +50,7 @@ policy_command_timeout: 0.5
 visualization_rate: 5.0
 startup_timeout: 120.0
 sensor_timeout: 0.25
-sensor_max_skew: 0.1
+sensor_max_skew: 0.25
 ground_height_offset: 0.35
 # Continuously fit depth, sharing the floor correction between model TF and
 # Policy feedback. Only first acquisition blocks feedback; live reset retains it.

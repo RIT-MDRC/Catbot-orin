@@ -87,7 +87,7 @@ class PhysicalInputs:
             return node.declare_parameter(name, default).value
 
         self.timeout = float(param("sensor_timeout", 0.25))
-        self.skew = float(param("sensor_max_skew", 0.1))
+        self.skew = float(param("sensor_max_skew", 0.25))
         # Depth processing is slower than control telemetry. Only floor fitting
         # uses this bound; IMU/odometry/encoder freshness stays unchanged.
         self.ground_depth_timeout = float(param("ground_depth_timeout", 0.75))
