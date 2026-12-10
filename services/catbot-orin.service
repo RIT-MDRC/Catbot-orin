@@ -15,6 +15,13 @@ EnvironmentFile=/etc/catbot-orin/environment
 # Wait until the Pi answers a ping before starting ROS; the wait is unbounded,
 # so the start timeout is disabled (the burst limit above still caps restarts).
 TimeoutStartSec=infinity
+# Gate boot on clock convergence, not just reachability: the Pi gate's
+# freshness checks compare wall-clock stamps across the two machines, so
+# ROS must not start until chrony reports the Orin clock synchronized.
+# Bounded at 30 tries; if chrony is absent or never converges this
+# ExecStartPre fails and the unit does not start (the burst limit above
+# still caps restarts).
+ExecStartPre=/bin/bash -c 'chronyc waitsync 30'
 ExecStartPre=/bin/bash -c 'until ping -c 1 -W 2 "$${CATBOT_PI_HOST}" >/dev/null 2>&1; do sleep 2; done'
 # Double dollars defer expansion to Bash rather than systemd.
 # ros_environment.bash is the single environment source: it sources the
