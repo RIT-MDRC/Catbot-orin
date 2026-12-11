@@ -4,8 +4,8 @@
 alongside the sensing/kinematics bridge. By default it also starts the Pi's
 Foundation/RPi Supervisor launch over SSH. It does not start policy inference or
 enable motion. Use `start_pi:=false` when the Pi services are managed separately.
-`physical_pi` is deprecated because it bypasses this ownership model;
-`simulation_pi` retains its legacy inference experiment path.
+Policy always runs on the Orin; the Pi-hosted policy scenarios
+(`physical_pi`, `simulation_pi`) were removed 2026-12-11.
 
 Orin-owned settings live in `src/catbot_launcher/config/orin_supervisor.yaml`.
 Existing scenario arguments select policy artifacts, device and worker paths.

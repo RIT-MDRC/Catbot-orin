@@ -1,7 +1,8 @@
 # Catbot operation and load-testing scenarios
 
-All four commands share `catbot_launcher/scenarios.py` and
-`config/scenarios.yaml`. Local nodes inherit the Orin environment. Remote Pi nodes
+Both commands share `catbot_launcher/scenarios.py` and
+`config/scenarios.yaml`. Policy always runs on the Orin. Local nodes inherit
+the Orin environment. Remote Pi supervisor nodes
 source the configured shared ROS/DDS setup file before the Pi workspace; they do
 not depend on interactive `.bashrc` exports. These are mutually exclusive sessions:
 stop the previous launch and
@@ -10,23 +11,18 @@ any independently started policy/foundation nodes before switching scenarios.
 ## Commands
 
 ```bash
-# 1. Physical robot: Orin camera/IMU + Foxglove, Pi foundation + policy
-ros2 launch catbot_launcher physical_pi.launch.py
-
-# 2. Physical robot: Orin camera/IMU + Foxglove + policy, Pi foundation
+# 1. Physical robot: Orin camera/IMU + Foxglove + policy, Pi foundation
 ros2 launch catbot_launcher physical_orin.launch.py
 
-# 3. Nonphysical load test: Orin simulation + Foxglove, Pi policy only
-ros2 launch catbot_launcher simulation_pi.launch.py
-
-# 4. All-local load test: Orin simulation + Foxglove + policy; no Pi connection
+# 2. All-local load test: Orin simulation + Foxglove + policy; no Pi connection
 ros2 launch catbot_launcher simulation_orin.launch.py
 ```
 
-Equivalent: `ros2 launch catbot_launcher scenario.launch.py scenario:=physical_pi`.
-`simulation.launch.py` is a compatibility alias for `simulation_pi`. It now starts
-no camera and no Pi foundation relay. The original `main.launch.py` remains the
-standalone camera/Foxglove launch.
+Equivalent: `ros2 launch catbot_launcher scenario.launch.py scenario:=physical_orin`.
+`simulation.launch.py` is a compatibility alias for `simulation_orin`; it starts
+no camera and no Pi connection. The original `main.launch.py` remains the
+standalone camera/Foxglove launch. Pi-hosted policy scenarios
+(`physical_pi`, `simulation_pi`) were removed 2026-12-11.
 
 Physical launches start a kinematics/observation adapter on Orin, not a physics
 rollout. The adapter needs the same model/configuration as the policy to compute
@@ -108,36 +104,33 @@ keeps the previous selection. The compatibility `latest` alias points to
 
 An explicit run is required by default; omit the checkpoint only if selecting
 the highest available checkpoint in that **fixed run at download time** is
-intended. Use the same run/checkpoint on both hosts to avoid contract mismatch.
-`--login` remains available. `--latest --entity YOUR_ENTITY` explicitly opts into
+intended. `--login` remains available. `--latest --entity YOUR_ENTITY` explicitly opts into
 selecting a newer run when downloading. Existing files from the separate rollout
 repository's downloader remain usable via explicit `run_directory` and
 `policy_bundle` overrides; they are not silently scanned or substituted.
 
 Defaults derive from the workspace paths:
 
-- `run_directory`: `{workspace}/external/Catbot/src/catbot_policy/artifacts/selected`.
+- `run_directory`: `{workspace}/src/catbot_policy/artifacts/selected`.
 - `policy_bundle`: the same directory's `bundle` child for Orin inference.
-- `remote_policy_bundle`: `{remote_workspace}/src/catbot_policy/artifacts/selected/bundle`.
 - `robot_profile` and optional `robot_calibration`: Orin's hardware
   description at `config/robot.json`. `auto` selects that installed profile. Orin resolves it once and
-  forwards the same JSON to the local Policy worker and rollout worker, and to
-  the remote simulation policy. `mapping_file` is an explicit legacy alternative;
+  forwards the same JSON to the local Policy worker and rollout worker. `mapping_file` is an explicit legacy alternative;
   it cannot be combined with profile selection. There is no separate Orin default mapping.
-- `rollout_repository` and local/remote inference worker projects are derived from
-  their workspace paths. Templates support references to other defaults, with
+- `rollout_repository` and the inference worker project are derived from
+  workspace paths. Templates support references to other defaults, with
   unknown keys and cycles rejected.
 - `remote_environment`: `/home/catbot/.config/catbot/ros_environment.bash`.
   This file must exist on the Pi and source ROS plus export its DDS settings
   (`ROS_DISCOVERY_SERVER`, `ROS_SUPER_CLIENT`, `RMW_IMPLEMENTATION`). The launcher
-  sources it, then `{remote_workspace}/install/setup.bash`, then starts the nodes
+  sources it, then the Pi ROS overlay, then starts the Pi supervisor
   in the same shell. A source failure prevents startup. `.bashrc` can source the
   same shared file; SSH does not rely on `.bashrc` being read. An explicit
   `remote_environment:=/other/setup.bash` still overrides the default.
-- `policy_python` / `remote_policy_python`: `auto` selects 3.10 for CUDA and
-  3.14 for CPU; a version or interpreter path overrides this selection.
-- `policy_ros_python` / `remote_policy_ros_python`: `/usr/bin/python3`, used only
-  for ROS adapters and required to match the installed ROS ABI.
+- `policy_python`: `auto` selects 3.10 for CUDA and 3.14 for CPU; a version
+  or interpreter path overrides this selection.
+- `policy_ros_python`: `/usr/bin/python3`, used only for ROS adapters and
+  required to match the installed ROS ABI.
 
 Example:
 
@@ -202,12 +195,9 @@ requires `run_id`. Missing/invalid selections list downloaded run IDs, checkpoin
 numbers and paths. Multiple exports of the same run/checkpoint are treated as
 ambiguous; select explicit paths in that case. Restart the launch to switch.
 
-These arguments apply to all four Orin scenarios and Catbot's standalone launch.
-The helper selects both simulator model/config and policy bundle together. Pi
-policy scenarios pass the exact resolved run/checkpoint to the Pi; that same
-checkpoint must already be downloaded on both hosts. The Pi resolves its own
-local paths and lists its own cache on selection failure. Custom local cache
-roots use `policy_artifacts_directory` / `remote_policy_artifacts_directory`;
+These arguments apply to both Orin scenarios and the standalone policy launch.
+The helper selects both simulator model/config and policy bundle together.
+Custom local cache roots use `policy_artifacts_directory`;
 `policy_entity` and `policy_project` override the launch's default project.
 Existing explicit `run_directory` / `policy_bundle` paths remain supported when
 `run_id` and `checkpoint` are omitted. CUDA/CPU environment selection is unchanged.
@@ -224,16 +214,17 @@ dependency files are restored and the previous selection stays in place; its
 or invalid training revision fails explicitly; dirty training revisions produce
 a warning because uncommitted training code cannot be recovered from the SHA.
 
-## One policy implementation on either machine
+## One policy implementation, on the Orin
 
-Orin's `src/catbot_interfaces`, `src/catbot_policy`, `src/foundation`, and
-`src/catbot_supervisor` are package-directory symlinks into the pinned
-`external/Catbot/src` tree. The copied interface definitions and policy packaging
-wrapper have been removed. Normal colcon discovery builds each package once,
-using the same source paths as CI. Foundation is installed for supervisor imports;
-building it does not start hardware or install the separate inference workers.
-The Pi uses the same packages in Catbot. Keep Pi deployment and Orin's Catbot
-gitlink aligned when changing policy interfaces.
+`src/catbot_policy` is owned by this repository (moved from Catbot
+2026-12-11). Orin's `src/catbot_description`, `src/catbot_interfaces`,
+`src/foundation`, and `src/catbot_supervisor` are package-directory symlinks
+into the pinned `external/Catbot/src` tree. Normal colcon discovery builds
+each package once, using the same source paths as CI. Foundation is installed
+for supervisor imports; building it does not start hardware or install the
+separate inference workers. The Pi runs Foundation and the supervisor from
+its Catbot checkout and has no policy package. Keep Pi deployment and Orin's
+Catbot gitlink aligned when changing shared interfaces.
 
 ```bash
 git submodule update --init external/Catbot external/catbot_sim_rollout
@@ -272,12 +263,12 @@ PyTorch installation. Its interpreter must match ROS Humble's Python ABI and see
 the sourced ROS/workspace `PYTHONPATH`. A system-site-packages virtual environment
 based on `/usr/bin/python3` is also suitable. The inference worker uses a separate CPU or CUDA environment as described below.
 Deploy the same Catbot `Dev` revision pinned by Orin's submodule to the Pi and
-build/source its updated packages for scenarios 1–3. Scenario 4 never invokes SSH.
+build/source its updated packages for `physical_orin`. `simulation_orin` never invokes SSH.
 
-## Orin CUDA and Pi CPU
+## Orin CUDA/CPU policy
 
-`orin_device` defaults to `cuda:0` for Orin policy inference. Pi
-`remote_policy_device` defaults to `cpu`. Simulation/kinematics `device` now defaults
+`orin_device` defaults to `cuda:0` for Orin policy inference.
+Simulation/kinematics `device` now defaults
 to `cpu`: it retains the Python 3.14 MuJoCo/training dependencies, independent of
 policy inference. Changing the policy interpreter does not port that training
 stack to older Python or JetPack CUDA.
@@ -287,22 +278,22 @@ stack to older Python or JetPack CUDA.
 | CUDA | 3.10 | `<inference>/.venv-cuda` | Prepared Jetson Torch; no automatic sync |
 | CPU | 3.14 | `<inference>/.venv` | Locked PyTorch 2.14 CPU environment |
 
-The same selection applies on the Pi through `remote_policy_*` options and in
-Catbot's standalone launch. ROS adapters keep `/usr/bin/python3`. A venv does not
+The same selection applies in the standalone policy launch. ROS adapters
+keep `/usr/bin/python3`. A venv does not
 change system Python or the ROS ABI. No environment activation is necessary for
 launching: uv selects the policy environment explicitly.
 
 On the **Orin**, from `/home/catbot/projects/ros2_ws`, prepare CPU inference:
 
 ```bash
-python3 external/Catbot/src/catbot_policy/catbot_policy/inference/setup_environment.py --device cpu
+python3 src/catbot_policy/catbot_policy/inference/setup_environment.py --device cpu
 ```
 
 Prepare CUDA inference using a trusted wheel built for **JetPack 6.2 / CUDA 12.6,
 Python 3.10, Jetson aarch64**, supplying the actual wheel path or URL:
 
 ```bash
-python3 external/Catbot/src/catbot_policy/catbot_policy/inference/setup_environment.py \
+python3 src/catbot_policy/catbot_policy/inference/setup_environment.py \
   --device cuda --torch-wheel /absolute/path/to/jetson-torch-cp310-linux_aarch64.whl
 ```
 
@@ -310,16 +301,14 @@ Alternatively, if CUDA Torch is already installed for the system Python, reuse i
 in a separate venv (a new environment is required for system-site-packages):
 
 ```bash
-python3 external/Catbot/src/catbot_policy/catbot_policy/inference/setup_environment.py \
+python3 src/catbot_policy/catbot_policy/inference/setup_environment.py \
   --device cuda --python /usr/bin/python3 --system-site-packages
 ```
 
 These are alternative CUDA provisioning methods. The script verifies Python/Torch
 versions and CUDA allocation **on the target**; it starts no policy or ROS nodes.
 Use `--python` and `--environment` to customize setup, and matching `policy_python`
-and `policy_worker_environment` launch overrides for custom values. On the Pi,
-the same script lives at `src/catbot_policy/catbot_policy/inference/setup_environment.py`.
-Use `--device cpu` there by default.
+and `policy_worker_environment` launch overrides for custom values.
 
 [NVIDIA's compatibility matrix](https://docs.nvidia.com/deeplearning/frameworks/install-pytorch-jetson-platform-release-notes/pytorch-jetson-rel.html)
 lists PyTorch 2.7/2.8 prereleases for JetPack 6.2. It does not list a standalone
@@ -357,8 +346,8 @@ output. Loading newer TorchScript on older Torch is not guaranteed; an unsupport
 operator still stops startup. A successful load is not proof of numerical parity
 or learned gait correctness. Validate representative observations against the
 modern CPU reference before physical operation. Set
-`policy_torch_compatibility:=exact` to restore strict matching, or
-`remote_policy_torch_compatibility` for remote inference. Policy downloads/exports
+`policy_torch_compatibility:=exact` to restore strict matching. Policy
+downloads/exports
 remain on their own modern/tooling environment; they do not install into CUDA.
 
 `/policy/metrics` reports the selected device; startup logs report worker Python.
@@ -410,8 +399,8 @@ Automatic episode resets and randomization are disabled. Physics is paced agains
 wall time, without catch-up bursts. In `simulation_orin`, missing actions while
 enabled latch a local supervisor fault after `command_timeout` (0.25 s); physics
 holds the last targets and visualization continues. Standby and intentional hold
-have no command deadline. The legacy `simulation_pi` path retains its fatal
-command timeout. Worker initialization/request stalls have separate configurable
+have no command deadline. Worker initialization/request stalls have separate
+configurable
 timeouts. Either main scenario process exiting stops the rest;
 SSH disconnects terminate the remote process group through its lease supervisor.
 
@@ -595,7 +584,7 @@ uncollected until the target systems run.
 Hardware-profile lint, syntax and source-interface checks are supplemented by
 synthetic export/runtime and ROS integration tests. No physical camera,
 hardware, SSH workload or Foxglove session was started. Target package installation,
-calibration, DDS QoS/clock alignment and all four live scenarios remain unverified.
+calibration, DDS QoS/clock alignment and both live scenarios remain unverified.
 
 ## Shared runtime robot profiles
 

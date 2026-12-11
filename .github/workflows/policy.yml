@@ -19,22 +19,23 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libgl1 libegl1
-      - name: Existing foundation and UI tests
+      - name: Existing foundation and supervisor tests
         working-directory: external/Catbot
-        run: uv run --locked --group dev python -m pytest src/foundation/test/test_actuator.py src/foundation/test/test_body_control.py src/foundation/test/test_body_state.py src/foundation/test/test_heartbeat_diagnostics.py src/foundation/test/test_odrive_position.py src/ui/test/test_policy_commands.py src/foundation/test/test_body_io.py src/catbot_supervisor/test --junitxml=foundation-tests.xml
-      - name: Catbot policy suite and coverage floors
-        working-directory: external/Catbot/
+        run: uv run --locked --group dev python -m pytest src/foundation/test/test_actuator.py src/foundation/test/test_body_control.py src/foundation/test/test_body_state.py src/foundation/test/test_heartbeat_diagnostics.py src/foundation/test/test_odrive_position.py src/foundation/test/test_body_io.py src/catbot_supervisor/test src/catbot_description/test tests/test_log_retention.py --junitxml=foundation-tests.xml
+      # catbot_policy is owned by this repository now; its suite and
+      # coverage floors run here against src/catbot_policy.
+      - name: Policy suite and coverage floors
         run: |
-          uv run --locked --project tests python -m pytest -m 'not ros' --cov=catbot_policy.runtime --cov=catbot_policy.deployment --cov-report=term-missing --cov-report=json:policy-coverage.json --junitxml=policy-tests.xml
+          uv run --locked --project tests python -m pytest -m 'not ros' src/catbot_policy/test --cov=catbot_policy.runtime --cov=catbot_policy.deployment --cov-report=term-missing --cov-report=json:policy-coverage.json --junitxml=policy-tests.xml
           uv run --locked --project tests python tests/check_coverage.py policy-coverage.json catbot_policy/runtime.py=92 catbot_policy/deployment.py=90
       - name: Orin pure functions and bridge supervision
         run: |
-          uv run --locked --project external/Catbot/tests --with ./src/catbot_sim python -m pytest -m 'not ros' \
+          uv run --locked --project tests --with ./src/catbot_sim python -m pytest -m 'not ros' tests \
             --cov=catbot_launcher.scenarios --cov=catbot_sim.worker_process \
             --cov=catbot_sim.mapping --cov=catbot_sim.config --cov=catbot_sim.remote \
             --cov=catbot_sim.remote_supervisor --cov=catbot_sim.bridge \
             --cov-report=term-missing --cov-report=json:orin-coverage.json --junitxml=orin-tests.xml
-          uv run --locked --project external/Catbot/tests python external/Catbot/tests/check_coverage.py orin-coverage.json \
+          uv run --locked --project tests python tests/check_coverage.py orin-coverage.json \
             catbot_launcher/scenarios.py=51 catbot_sim/worker_process.py=95 \
             catbot_sim/mapping.py=95 catbot_sim/config.py=95 catbot_sim/remote.py=95 \
             catbot_sim/remote_supervisor.py=95 catbot_sim/bridge.py=95
@@ -73,7 +74,7 @@ jobs:
         run: |
           source /opt/ros/humble/setup.bash
           source install/setup.bash
-          python3 -m pytest -m ros tests/test_ros_scenario.py tests/test_ros_diagnostics.py tests/test_ros_camera_calibration.py tests/test_ros_ground_tracker.py --junitxml=ros-tests.xml
+          python3 -m pytest -m ros tests/test_ros_scenario.py tests/test_ros_diagnostics.py tests/test_ros_camera_calibration.py tests/test_ros_ground_tracker.py src/catbot_policy/test/test_ros_smoke.py tests/test_ros_supervisor.py --junitxml=ros-tests.xml
       - uses: actions/upload-artifact@v4
         if: always()
         with:

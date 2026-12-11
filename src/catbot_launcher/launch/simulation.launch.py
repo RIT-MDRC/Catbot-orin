@@ -1,7 +1,7 @@
-"""Compatibility alias for simulation on Orin with policy on Pi."""
+"""Compatibility alias for simulation_orin (policy runs on the Orin)."""
 
 from catbot_launcher.scenarios import build_launch
 
 
 def generate_launch_description():
-    return build_launch("simulation_pi")
+    return build_launch("simulation_orin")
