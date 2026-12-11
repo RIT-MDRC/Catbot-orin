@@ -254,9 +254,9 @@ def test_unknown_option_never_spawns(ssh):
     spawn.assert_not_called()
 
 
-@pytest.mark.parametrize("activation_rate", [None, 7.5])
+@pytest.mark.parametrize("startup_timeout", [None, 7.5])
 def test_policy_arguments_survive_shell_quoting(
-    ssh, tmp_path, monkeypatch, activation_rate
+    ssh, tmp_path, monkeypatch, startup_timeout
 ):
     argv, _, spawn = ssh
     environment = tmp_path / "ros environment.bash"
@@ -287,10 +287,10 @@ def test_policy_arguments_survive_shell_quoting(
         "--policy-device",
         "cpu",
     ]
-    if activation_rate is not None:
+    if startup_timeout is not None:
         argv += [
-            "--startup-activation-rate-degrees-per-second",
-            str(activation_rate),
+            "--policy-startup-timeout",
+            str(startup_timeout),
         ]
     remote.main()
     shipped = shlex.split(spawn.call_args.args[0][-1])
@@ -313,10 +313,10 @@ def test_policy_arguments_survive_shell_quoting(
     assert json.loads(parameters["feedback_timeout"]) == 0.75
     assert json.loads(parameters["policy_worker_timeout"]) == 4.5
     assert json.loads(parameters["policy_device"]) == "cpu"
-    assert json.loads(parameters["startup_activation_rate_degrees_per_second"]) == (
-        remote.POLICY_DEFAULTS["startup_activation_rate_degrees_per_second"]
-        if activation_rate is None
-        else activation_rate
+    assert json.loads(parameters["policy_startup_timeout"]) == (
+        remote.POLICY_DEFAULTS["policy_startup_timeout"]
+        if startup_timeout is None
+        else startup_timeout
     )
 
 
