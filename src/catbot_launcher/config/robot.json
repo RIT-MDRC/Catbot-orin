@@ -176,7 +176,7 @@
 			"motor_turns_per_actuator_turn": 64,
 			"inverted": false,
 			"trajectory_velocity": {
-				"value": 20,
+				"value": 30,
 				"unit": "motor_turns_per_second"
 			},
 			"trajectory_acceleration": {
@@ -188,7 +188,7 @@
 			"motor_turns_per_actuator_turn": 64,
 			"inverted": true,
 			"trajectory_velocity": {
-				"value": 20,
+				"value": 30,
 				"unit": "motor_turns_per_second"
 			},
 			"trajectory_acceleration": {
