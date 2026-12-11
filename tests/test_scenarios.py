@@ -338,7 +338,7 @@ def test_launch_applies_overrides_and_routes_workers(
         )
         assert options["--policy-bundle"] == "/remote workspace/bundle"
         assert options["--feedback-timeout"] == "0.6"
-        assert options["--startup-activation-rate-degrees-per-second"] == "17.5"
+        assert options["--policy-startup-timeout"] == "17.5"
         assert options["--command-timeout"] == "0.7"
         assert options["--host"] == "test-pi.local"
 
