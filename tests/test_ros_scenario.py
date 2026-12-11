@@ -605,6 +605,7 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
     rclpy.init()
     node = rclpy.create_node("scenario_test_probe")
     contracts, actions, diagnostics = [], [], []
+    policy_actions = []
     metrics, readiness = [], []
     heartbeats, telemetry = [], []
     node.create_subscription(
@@ -633,6 +634,7 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
         )
 
     def accept(message):
+        policy_actions.append(message)
         positions.publish(message.command)
         acknowledgements.publish(
             PolicyActionAck(
@@ -867,20 +869,29 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
                 )
             contract = json.loads(contracts[-1].data)
             assert contract["policy_contract"] == fixture["metadata"]["policy_contract"]
-            expected = [
-                min(
-                    hi,
-                    max(lo, math.degrees((bounds[0] + bounds[1]) / 2) * sign + offset),
+            if not simulation:
+                holds = [action for action in policy_actions if action.startup_hold]
+                assert holds, "No measured-pose startup hold was acknowledged"
+                assert list(holds[0].command.positions_degrees) == pytest.approx(
+                    measured
                 )
-                for bounds, sign, offset, lo, hi in zip(
-                    fixture["metadata"]["policy_contract"]["control_ranges"],
-                    fixture["mapping"]["signs"],
-                    fixture["mapping"]["offsets_degrees"],
-                    fixture["mapping"]["minimum_degrees"],
-                    fixture["mapping"]["maximum_degrees"],
-                )
-            ]
-            assert list(actions[-1].positions_degrees) == pytest.approx(expected)
+                # The fake Policy worker now sends its ordinary demand after
+                # the hold acknowledgement; there is no activation-rate field
+                # that substitutes a startup-only target for the whole episode.
+                deadline = time.monotonic() + 2
+                while time.monotonic() < deadline:
+                    if any(
+                        not action.startup_hold for action in policy_actions
+                    ) and list(actions[-1].positions_degrees) == pytest.approx(
+                        fixture["degrees"]
+                    ):
+                        break
+                    rclpy.spin_once(node, timeout_sec=0.02)
+                assert any(not action.startup_hold for action in policy_actions)
+            assert list(actions[-1].positions_degrees) == pytest.approx(
+                fixture["degrees"]
+            )
+
     finally:
         try:
             if process is not None:
