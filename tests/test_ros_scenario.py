@@ -872,8 +872,18 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
             if not simulation:
                 holds = [action for action in policy_actions if action.startup_hold]
                 assert holds, "No measured-pose startup hold was acknowledged"
+                # The fake physics worker supplies fixed feedback instead of
+                # simulating the separately injected sensor pose.
+                held_feedback = [
+                    math.degrees(angle) * sign + offset
+                    for angle, sign, offset in zip(
+                        fixture["feedback"]["joint_positions"],
+                        fixture["mapping"]["signs"],
+                        fixture["mapping"]["offsets_degrees"],
+                    )
+                ]
                 assert list(holds[0].command.positions_degrees) == pytest.approx(
-                    measured
+                    held_feedback
                 )
                 # The fake Policy worker now sends its ordinary demand after
                 # the hold acknowledgement; there is no activation-rate field
