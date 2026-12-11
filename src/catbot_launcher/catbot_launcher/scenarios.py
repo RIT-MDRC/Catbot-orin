@@ -17,11 +17,11 @@ from foundation.configuration import FOUNDATION_DEFAULTS
 
 from catbot_description import resolve_mapping
 
+# Policy always runs on the Orin; Pi-hosted policy scenarios were removed
+# 2026-12-11. physical_orin still starts the Pi supervisor over SSH.
 SCENARIOS = {
-    "physical_pi": ("hardware", "pi", "both"),
-    "physical_orin": ("hardware", "orin", None),
-    "simulation_pi": ("simulation", "pi", "policy"),
-    "simulation_orin": ("simulation", "orin", None),
+    "physical_orin": "hardware",
+    "simulation_orin": "simulation",
 }
 BRIDGE_KEYS = (
     "rollout_repository",
@@ -199,11 +199,7 @@ def build_launch(default_scenario="physical_orin"):
 
     def start(context):
         name = LaunchConfiguration("scenario").perform(context)
-        backend, policy_host, remote_role = SCENARIOS[name]
-        if name == "physical_pi":
-            raise ValueError(
-                "physical_pi is deprecated; start the Pi supervisor independently and use physical_orin"
-            )
+        backend = SCENARIOS[name]
         raw = {key: LaunchConfiguration(key).perform(context) for key in defaults}
         expanded = ExpandedSettings(raw)
         values: dict[str, Any] = {}
@@ -240,7 +236,6 @@ def build_launch(default_scenario="physical_orin"):
             )
             values["run_directory"] = str(selected)
             values["policy_bundle"] = str(selected / "bundle")
-            # Pin the same checkpoint on the Pi, even if it has newer local downloads.
             source = json.loads((selected / "bundle/source.json").read_text())
             values["run_id"] = source["run"]
             values["checkpoint"] = source["checkpoint"]
@@ -278,12 +273,6 @@ def build_launch(default_scenario="physical_orin"):
                 "policy_worker_project",
                 "policy_worker_environment",
                 "policy_worker_sync",
-            ),
-            (
-                "remote_policy_device",
-                "remote_policy_worker_project",
-                "remote_policy_worker_environment",
-                "remote_policy_worker_sync",
             ),
         ):
             values[environment], values[sync] = worker_environment_options(
@@ -373,8 +362,7 @@ def build_launch(default_scenario="physical_orin"):
                 parameters=[
                     {
                         "backend": backend,
-                        "managed_policy": backend == "simulation"
-                        and policy_host == "orin",
+                        "managed_policy": backend == "simulation",
                         **{key: values[key] for key in BRIDGE_KEYS if key in values},
                         "robot_description": ParameterValue(
                             values["robot_description"], value_type=str
@@ -383,62 +371,57 @@ def build_launch(default_scenario="physical_orin"):
                 ],
             )
         )
-        if policy_host == "orin":
-            policy_parameters = {
-                **{
-                    key: values[key]
-                    for key in POLICY_PARAMETERS
-                    if key != "simulation_mode"
-                },
-                "simulation_mode": backend == "simulation",
-                "policy_python": ParameterValue(
-                    values["policy_python"], value_type=str
-                ),
-                "policy_worker_environment": ParameterValue(
-                    values["policy_worker_environment"], value_type=str
-                ),
-                "policy_worker_sync": ParameterValue(
-                    values["policy_worker_sync"], value_type=str
-                ),
-            }
-            policy_parameters.update(
-                robot_description=ParameterValue(
-                    values["robot_description"], value_type=str
-                ),
-                # The shared command_timeout setting belongs to the bridge;
-                # the policy's operator-command timeout is configured
-                # separately so the two cannot retune each other.
-                command_timeout=values["policy_command_timeout"],
-                ground_status_enabled=backend == "hardware"
-                and values["estimate_ground_from_depth"],
-                scenario=name,
-                **{
-                    key.removeprefix("supervisor_"): values[key]
-                    for key in values
-                    if key.startswith("supervisor_")
-                    and key not in ("supervisor_run_id", "supervisor_git_commit")
-                },
-                supervisor_run_id=values["supervisor_run_id"],
-                git_commit=values["supervisor_git_commit"],
+        policy_parameters = {
+            **{
+                key: values[key]
+                for key in POLICY_PARAMETERS
+                if key != "simulation_mode"
+            },
+            "simulation_mode": backend == "simulation",
+            "policy_python": ParameterValue(values["policy_python"], value_type=str),
+            "policy_worker_environment": ParameterValue(
+                values["policy_worker_environment"], value_type=str
+            ),
+            "policy_worker_sync": ParameterValue(
+                values["policy_worker_sync"], value_type=str
+            ),
+        }
+        policy_parameters.update(
+            robot_description=ParameterValue(
+                values["robot_description"], value_type=str
+            ),
+            # The shared command_timeout setting belongs to the bridge;
+            # the policy's operator-command timeout is configured
+            # separately so the two cannot retune each other.
+            command_timeout=values["policy_command_timeout"],
+            ground_status_enabled=backend == "hardware"
+            and values["estimate_ground_from_depth"],
+            scenario=name,
+            **{
+                key.removeprefix("supervisor_"): values[key]
+                for key in values
+                if key.startswith("supervisor_")
+                and key not in ("supervisor_run_id", "supervisor_git_commit")
+            },
+            supervisor_run_id=values["supervisor_run_id"],
+            git_commit=values["supervisor_git_commit"],
+        )
+        if backend == "hardware":
+            policy_parameters["operator_cmd_topic"] = "/policy/effective_cmd_vel"
+        if backend == "simulation":
+            # A local gate provides the physical dashboard service lifecycle
+            # without a Pi peer or any synthesized hardware readiness.
+            policy_parameters["action_timeout"] = values["command_timeout"]
+        actions.append(
+            Node(
+                package="catbot_supervisor" if backend == "hardware" else "catbot_sim",
+                executable="orin" if backend == "hardware" else "supervisor",
+                prefix=shlex.quote(values["policy_ros_python"]),
+                output="screen",
+                on_exit=Shutdown(),
+                parameters=[policy_parameters],
             )
-            if backend == "hardware":
-                policy_parameters["operator_cmd_topic"] = "/policy/effective_cmd_vel"
-            if backend == "simulation":
-                # A local gate provides the physical dashboard service lifecycle
-                # without a Pi peer or any synthesized hardware readiness.
-                policy_parameters["action_timeout"] = values["command_timeout"]
-            actions.append(
-                Node(
-                    package="catbot_supervisor"
-                    if backend == "hardware"
-                    else "catbot_sim",
-                    executable="orin" if backend == "hardware" else "supervisor",
-                    prefix=shlex.quote(values["policy_ros_python"]),
-                    output="screen",
-                    on_exit=Shutdown(),
-                    parameters=[policy_parameters],
-                )
-            )
+        )
         if values["start_pi"] and name == "physical_orin":
             if not description and not values["remote_mapping_file"]:
                 raise ValueError(
@@ -453,8 +436,6 @@ def build_launch(default_scenario="physical_orin"):
                         "run",
                         "catbot_sim",
                         "remote",
-                        "--role",
-                        "supervisor",
                         "--host",
                         values["remote_host"],
                         "--user",
@@ -473,54 +454,6 @@ def build_launch(default_scenario="physical_orin"):
                         values["robot_description"],
                         "--rpi-launch-arguments",
                         json.dumps({key: values["rpi_" + key] for key in pi_defaults}),
-                    ],
-                )
-            )
-        if remote_role is not None:
-            actions.append(
-                ExecuteProcess(
-                    output="screen",
-                    on_exit=Shutdown(),
-                    cmd=[
-                        "ros2",
-                        "run",
-                        "catbot_sim",
-                        "remote",
-                        *[
-                            argument
-                            for name in POLICY_PARAMETERS
-                            if name != "simulation_mode"
-                            # Resolve remote_<name>, then policy_<name>
-                            # (e.g. policy_command_timeout), then <name>.
-                            for value in [
-                                values.get(
-                                    "remote_" + name,
-                                    values.get("policy_" + name, values.get(name)),
-                                )
-                            ]
-                            for argument in (
-                                "--" + name.replace("_", "-"),
-                                str(value).lower()
-                                if isinstance(value, bool)
-                                else str(value),
-                            )
-                        ],
-                        "--policy-ros-python",
-                        values["remote_policy_ros_python"],
-                        "--operator-cmd-topic",
-                        "/policy/effective_cmd_vel"
-                        if backend == "hardware"
-                        else "/policy/cmd_vel",
-                        "--role",
-                        remote_role,
-                        "--host",
-                        values["remote_host"],
-                        "--user",
-                        values["remote_user"],
-                        "--workspace",
-                        values["remote_workspace"],
-                        "--environment",
-                        values["remote_environment"],
                     ],
                 )
             )

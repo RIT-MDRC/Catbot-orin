@@ -1,14 +1,20 @@
 # Tests
 
-Run `uv run --locked --project external/Catbot/tests --with ./src/catbot_sim python -m pytest -m 'not ros'`
+Run `uv run --locked --project tests --with ./src/catbot_sim python -m pytest -m 'not ros' tests`
 for pure scenario helpers, randomized settings validation, mapping contract and
-real subprocess supervision checks. CI also runs Catbot's behavioral and policy
-suites from the pinned submodule and enforces its per-file coverage floors.
+real subprocess supervision checks. The `tests/` uv project (Python 3.14,
+pinned in `tests/uv.lock`) moved here with `catbot_policy`. CI also runs
+Catbot's Foundation/supervisor suite from the pinned submodule, the policy
+suite (`src/catbot_policy/test`) with its per-file coverage floors
+(`runtime.py` 92%, `deployment.py` 90%), and the ROS policy-smoke and
+supervisor-gate tests in the ROS job.
 
 The ROS job uses normal colcon discovery to build the workspace, including the
-shared packages linked from `src/` into the pinned Catbot source. It checks that
-colcon discovers exactly one copy of each shared package at its `src/` path,
-then runs `pytest -m ros tests/test_ros_scenario.py` with pytest
+shared packages linked from `src/` into the pinned Catbot source and the
+local `src/catbot_policy`. It checks that colcon discovers exactly one copy
+of each shared package at its `src/` path, then runs the ROS scenario,
+diagnostics, camera-calibration, ground-tracker, policy-smoke, and
+supervisor-gate tests with pytest
 plugin autoload disabled. It launches the real `simulation_orin.launch.py` entry
 point with camera/Foxglove disabled and the shared stdlib fake worker replacing
 both external workers. It requires both adapter nodes, `/policy/contract`, and
@@ -18,7 +24,8 @@ the same service endpoints as the hardware dashboard. No hardware or model artif
 bindings fail this job instead of skipping it.
 
 Unit launch tests use `fixtures/launch_defaults.yaml` and explicit CLI overrides,
-then check typed node parameters and local/remote placement. Mapping and SSH tests
+then check typed node parameters and placement (policy always on the Orin;
+only the Pi supervisor starts remotely, for `physical_orin`). Mapping and SSH tests
 also supply controlled inputs; deployment tuning in `scenarios.yaml` and robot
 calibration should not change their expectations. Assert resulting behavior
 rather than reproducing parameter tables or counting internal resources.
@@ -27,7 +34,7 @@ The single golden file lives in `external/Catbot/tests/fixtures/contract.json`.
 Do not copy it here. CI requires 51% coverage for scenarios.py and 95% separately
 for worker_process.py, mapping.py, config.py, remote.py, remote_supervisor.py, and
 bridge.py. Each module is explicitly included in collection, so an unimported
-module cannot disappear from the report. The shared check_coverage.py reads these
+module cannot disappear from the report. `tests/check_coverage.py` reads these
 floors from the workflow arguments; it does not hard-code module names.
 
 Bridge unit tests double the ROS boundaries and exercise initialization, command

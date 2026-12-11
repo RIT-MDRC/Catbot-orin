@@ -114,6 +114,7 @@ def snapshot(destination):
     for directory in (
         "tests",
         "src/catbot_sim",
+        "src/catbot_policy",
         "external/Catbot/src",
         "external/Catbot/tests/fixtures",
     ):
@@ -147,7 +148,7 @@ def run_profile(name, profile, output, baseline_only=False):
         [
             str(work / "src/catbot_sim"),
             str(work / "external/Catbot/src/catbot_supervisor"),
-            str(work / "external/Catbot/src/catbot_policy"),
+            str(work / "src/catbot_policy"),
             env.get("PYTHONPATH", ""),
         ]
     )

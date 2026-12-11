@@ -12,8 +12,6 @@ checkpoint: ''
 policy_entity: test-team
 policy_project: test-project
 policy_artifacts_directory: '{workspace}/artifacts'
-remote_policy_artifacts_directory: '{remote_workspace}/artifacts'
-remote_policy_bundle: '{remote_workspace}/bundle'
 remote_mapping_file: '{remote_workspace}/mapping.json'
 policy_bundle: '{workspace}/bundle'
 mapping_file: '{workspace}/mapping.json'
@@ -22,15 +20,11 @@ run_directory: '{workspace}/saved run'
 uv_executable: /test/uv
 device: cpu
 policy_device: cpu
-remote_policy_device: cpu
 worker_environment: auto
 worker_sync: auto
 policy_worker_environment: auto
 policy_worker_sync: auto
-remote_policy_worker_environment: auto
-remote_policy_worker_sync: auto
 policy_torch_compatibility: exact
-remote_policy_torch_compatibility: load
 command_timeout: 0.4
 command_timeout_seconds: 0.9
 worker_timeout: 3.5
@@ -66,12 +60,8 @@ diagnostics_frame_timeout: 8.0
 foxglove_address: 127.0.0.1
 foxglove_port: 9876
 policy_python: '3.14'
-remote_policy_python: '3.14'
 policy_ros_python: /test/python3
-remote_policy_ros_python: /remote/python3
 policy_worker_project: '{workspace}/inference'
-remote_policy_worker_project: '{remote_workspace}/inference'
 policy_uv_executable: /test/uv
-remote_policy_uv_executable: /remote/uv
 policy_worker_timeout: 5.0
 policy_startup_timeout: 50.0

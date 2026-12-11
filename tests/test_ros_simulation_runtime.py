@@ -53,7 +53,7 @@ def test_all_local_simulation_with_real_workers(tmp_path):
         f"run_directory:={run}",
         f"policy_bundle:={run / 'training-bundle'}",
         f"rollout_repository:={ROOT / 'external/catbot_sim_rollout'}",
-        f"policy_worker_project:={ROOT / 'external/Catbot/src/catbot_policy/catbot_policy/inference'}",
+        f"policy_worker_project:={ROOT / 'src/catbot_policy/catbot_policy/inference'}",
         f"worker_environment:={environment}",
         "worker_sync:=false",
         f"policy_worker_environment:={environment}",
