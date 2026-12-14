@@ -19,10 +19,12 @@ ros2 launch catbot_launcher simulation_orin.launch.py
 ```
 
 Equivalent: `ros2 launch catbot_launcher scenario.launch.py scenario:=physical_orin`.
-`simulation.launch.py` is a compatibility alias for `simulation_orin`; it starts
-no camera and no Pi connection. The original `main.launch.py` remains the
-standalone camera/Foxglove launch. Pi-hosted policy scenarios
-(`physical_pi`, `simulation_pi`) were removed 2026-12-11.
+`simulation.launch.py` is a compatibility alias that now runs `simulation_orin`
+exactly: local policy and local simulation supervisor on the Orin, no camera
+and no Pi connection. (It previously selected the Pi-hosted `simulation_pi`
+scenario; Pi-hosted policy scenarios `physical_pi` and `simulation_pi` were
+removed 2026-12-11, and the alias was retargeted rather than deleted.) The
+original `main.launch.py` remains the standalone camera/Foxglove launch.
 
 Physical launches start a kinematics/observation adapter on Orin, not a physics
 rollout. The adapter needs the same model/configuration as the policy to compute
@@ -78,27 +80,27 @@ Confirmed target setup: Orin workspace `/home/catbot/projects/ros2_ws`, Pi
 file is `/home/catbot/.config/catbot/ros_environment.bash`; it sources
 `/opt/ros/humble/setup.bash` and exports the DDS discovery settings.
 `/usr/bin/python3` remains the expected ROS interpreter. The confirmed Pi workspace is
-`/home/catbot/main`; remote model, mapping and inference paths follow it
-automatically. The Orin reports `nvidia-jetpack 6.2.3+b81` and
+`/home/catbot/main`; remote Foundation/supervisor paths follow it
+automatically. The Pi has no policy package, model, or inference paths:
+policy always runs on the Orin. The Orin reports `nvidia-jetpack 6.2.3+b81` and
 `nvidia-l4t-core 36.5.2-20260716114719`. These are reported target versions,
 not measurements from the development machine.
 
 The launch uses only locally selected artifacts. It never picks a W&B project,
 queries W&B, or automatically changes the run at startup. Download a fixed run
-once on each host using the existing policy package script:
+once, on the Orin only, using the policy package script owned by this
+repository (`src/catbot_policy`, moved here from Catbot 2026-12-11; the Pi
+has no policy package and never pulls a policy):
 
 ```bash
 # Orin, from /home/catbot/projects/ros2_ws:
 uv run src/catbot_policy/pull_policy.py ENTITY/PROJECT/RUN_ID model_N.pt
-# Pi, from its Catbot workspace:
-uv run src/catbot_policy/pull_policy.py ENTITY/PROJECT/RUN_ID model_N.pt
 ```
 
-The Orin script and its lockfile are symlinks to the shared Catbot implementation.
 Downloads stay in that policy package's ignored `artifacts/` directory. Its
 `selected` symlink selects one validated run, containing `config.json`, `model.xml`,
 `manifest.json` and `bundle/policy.pt` plus `bundle/policy.json`. This supplies
-both `run_directory` and the host's policy bundle automatically. A failed export
+both `run_directory` and the Orin's policy bundle automatically. A failed export
 keeps the previous selection. The compatibility `latest` alias points to
 `selected/bundle`; it does not mean W&B is queried during launch.
 
@@ -565,18 +567,20 @@ changing this rate or odometry frames.
 
 `/policy/metrics` uses `catbot_interfaces/msg/PolicyMetrics`, with directly plottable
 numeric fields such as `inference_p95_ms`, `round_trip_p99_ms`, and `published_hz`.
-Rebuild/source interfaces and policy on both hosts after upgrading from the
-former JSON String topic. Unavailable measurements are NaN; `sample_count`
+Rebuild/source interfaces on both hosts and policy on the Orin (the Pi has
+no policy package) after upgrading from the former JSON String topic.
+Unavailable measurements are NaN; `sample_count`
 identifies empty timing windows. It reports actor p50/p95/p99 timing, end-to-end adapter/worker
 round-trip timing, publish rate, missed timer intervals, busy ticks, discarded
-results, and separate adapter/worker CPU and peak memory on the policy host.
+results, and separate adapter/worker CPU and peak memory on the Orin.
 Only one inference request can be in flight. Results based on expired or
 invalidated feedback are discarded; the worker advances action history only
 after ROS acknowledges successful command publication. Worker exit or timeout
 ends the policy node and session; workers are not silently restarted. `/simulation/metrics`
 reports the selected backend, feedback freshness, contact mode and simulation
-real-time factor (zero physics steps in hardware mode). This distinguishes Pi
-inference limits from Orin simulation/kinematics limits. These measurements remain
+real-time factor (zero physics steps in hardware mode). This distinguishes
+Orin policy-inference limits from Orin simulation/kinematics limits. These
+measurements remain
 uncollected until the target systems run.
 
 ## Verification boundary

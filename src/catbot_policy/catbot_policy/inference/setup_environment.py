@@ -6,7 +6,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+# Bare-script invocation (python3, no ROS/PYTHONPATH): mirror run_worker.py so
+# catbot_policy and its catbot_description sibling resolve from the source tree.
+policy_root = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(policy_root))
+description_root = os.environ.get(
+    "CATBOT_DESCRIPTION_PACKAGE_ROOT", str(policy_root.parent / "catbot_description")
+)
+sys.path.insert(0, description_root)
 from catbot_policy.configuration import inference_python
 
 

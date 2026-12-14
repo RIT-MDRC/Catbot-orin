@@ -90,7 +90,8 @@ requires a new output directory and produces:
   control timestep, smoothing, gait settings, air-time limit, original model
   SHA-256, exported actor SHA-256, and PyTorch version.
 
-Copy the entire bundle to the policy host. The isolated worker needs PyTorch 2.14.0,
+Copy the entire bundle to the Orin, the only policy host. The isolated
+worker needs PyTorch 2.14.0,
 but does not import the training checkout or simulator. TorchScript currently
 emits upstream deprecation/Python 3.14 warnings; export and numerical parity
 are covered by training tests. Only load bundles from trusted sources.
@@ -130,10 +131,14 @@ advance action history. Missing/invalid/stale feedback pauses publication and
 freezes history. In hardware mode this also trips the Pi's action watchdog and
 runs the emergency path.
 
-`ros2 launch catbot_policy catbot.launch.py` delegates hardware startup to the
-Pi-only launch. Policy-selection/device parameters belong on
-`ros2 launch catbot_supervisor orin.launch.py`. The `backend:=simulation` option
-keeps the local simulation policy path and existing command remapping.
+`ros2 launch catbot_policy catbot.launch.py` is deliberately Pi-gateway-only
+in its default hardware backend: it delegates hardware startup to the Pi-only
+launch (`catbot_supervisor rpi.launch.py`) and starts no policy node, because
+policy always runs on the Orin. It is retained as the standalone Pi gateway
+entry point, not as a way to run policy on the Pi. Policy-selection/device
+parameters belong on `ros2 launch catbot_supervisor orin.launch.py` (or the
+`physical_orin` scenario). The `backend:=simulation` option keeps the local
+simulation policy path and existing command remapping.
 
 ## Feedback and commands
 
@@ -253,7 +258,8 @@ Timing fields are flat (`inference_p50_ms`, `round_trip_p95_ms`,
 `feedback_age_p99_ms`); unavailable measurements are NaN, including empty windows.
 Feedback age starts at local receipt and excludes inbound network transit.
 This replaces the former `std_msgs/String` JSON topic; rebuild and source
-`catbot_interfaces` and `catbot_policy` on both hosts before restarting.
+`catbot_interfaces` on both hosts and `catbot_policy` on the Orin (the Pi
+has no policy package) before restarting.
 Restart the entire distributed launch to reset policy and simulator history.
 This exercises the inference runtime and simulation transport, not CAN hardware
 workload. See the catbot-orin repository's `docs/SIMULATION.md` for orchestration.
@@ -266,7 +272,7 @@ uv environment at `catbot_policy/inference`: CPU uses Python 3.14 and locked
 PyTorch; CUDA uses a separately prepared Python 3.10 environment by default. The ROS package no longer installs PyTorch as a dependency.
 
 ```bash
-# From the catbot-orin workspace, on the policy host:
+# From the catbot-orin workspace, on the Orin:
 uv sync --locked --python 3.14 --project src/catbot_policy/catbot_policy/inference
 ros2 launch catbot_supervisor orin.launch.py policy_python:=3.14
 ```
@@ -296,16 +302,18 @@ performance benchmark were executed on the development machine.
 
 ### CPU/CUDA device and environment selection
 
-`policy_device` defaults to `cpu` in the standalone Catbot launch. Orin's scenario
-launches select `cuda:0` by default and leave remote Pi inference on CPU. The actor,
-observations, history and actuator mapping all use the selected device. CUDA timing
+`policy_device` defaults to `cpu` in the standalone policy launch. Orin's scenario
+launches select `cuda:0` by default; policy always runs on the Orin and there
+is no remote Pi inference. The actor, observations, history and actuator
+mapping all use the selected device. CUDA timing
 synchronizes the selected device around the actor call. `/policy/metrics` reports
 the selected device, and unavailable CUDA raises an error without a CPU fallback.
 
 The shipped inference lock is a **CPU** environment. CUDA inference uses the
 separate `inference/cuda` project and `<inference>/.venv-cuda`, permitting older
 Python without applying CPU dependencies. `policy_worker_environment:=auto` and
-`policy_worker_sync:=auto` select these defaults in both Catbot and Orin launches.
+`policy_worker_sync:=auto` select these defaults in both the standalone
+policy launch and the Orin scenario launches.
 CPU uses `<inference>/.venv` and locked syncing; CUDA uses `uv run --no-sync`.
 Explicit syncing for CUDA is rejected to preserve vendor packages.
 

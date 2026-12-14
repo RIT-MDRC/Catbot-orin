@@ -1,4 +1,12 @@
-"""Hardware launches the Pi gateway; simulation keeps its local policy path."""
+"""Standalone launch, deliberately Pi-gateway-only for hardware.
+
+The default hardware backend delegates to the Pi-only gateway launch
+(catbot_supervisor rpi.launch.py) and starts no policy node: policy always
+runs on the Orin (physical_orin scenario / catbot_supervisor
+orin.launch.py). This file is retained as the standalone Pi gateway entry
+point, not as a way to run policy on the Pi. The simulation backend keeps
+its local (Orin) policy path.
+"""
 
 import os
 from importlib.util import find_spec
