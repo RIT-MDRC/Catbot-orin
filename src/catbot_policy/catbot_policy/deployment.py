@@ -331,8 +331,8 @@ def main(argv=None) -> None:
             [
                 "ros2",
                 "launch",
-                "catbot_policy",
-                "catbot.launch.py",
+                "catbot_supervisor",
+                "orin.launch.py",
                 f"policy_bundle:={bundle}",
             ]
         )
