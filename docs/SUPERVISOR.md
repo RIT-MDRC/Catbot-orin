@@ -42,7 +42,7 @@ worker and action-stream failures remain reported; a crash is not standby.
 Pi status is `idle` (disarmed) until a script is explicitly requested. Service
 readiness does not mean that the robot has already been armed or calibrated.
 
-Install the `ritmdrc.catbot-tuning-<version>.foxe` asset from the latest
+Install the `ritmdrc.catbot-extension-<version>.foxe` asset from the latest
 [Catbot controls release](https://github.com/RIT-MDRC/Catbot-orin/releases)
 in Foxglove, import
 `foxglove/main-dashboard.json` into Foxglove (Layouts > Import from file), and

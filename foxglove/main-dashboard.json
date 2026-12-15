@@ -268,7 +268,7 @@
       "foxglovePanelTitle": "Home robot",
       "layout": "vertical"
     },
-    "catbot-tuning.actuator-tuning!catbot-controls": {
+    "catbot-extension.actuator-tuning!catbot-controls": {
       "foxglovePanelTitle": "Actuator tuning"
     },
     "CallService!policyStop": {
@@ -344,7 +344,7 @@
         }
       ]
     },
-    "catbot-tuning.actuator-positions!101kv4e": {
+    "catbot-extension.actuator-positions!101kv4e": {
       "commandMode": "drag"
     },
     "RawMessages!ylllsf": {
@@ -400,7 +400,7 @@
         "splitPercentage": 50.40650406504065
       },
       "second": {
-        "first": "catbot-tuning.actuator-tuning!catbot-controls",
+        "first": "catbot-extension.actuator-tuning!catbot-controls",
         "second": {
           "first": {
             "first": "CallService!policyStop",
@@ -427,7 +427,7 @@
       "first": "Tab!4grm453",
       "second": {
         "first": {
-          "first": "catbot-tuning.actuator-positions!101kv4e",
+          "first": "catbot-extension.actuator-positions!101kv4e",
           "second": "RawMessages!ylllsf",
           "direction": "column",
           "splitPercentage": 76.1171032357473

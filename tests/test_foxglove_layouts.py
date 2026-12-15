@@ -44,8 +44,8 @@ def test_layout_import_uses_exported_mosaic_and_registered_panel_ids(filename):
             "3D",
             "TransformTree",
             "Tab",
-            "catbot-tuning.actuator-positions",
-            "catbot-tuning.actuator-tuning",
+            "catbot-extension.actuator-positions",
+            "catbot-extension.actuator-tuning",
         )
         if kind == "CallService":
             assert config["serviceName"] == "/camera/calibration/start" or config[
@@ -86,7 +86,7 @@ def test_main_dashboard_status_and_recovery_controls():
     positions = next(
         c
         for key, c in data["configById"].items()
-        if key.startswith("catbot-tuning.actuator-positions")
+        if key.startswith("catbot-extension.actuator-positions")
     )
     assert positions["commandMode"] == "drag"
     tab_titles = {

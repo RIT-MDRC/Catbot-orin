@@ -4,7 +4,7 @@ One package provides **actuator-tuning**, **actuator-positions**, and
 **joystick-teleop** (these are the names in Add panel). The extension appears
 as **Catbot controls** in Settings → Extensions.
 
-Install the `ritmdrc.catbot-tuning-<version>.foxe` asset from the latest
+Install the `ritmdrc.catbot-extension-<version>.foxe` asset from the latest
 [Catbot controls release](https://github.com/RIT-MDRC/Catbot-orin/releases)
 in Foxglove, then import the
 adjacent `../main-dashboard.json` layout. Installing a local extension may
@@ -60,16 +60,23 @@ The server releases its policy-start block after the actuator settles within
 loop when a target is requested; its existing logical reference must be valid.
 An accepted response confirms supervisor acceptance, not physical arrival.
 
-## Joystick installation and migration
+## Installation and migration
 
-The joystick is now included in this extension; no separate joystick package is
+Version 0.1.9 renames the extension from `catbot-tuning` to
+`catbot-extension`. Install the new extension, re-import
+`../main-dashboard.json`, verify the panels, and then uninstall the previous
+extension. Panel names are preserved, but their full type IDs now use the
+`catbot-extension` namespace, so personal layouts need their Catbot panels
+replaced or re-imported and any custom panel settings reapplied.
+
+The joystick is included in this extension; no separate joystick package is
 needed. Uninstall the old **Joystick Teleop** extension if installed, save any
 unsaved layout changes, then reload the layout tab or restart Foxglove. Search
 Add panel for **joystick-teleop**. Joystick settings are documented below.
 
-Existing actuator panel IDs are preserved. If a layout used the separate joystick
-extension, replace that panel with **joystick-teleop** from **Catbot controls**
-and reapply its settings; its extension ID has changed.
+If a layout used the separate joystick extension, replace that panel with
+**joystick-teleop** from **Catbot controls** and reapply its settings; its
+extension ID has changed.
 
 ## Joystick settings
 
