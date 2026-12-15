@@ -117,11 +117,8 @@ def test_array_length_cannot_change(values):
     [
         ("simulation_orin", "auto", "false", "false", False),
         ("simulation_orin", "auto", "false", "false", True),
-        ("simulation_pi", "auto", "false", "false", False),
-        ("simulation_pi", "auto", "false", "false", True),
         ("physical_orin", "auto", "true", "true", True),
         ("physical_orin", "auto", "true", "true", False),
-        ("physical_pi", "auto", "true", "true", False),
         ("physical_orin", "false", "true", "true", False),
         ("simulation_orin", "true", "true", "false", False),
     ],
@@ -228,10 +225,6 @@ def test_launch_applies_overrides_and_routes_workers(
     modules["launch.substitutions"]["LaunchConfiguration"].side_effect = lambda key: (
         SimpleNamespace(perform=lambda context: raw[key])
     )
-    if scenario == "physical_pi":
-        with pytest.raises(ValueError, match="deprecated"):
-            opaque.call_args.kwargs["function"](None)
-        return
     opaque.call_args.kwargs["function"](None)
     call = modules["launch.actions"]["IncludeLaunchDescription"].call_args
     arguments = dict(call.kwargs["launch_arguments"])
@@ -278,32 +271,29 @@ def test_launch_applies_overrides_and_routes_workers(
         assert parameters["body_to_camera_xyz"] == expected_xyz
         assert parameters["run_directory"] == str(tmp_path)
         assert parameters["imu_topic"] == "/custom/imu"
-    if scenario in ("simulation_orin", "physical_orin"):
-        if scenario == "physical_orin":
-            assert "catbot_policy" not in nodes
-            owner = nodes["catbot_supervisor"]
-            assert owner["executable"] == "orin"
-        else:
-            assert "catbot_supervisor" not in nodes
-            owner = nodes["catbot_sim"]
-            assert owner["executable"] == "supervisor"
-        assert owner["prefix"] == "/test/python3"
-        policy = owner["parameters"][0]
-        assert policy["policy_bundle"] == "/test workspace/bundle"
-        assert policy["feedback_timeout"] == 0.6
-        assert policy["policy_startup_timeout"] == 17.5
-        # The policy command timeout comes from policy_command_timeout,
-        # not the bridge's shared command_timeout setting (0.4 here).
-        assert policy["command_timeout"] == 0.7
-        assert policy["simulation_mode"] is scenario.startswith("simulation")
-        assert policy["scenario"] == scenario
-        if scenario == "physical_orin":
-            assert "supervised_actions" not in policy
-        else:
-            assert policy["action_timeout"] == 0.4
-            assert bridge["managed_policy"] is True
-    else:
+    if scenario == "physical_orin":
         assert "catbot_policy" not in nodes
+        owner = nodes["catbot_supervisor"]
+        assert owner["executable"] == "orin"
+    else:
+        assert "catbot_supervisor" not in nodes
+        owner = nodes["catbot_sim"]
+        assert owner["executable"] == "supervisor"
+    assert owner["prefix"] == "/test/python3"
+    policy = owner["parameters"][0]
+    assert policy["policy_bundle"] == "/test workspace/bundle"
+    assert policy["feedback_timeout"] == 0.6
+    assert policy["policy_startup_timeout"] == 17.5
+    # The policy command timeout comes from policy_command_timeout,
+    # not the bridge's shared command_timeout setting (0.4 here).
+    assert policy["command_timeout"] == 0.7
+    assert policy["simulation_mode"] is scenario.startswith("simulation")
+    assert policy["scenario"] == scenario
+    if scenario == "physical_orin":
+        assert "supervised_actions" not in policy
+    else:
+        assert policy["action_timeout"] == 0.4
+        assert bridge["managed_policy"] is True
     processes = modules["launch.actions"]["ExecuteProcess"].call_args_list
     if scenario == "physical_orin" and start_pi:
         assert len(processes) == 1
@@ -313,7 +303,6 @@ def test_launch_applies_overrides_and_routes_workers(
         assert rpi_arguments["heartbeat_timeout_seconds"] == 0.85
         assert rpi_arguments["encoder_timeout_seconds"] == 0.45
         assert options == {
-            "--role": "supervisor",
             "--host": "test-pi.local",
             "--user": "test-user",
             "--workspace": "/remote workspace",
@@ -323,24 +312,8 @@ def test_launch_applies_overrides_and_routes_workers(
             "--mapping-file": "" if use_profile else "/remote workspace/mapping.json",
             "--robot-description": bridge["robot_description"] if use_profile else "",
         }
-    elif scenario.endswith("orin"):
-        assert not processes
     else:
-        command = processes[0].kwargs["cmd"]
-        options = dict(zip(command[4::2], command[5::2], strict=True))
-        assert (
-            options["--role"]
-            == {
-                "simulation_pi": "policy",
-                "physical_orin": "foundation",
-                "physical_pi": "both",
-            }[scenario]
-        )
-        assert options["--policy-bundle"] == "/remote workspace/bundle"
-        assert options["--feedback-timeout"] == "0.6"
-        assert options["--policy-startup-timeout"] == "17.5"
-        assert options["--command-timeout"] == "0.7"
-        assert options["--host"] == "test-pi.local"
+        assert not processes
 
 
 def test_json_job_configuration_is_literal_not_a_path_template():

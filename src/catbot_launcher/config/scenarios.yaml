@@ -1,4 +1,4 @@
-# Shared defaults for all four scenario launch files; each key is also a CLI argument.
+# Shared defaults for both scenario launch files; each key is also a CLI argument.
 workspace: /home/catbot/projects/ros2_ws
 remote_host: 192.168.0.3
 remote_user: catbot
@@ -13,35 +13,29 @@ run_id: ''
 checkpoint: ''
 policy_entity: hiromon-rochester-institute-of-technology
 policy_project: catbot
-policy_artifacts_directory: '{workspace}/external/Catbot/src/catbot_policy/artifacts'
-remote_policy_artifacts_directory: '{remote_workspace}/src/catbot_policy/artifacts'
-remote_policy_bundle: '{remote_workspace}/src/catbot_policy/artifacts/selected/bundle'
+policy_artifacts_directory: '{workspace}/src/catbot_policy/artifacts'
 remote_mapping_file: ''
-policy_bundle: '{workspace}/external/Catbot/src/catbot_policy/artifacts/selected/bundle'
+policy_bundle: '{workspace}/src/catbot_policy/artifacts/selected/bundle'
 # Empty selects Catbot's packaged profile. Legacy mapping_file is explicit only.
 mapping_file: ''
 robot_profile: auto
 robot_calibration: ''
 robot_description: ''
 rollout_repository: '{workspace}/external/catbot_sim_rollout'
-run_directory: '{workspace}/external/Catbot/src/catbot_policy/artifacts/selected'
+run_directory: '{workspace}/src/catbot_policy/artifacts/selected'
 uv_executable: uv
 # Policy defaults to CUDA; orin_device:=cpu selects the modern CPU policy.
 orin_device: cuda:0
 # Simulation/kinematics still require the modern training stack, separate from policy.
 device: cpu
 policy_device: '{orin_device}'
-remote_policy_device: cpu
 # Orin: JetPack 6.2.3+b81 / L4T 36.5.2-20260716114719 (reported target versions).
 # CUDA environments still need compatible Python/PyTorch builds; see docs/SIMULATION.md.
 worker_environment: auto
 worker_sync: auto
 policy_worker_environment: auto
 policy_worker_sync: auto
-remote_policy_worker_environment: auto
-remote_policy_worker_sync: auto
 policy_torch_compatibility: auto
-remote_policy_torch_compatibility: auto
 command_timeout: 0.25
 command_timeout_seconds: 0.5
 worker_timeout: 2.0
@@ -90,14 +84,10 @@ foxglove_port: 8765
 
 # auto selects Python 3.10 for CUDA policy and 3.14 for CPU policy.
 policy_python: auto
-remote_policy_python: auto
 
 # ROS adapters keep the ROS-compatible interpreter; these are separate from inference.
 policy_ros_python: /usr/bin/python3
-remote_policy_ros_python: /usr/bin/python3
-policy_worker_project: '{workspace}/external/Catbot/src/catbot_policy/catbot_policy/inference'
-remote_policy_worker_project: '{remote_workspace}/src/catbot_policy/catbot_policy/inference'
+policy_worker_project: '{workspace}/src/catbot_policy/catbot_policy/inference'
 policy_uv_executable: uv
-remote_policy_uv_executable: uv
 policy_worker_timeout: 2.0
 policy_startup_timeout: 120.0

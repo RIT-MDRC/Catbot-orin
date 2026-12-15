@@ -24,3 +24,10 @@ __pycache__/
 .coverage*
 *-coverage.json
 *-tests.xml
+
+# Downloaded policy/model artifacts are local to each robot
+src/catbot_policy/artifacts/
+
+# Isolated inference uv environments
+**/inference/.venv/
+.venv-cuda/

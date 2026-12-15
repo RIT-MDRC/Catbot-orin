@@ -64,7 +64,14 @@ def test_colcon_discovers_one_copy_of_each_shared_package(tmp_path):
         assert len(packages.get(name, [])) == 1, output
         source = ROOT / packages[name][0]
         assert source.absolute() == ROOT / "src" / name
-        assert source.resolve() == ROOT / "external/Catbot/src" / name
+        # catbot_policy is owned by this repository; the rest are symlinks
+        # into the pinned Catbot submodule.
+        expected = (
+            ROOT / "src" / name
+            if name == "catbot_policy"
+            else ROOT / "external/Catbot/src" / name
+        )
+        assert source.resolve() == expected
 
 
 @pytest.mark.parametrize("camera_aligned_odom", [False, True])

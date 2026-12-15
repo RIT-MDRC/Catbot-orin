@@ -66,12 +66,11 @@ ros2 topic echo /zed/zed_node/pose --once
 
 ## Robot operation and load testing
 
-Four scenario launch commands share one configuration:
+Two scenario launch commands share one configuration. Policy always runs
+on the Orin; Pi-hosted policy scenarios were removed 2026-12-11.
 
 ```bash
-ros2 launch catbot_launcher physical_pi.launch.py      # Pi foundation + policy
 ros2 launch catbot_launcher physical_orin.launch.py    # Pi foundation, Orin policy
-ros2 launch catbot_launcher simulation_pi.launch.py    # Orin sim, Pi policy only
 ros2 launch catbot_launcher simulation_orin.launch.py  # Orin sim standby; local policy services
 ```
 
@@ -97,7 +96,7 @@ launches use that module's selected local artifacts. Camera settings are unchang
 
 ## Foxglove health diagnostics
 
-Rebuild and source the workspace after updating. The main launch and all four
+Rebuild and source the workspace after updating. The main launch and both
 scenarios start `catbot_diagnostics` automatically, publishing
 `diagnostic_msgs/msg/DiagnosticArray` on `/diagnostics` once per second.
 In Foxglove, add **Diagnostics – Summary (ROS)**, select `/diagnostics`, and use a
