@@ -25,3 +25,10 @@ __pycache__/
 *-coverage.json
 *-tests.xml
 foxglove/catbot-tuning/node_modules/
+
+# Downloaded policy/model artifacts are local to each robot
+src/catbot_policy/artifacts/
+
+# Isolated inference uv environments
+**/inference/.venv/
+.venv-cuda/
