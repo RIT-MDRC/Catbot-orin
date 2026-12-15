@@ -1,6 +1,6 @@
 'use strict';
 /* Panel-level proof for the Joystick Teleop extension, in the same jsdom +
-   node:test style as catbot-tuning's tests. Mounts the REAL shipped panel
+   node:test style as catbot-extension's tests. Mounts the REAL shipped panel
    (dist/extension.js) with a mock PanelExtensionContext that records every
    advertise / publish / saveState / settings-tree call, then drives it with
    pointer events and settings updates exactly as Foxglove would.
