@@ -42,10 +42,10 @@ worker and action-stream failures remain reported; a crash is not standby.
 Pi status is `idle` (disarmed) until a script is explicitly requested. Service
 readiness does not mean that the robot has already been armed or calibrated.
 
-Import the pinned Catbot's
-`external/Catbot/src/catbot_supervisor/foxglove/main-dashboard.json` into
-Foxglove (Layouts > Import from file). This is exported-layout JSON, not the SDK
-notebook format. Connect to `ws://<ORIN-IP>:8765` using the shared ROS domain and
+Install `foxglove/ritmdrc.catbot-tuning-0.1.8.foxe` in Foxglove, import
+`foxglove/main-dashboard.json` into Foxglove (Layouts > Import from file), and
+note that `foxglove/software-estop.json` is the standalone e-stop layout.
+This is exported-layout JSON, not the SDK notebook format. Connect to `ws://<ORIN-IP>:8765` using the shared ROS domain and
 discovery settings. Then choose operations in Foxglove:
 
 - **Home robot** requests `home_robot` on the Pi. All knees and flexion/extension

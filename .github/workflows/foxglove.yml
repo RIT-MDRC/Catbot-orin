@@ -1,0 +1,111 @@
+name: Foxglove extension
+on:
+  push:
+    branches: ['**']
+    tags: ['catbot-tuning-v*']
+    paths:
+      - 'foxglove/catbot-tuning/src/**'
+      - 'foxglove/catbot-tuning/test/**'
+      - 'foxglove/catbot-tuning/scripts/**'
+      - 'foxglove/catbot-tuning/package.json'
+      - 'foxglove/catbot-tuning/package-lock.json'
+      - 'foxglove/catbot-tuning/tsconfig.json'
+      - 'foxglove/catbot-tuning/eslint.config.js'
+      - 'foxglove/main-dashboard.json'
+      - 'foxglove/software-estop.json'
+      - 'tests/test_foxglove_layouts.py'
+      - '.github/workflows/foxglove.yml'
+  pull_request:
+    paths:
+      - 'foxglove/catbot-tuning/src/**'
+      - 'foxglove/catbot-tuning/test/**'
+      - 'foxglove/catbot-tuning/scripts/**'
+      - 'foxglove/catbot-tuning/package.json'
+      - 'foxglove/catbot-tuning/package-lock.json'
+      - 'foxglove/catbot-tuning/tsconfig.json'
+      - 'foxglove/catbot-tuning/eslint.config.js'
+      - 'foxglove/main-dashboard.json'
+      - 'foxglove/software-estop.json'
+      - 'tests/test_foxglove_layouts.py'
+      - '.github/workflows/foxglove.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: foxglove/catbot-tuning/package-lock.json
+      - name: Read extension version
+        id: version
+        run: echo "version=$(node -p 'require("./foxglove/catbot-tuning/package.json").version')" >> "$GITHUB_OUTPUT"
+      - name: Install dependencies
+        working-directory: foxglove/catbot-tuning
+        run: npm ci
+      - name: Lint
+        working-directory: foxglove/catbot-tuning
+        run: npm run lint:ci
+      - name: Layout test
+        run: |
+          python3 -m pip install pytest==8.4.2
+          python3 -m pytest tests/test_foxglove_layouts.py
+      - name: Package extension
+        working-directory: foxglove/catbot-tuning
+        run: ./scripts/package-extension.sh
+      # Drift check: only while dist/ is tracked (until PR D untracks it).
+      # Proves the CI rebuild reproduces the committed dist/ before anyone
+      # relies on CI as the builder. The .foxe bytes are not diffed; zip
+      # metadata can differ between builds of identical content.
+      - name: Drift check against committed dist
+        run: |
+          git diff --exit-code -- foxglove/catbot-tuning/dist
+          unzip -l "foxglove/ritmdrc.catbot-tuning-${{ steps.version.outputs.version }}.foxe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: catbot-tuning-${{ steps.version.outputs.version }}-${{ github.sha }}
+          if-no-files-found: error
+          retention-days: 90
+          path: |
+            foxglove/ritmdrc.catbot-tuning-${{ steps.version.outputs.version }}.foxe
+            foxglove/main-dashboard.json
+            foxglove/software-estop.json
+  release:
+    if: startsWith(github.ref, 'refs/tags/catbot-tuning-v')
+    needs: build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify tag matches package version
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if [ "$GITHUB_REF_NAME" != "catbot-tuning-v$VERSION" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package.json version $VERSION" >&2
+            exit 1
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: catbot-tuning-${{ needs.build.outputs.version }}-${{ github.sha }}
+          path: release-assets
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "release-assets/foxglove/ritmdrc.catbot-tuning-$VERSION.foxe" \
+            release-assets/foxglove/main-dashboard.json \
+            release-assets/foxglove/software-estop.json \
+            --title "Catbot controls $VERSION" \
+            --notes "Catbot controls Foxglove extension $VERSION, with the main dashboard and standalone e-stop layouts. Changelog: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/foxglove/catbot-tuning/CHANGELOG.md"
