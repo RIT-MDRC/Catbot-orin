@@ -36,6 +36,11 @@ ros2 launch catbot_launcher main.launch.py
 Foxglove can connect to `ws://<robot-ip>:8765`. The bridge listens on all
 network interfaces, so the robot's firewall must allow inbound TCP port 8765.
 
+The `foxglove/` directory in this repository is the home of the Catbot
+controls Foxglove extension and the two operator layouts
+(`main-dashboard.json` and `software-estop.json`). See
+`foxglove/catbot-tuning/README.md` for install and settings.
+
 The default model is `zed2i`. Select the correct model and, optionally, a camera
 serial number at launch time:
 
