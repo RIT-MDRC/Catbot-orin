@@ -98,14 +98,16 @@ jobs:
         with:
           name: catbot-tuning-${{ needs.build.outputs.version }}-${{ github.sha }}
           path: release-assets
+      # upload-artifact strips the common foxglove/ prefix from the
+      # uploaded paths, so assets download flat into release-assets/.
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           gh release create "$GITHUB_REF_NAME" \
-            "release-assets/foxglove/ritmdrc.catbot-tuning-$VERSION.foxe" \
-            release-assets/foxglove/main-dashboard.json \
-            release-assets/foxglove/software-estop.json \
+            "release-assets/ritmdrc.catbot-tuning-$VERSION.foxe" \
+            release-assets/main-dashboard.json \
+            release-assets/software-estop.json \
             --title "Catbot controls $VERSION" \
             --notes "Catbot controls Foxglove extension $VERSION, with the main dashboard and standalone e-stop layouts. Changelog: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/foxglove/catbot-tuning/CHANGELOG.md"
