@@ -60,14 +60,6 @@ jobs:
       - name: Package extension
         working-directory: foxglove/catbot-tuning
         run: ./scripts/package-extension.sh
-      # Drift check: only while dist/ is tracked (until PR D untracks it).
-      # Proves the CI rebuild reproduces the committed dist/ before anyone
-      # relies on CI as the builder. The .foxe bytes are not diffed; zip
-      # metadata can differ between builds of identical content.
-      - name: Drift check against committed dist
-        run: |
-          git diff --exit-code -- foxglove/catbot-tuning/dist
-          unzip -l "foxglove/ritmdrc.catbot-tuning-${{ steps.version.outputs.version }}.foxe"
       - uses: actions/upload-artifact@v4
         with:
           name: catbot-tuning-${{ steps.version.outputs.version }}-${{ github.sha }}

@@ -4,7 +4,7 @@ One package provides **actuator-tuning**, **actuator-positions**, and
 **joystick-teleop** (these are the names in Add panel). The extension appears
 as **Catbot controls** in Settings → Extensions.
 
-Install `../ritmdrc.catbot-tuning-0.1.8.foxe` in Foxglove, then import the
+Install `ritmdrc.catbot-tuning-0.1.8.foxe` from the [GitHub Release](https://github.com/RIT-MDRC/Catbot-orin/releases/tag/catbot-tuning-v0.1.8) in Foxglove, then import the
 adjacent `../main-dashboard.json` layout. Installing a local extension may
 require a Foxglove developer seat. The panel needs a live ROS 2 Foxglove Bridge
 connection with parameter access to `/foundation_node`. It polls Foundation's
