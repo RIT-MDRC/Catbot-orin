@@ -24,7 +24,9 @@ __pycache__/
 .coverage*
 *-coverage.json
 *-tests.xml
-foxglove/catbot-tuning/node_modules/
+foxglove/catbot-extension/node_modules/
+foxglove/catbot-extension/dist/
+foxglove/*.foxe
 
 # Downloaded policy/model artifacts are local to each robot
 src/catbot_policy/artifacts/

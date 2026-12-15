@@ -37,9 +37,11 @@ Foxglove can connect to `ws://<robot-ip>:8765`. The bridge listens on all
 network interfaces, so the robot's firewall must allow inbound TCP port 8765.
 
 The `foxglove/` directory in this repository is the home of the Catbot
-controls Foxglove extension and the two operator layouts
-(`main-dashboard.json` and `software-estop.json`). See
-`foxglove/catbot-tuning/README.md` for install and settings.
+controls Foxglove extension source and the two operator layouts
+(`main-dashboard.json` and `software-estop.json`). The packaged
+`ritmdrc.catbot-extension-<version>.foxe` is published as an asset on each
+[Catbot controls release](https://github.com/RIT-MDRC/Catbot-orin/releases).
+See `foxglove/catbot-extension/README.md` for install and settings.
 
 The default model is `zed2i`. Select the correct model and, optionally, a camera
 serial number at launch time:

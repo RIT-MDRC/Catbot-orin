@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.9
+
+- Rename the extension, package, and source directory from `catbot-tuning`
+  to `catbot-extension`, since it contains actuator tuning, actuator
+  positioning, and joystick teleoperation. Future releases use
+  `catbot-extension-v<version>` tags and
+  `ritmdrc.catbot-extension-<version>.foxe` assets; the published 0.1.8
+  release is unchanged. Dashboard panel type IDs now use the
+  `catbot-extension` namespace, so install this extension, re-import the
+  dashboard, and then uninstall the previous extension.
+
 ## 0.1.8
 
 - Keep sliders in sync with authoritative Foundation values after an
