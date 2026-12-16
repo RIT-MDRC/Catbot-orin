@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from catbot_description import profile
+from catbot_description import COMMAND_TIMEOUT_SECONDS, profile
 from catbot_policy.artifacts import DEFAULT_ENTITY, DEFAULT_PROJECT, policy_directory
 
 validate_mapping = profile.validate_mapping
@@ -24,7 +24,7 @@ POLICY_DEFAULTS = {
     "robot_calibration": "",
     "simulation_mode": False,
     "feedback_timeout": 0.25,
-    "command_timeout": 0.5,
+    "command_timeout": COMMAND_TIMEOUT_SECONDS,
     "policy_python": "auto",
     "policy_worker_project": str(Path(__file__).with_name("inference")),
     "policy_uv_executable": "uv",
