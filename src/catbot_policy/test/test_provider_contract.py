@@ -2,6 +2,7 @@
 
 import copy
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -108,6 +109,15 @@ def test_fake_rollout_reports_supplied_profile(provider, configured):
         capture_output=True,
         timeout=10,
         check=False,
+        # fake_worker's default description path is Catbot's src symlink into
+        # catbot-common, which the test-only Catbot checkout does not init.
+        env={
+            **os.environ,
+            "CATBOT_DESCRIPTION_PACKAGE_ROOT": str(
+                Path(__file__).parents[3]
+                / "external/catbot-common/src/catbot_description"
+            ),
+        },
     )
     assert result.returncode == 0, result.stderr
     value = json.loads(result.stdout)["contract"]
