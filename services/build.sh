@@ -31,8 +31,10 @@ a Python venv (ROS Humble needs the system Python 3.10); refuses while the
 robot service is active; disk-space preflight; submodule init/update to the
 recorded pins; per-package clean for packages with dangling install
 symlinks (deleted source files) or a CMake cache pointing at a different
-source path; after the build, sources the new install and verifies the core
-packages resolve, then repairs the rollout venv's mujoco overlay if present.
+source path; pruning of prefix-path entries the cleans left dangling, so
+colcon does not warn about them; after the build, sources the new install
+and verifies the core packages resolve, then repairs the rollout venv's
+mujoco overlay if present.
 EOF
 }
 
@@ -212,6 +214,32 @@ else
     fi
 fi
 
+# The cleans above delete install/<pkg> dirs, but a shell that had this
+# workspace sourced still lists them in the prefix-path variables it
+# handed us, and colcon warns once per missing entry at startup
+# (colcon_ros.prefix_path: "The path ... doesn't exist"). Drop entries
+# that no longer exist; existing entries keep their order, so selective
+# builds can still resolve already-installed sibling packages.
+prune_missing_prefix_paths() {
+    local var entry joined
+    local -a kept=()
+    for var in AMENT_PREFIX_PATH CMAKE_PREFIX_PATH COLCON_PREFIX_PATH; do
+        [[ -n ${!var:-} ]] || continue
+        kept=()
+        while IFS= read -r entry; do
+            if [[ -n $entry && -d $entry ]]; then
+                kept+=("$entry")
+            fi
+        done <<< "${!var//:/$'\n'}"
+        joined=$(IFS=:; echo "${kept[*]:-}")
+        if [[ -n $joined ]]; then
+            export "$var=$joined"
+        else
+            unset "$var"
+        fi
+    done
+}
+
 # --- Build ---------------------------------------------------------------------
 
 log_dir=$workspace/log/catbot-build
@@ -226,6 +254,7 @@ set +u
 # shellcheck disable=SC1091
 source /opt/ros/humble/setup.bash
 set -u
+prune_missing_prefix_paths
 pyver=$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')
 [[ $pyver == 3.10 ]] || note "WARNING: building with Python $pyver, not the ROS Humble 3.10 ABI."
 
