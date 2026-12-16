@@ -33,6 +33,10 @@ jobs:
       # against the pinned common.
       # catbot_policy is owned by this repository now; its suite and
       # coverage floors run here against src/catbot_policy.
+      - name: Build wrapper smoke test
+        run: |
+          bash -n services/build.sh external/catbot-common/tools/build-core.sh
+          ./services/build.sh --help >/dev/null
       - name: Policy suite and coverage floors
         run: |
           uv run --locked --project tests python -m pytest -m 'not ros' src/catbot_policy/test --cov=catbot_policy.runtime --cov=catbot_policy.deployment --cov-report=term-missing --cov-report=json:policy-coverage.json --junitxml=policy-tests.xml
