@@ -1,8 +1,7 @@
 """JSON protocol and sensor contract shared by ROS and inference Python versions."""
 
-import math
-
-from catbot_description import profile_hash
+from catbot_description import ACTION_NAMES as _DESCRIPTION_ACTION_NAMES
+from catbot_description import finite_values, profile_hash
 
 VERSION = 1
 MAX_LINE_BYTES = 131072
@@ -48,11 +47,9 @@ def hardware_values(values):
     return checked
 
 
-ACTION_NAMES = [
-    f"{leg}_{joint}"
-    for leg in ("fl", "fr", "rl", "rr")
-    for joint in ("hip_abduction", "hip_flexion", "knee")
-]
+# Single definition lives in catbot_description; list form is the
+# contract/metadata representation consumers already expect.
+ACTION_NAMES = list(_DESCRIPTION_ACTION_NAMES)
 LOCAL_FIELDS = {
     "command",
     "previous_action",
@@ -64,19 +61,6 @@ LOCAL_FIELDS = {
 FEEDBACK_FIELDS = tuple(
     (name, size) for name, size in OBSERVATION_FIELDS if name not in LOCAL_FIELDS
 )
-
-
-def finite_values(values, size, name, *, allow_bool=False):
-    if not isinstance(values, (list, tuple)) or len(values) != size:
-        raise ValueError(f"{name} must contain {size} values")
-    if any(
-        (isinstance(v, bool) and not allow_bool)
-        or not isinstance(v, (int, float))
-        or not math.isfinite(v)
-        for v in values
-    ):
-        raise ValueError(f"{name} must contain finite numeric values")
-    return list(values)
 
 
 def validate_feedback(values):
