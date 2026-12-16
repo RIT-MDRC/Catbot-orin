@@ -163,7 +163,7 @@ The default W&B project is `hiromon-rochester-institute-of-technology/catbot`.
 Hardware-conditioned version-6 runs (124 observations) are supported alongside
 version-3 runs (90 observations). The extra 34 values come from the rollout
 provider contract, normalized using the saved run's training ranges; the Policy
-worker appends them after the original 90 inputs. Keep both `external/Catbot` and
+worker appends them after the original 90 inputs. Keep both `external/catbot-common` and
 `external/catbot_sim_rollout` at this workspace's recorded pins. Updating only the
 policy exporter is insufficient. Version-6 geometry overrides require a complete
 model profile, as provided by the packaged schema-3 robot profile.
@@ -220,16 +220,17 @@ a warning because uncommitted training code cannot be recovered from the SHA.
 
 `src/catbot_policy` is owned by this repository (moved from Catbot
 2026-12-11). Orin's `src/catbot_description`, `src/catbot_interfaces`,
-`src/foundation`, and `src/catbot_supervisor` are package-directory symlinks
-into the pinned `external/Catbot/src` tree. Normal colcon discovery builds
-each package once, using the same source paths as CI. Foundation is installed
-for supervisor imports; building it does not start hardware or install the
-separate inference workers. The Pi runs Foundation and the supervisor from
-its Catbot checkout and has no policy package. Keep Pi deployment and Orin's
-Catbot gitlink aligned when changing shared interfaces.
+and `src/catbot_supervisor` (core) are package-directory symlinks into the
+pinned `external/catbot-common/src` tree; `src/catbot_supervisor_orin`
+owns the Orin supervisor node. Normal colcon discovery builds each package
+once, using the same source paths as CI. Foundation is not in this
+workspace: the Pi runs Foundation and its supervisor from its Catbot
+checkout, and the simulation body transport lives in `catbot_sim`.
+Keep Pi deployment and Orin's catbot-common gitlink aligned when changing
+shared interfaces.
 
 ```bash
-git submodule update --init external/Catbot external/catbot_sim_rollout
+git submodule update --init external/catbot-common external/catbot_sim_rollout
 # On Orin: install locked simulator/kinematics dependencies in separate Python 3.14
 uv sync --locked --project external/catbot_sim_rollout
 source /opt/ros/humble/setup.bash
@@ -595,7 +596,7 @@ calibration, DDS QoS/clock alignment and both live scenarios remain unverified.
 Orin owns `src/catbot_launcher/config/robot.json`. Catbot contains generic
 validation/projection code and no deployed hardware defaults. `robot_profile:=auto`
 selects Orin's installed profile. An explicit file or resolved JSON overrides it.
-See [the schema and deployment guide](../external/Catbot/src/catbot_description/README.md).
+See [the schema and deployment guide](../external/catbot-common/src/catbot_description/README.md).
 
 Version 3 has a complete `model` containing all 41 existing Jinja model settings.
 Torso, hip/mount geometry, links/feet, joint limits/reference pose, servo gains,

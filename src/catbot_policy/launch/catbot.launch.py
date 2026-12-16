@@ -1,8 +1,8 @@
 """Standalone launch, deliberately Pi-gateway-only for hardware.
 
 The default hardware backend delegates to the Pi-only gateway launch
-(catbot_supervisor rpi.launch.py) and starts no policy node: policy always
-runs on the Orin (physical_orin scenario / catbot_supervisor
+(catbot_supervisor_pi rpi.launch.py, Pi workspace only) and starts no policy node: policy always
+runs on the Orin (physical_orin scenario / catbot_supervisor_orin
 orin.launch.py). This file is retained as the standalone Pi gateway entry
 point, not as a way to run policy on the Pi. The simulation backend keeps
 its local (Orin) policy path.
@@ -14,8 +14,7 @@ from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
 from catbot_policy.configuration import POLICY_DEFAULTS, POLICY_PARAMETERS
-from catbot_supervisor.rpi_configuration import RPI_DEFAULTS
-from foundation.configuration import FOUNDATION_DEFAULTS
+from catbot_supervisor_orin.pi_defaults import FOUNDATION_DEFAULTS, RPI_DEFAULTS
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, Shutdown
 from launch.conditions import IfCondition
@@ -35,15 +34,6 @@ POLICY_BUNDLE = str(
 
 
 def generate_launch_description():
-    # Foundation's modules currently use imports relative to its package directory.
-    foundation_spec = find_spec("foundation")
-    if foundation_spec is None or foundation_spec.origin is None:
-        raise RuntimeError("Build and source the foundation package before launching")
-    foundation_directory = str(Path(foundation_spec.origin).parent)
-    python_path = os.pathsep.join(
-        filter(None, [foundation_directory, os.environ.get("PYTHONPATH", "")])
-    )
-
     return LaunchDescription(
         [
             DeclareLaunchArgument(
@@ -73,7 +63,7 @@ def generate_launch_description():
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(
                     os.path.join(
-                        get_package_share_directory("catbot_supervisor"),
+                        get_package_share_directory("catbot_supervisor_pi"),
                         "launch",
                         "rpi.launch.py",
                     )
@@ -103,17 +93,10 @@ def generate_launch_description():
                         ["'", LaunchConfiguration("backend"), "' == 'simulation'"]
                     )
                 ),
-                package="foundation",
-                executable=PythonExpression(
-                    [
-                        "'simulation' if '",
-                        LaunchConfiguration("backend"),
-                        "' == 'simulation' else 'main'",
-                    ]
-                ),
+                package="catbot_sim",
+                executable="simulation",
                 parameters=[{"mapping_file": LaunchConfiguration("mapping_file")}],
                 output="screen",
-                additional_env={"PYTHONPATH": python_path},
                 on_exit=Shutdown(),
             ),
             Node(

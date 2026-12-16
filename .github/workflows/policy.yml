@@ -8,9 +8,18 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Initialize shared Catbot contract
+      - name: Initialize shared catbot-common contract
         run: |
-          git -c safe.directory="$GITHUB_WORKSPACE" -c url.https://github.com/.insteadOf=git@github.com: submodule update --init external/Catbot
+          git -c safe.directory="$GITHUB_WORKSPACE" -c url.https://github.com/.insteadOf=git@github.com: submodule update --init external/catbot-common
+      # Test-only: pair tests import the Pi supervisor node and the
+      # golden contract fixture from Catbot. Never a submodule and
+      # never part of the deployment workspace.
+      - name: Check out Catbot for pair tests
+        uses: actions/checkout@v4
+        with:
+          repository: RIT-MDRC/Catbot
+          ref: dev
+          path: external/Catbot
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
@@ -19,9 +28,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libgl1 libegl1
-      - name: Existing foundation and supervisor tests
-        working-directory: external/Catbot
-        run: uv run --locked --group dev python -m pytest src/foundation/test/test_actuator.py src/foundation/test/test_body_control.py src/foundation/test/test_body_state.py src/foundation/test/test_heartbeat_diagnostics.py src/foundation/test/test_odrive_position.py src/foundation/test/test_body_io.py src/catbot_supervisor/test src/catbot_description/test tests/test_log_retention.py --junitxml=foundation-tests.xml
+      # Foundation/supervisor-core suites run in Catbot and
+      # catbot-common CI; this repo verifies its own packages
+      # against the pinned common.
       # catbot_policy is owned by this repository now; its suite and
       # coverage floors run here against src/catbot_policy.
       - name: Policy suite and coverage floors
@@ -30,7 +39,7 @@ jobs:
           uv run --locked --project tests python tests/check_coverage.py policy-coverage.json catbot_policy/runtime.py=92 catbot_policy/deployment.py=90
       - name: Orin pure functions and bridge supervision
         run: |
-          uv run --locked --project tests --with ./src/catbot_sim python -m pytest -m 'not ros' tests \
+          uv run --locked --project tests --with ./src/catbot_sim python -m pytest -m 'not ros' tests src/catbot_supervisor_orin/test \
             --cov=catbot_launcher.scenarios --cov=catbot_sim.worker_process \
             --cov=catbot_sim.mapping --cov=catbot_sim.config --cov=catbot_sim.remote \
             --cov=catbot_sim.remote_supervisor --cov=catbot_sim.bridge \
@@ -52,9 +61,18 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Initialize shared Catbot contract
+      - name: Initialize shared catbot-common contract
         run: |
-          git -c safe.directory="$GITHUB_WORKSPACE" -c url.https://github.com/.insteadOf=git@github.com: submodule update --init external/Catbot
+          git -c safe.directory="$GITHUB_WORKSPACE" -c url.https://github.com/.insteadOf=git@github.com: submodule update --init external/catbot-common
+      # Test-only: pair tests import the Pi supervisor node and the
+      # golden contract fixture from Catbot. Never a submodule and
+      # never part of the deployment workspace.
+      - name: Check out Catbot for pair tests
+        uses: actions/checkout@v4
+        with:
+          repository: RIT-MDRC/Catbot
+          ref: dev
+          path: external/Catbot
       - name: Install ROS test tools
         run: |
           apt-get update
@@ -64,7 +82,9 @@ jobs:
         shell: bash
         run: |
           source /opt/ros/humble/setup.bash
-          colcon build --cmake-args -DBUILD_TESTING=OFF
+          # Deployment workspace plus, for pair tests only, the Pi
+          # supervisor and foundation from the test-only checkout.
+          colcon build --base-paths src external/Catbot/src/catbot_supervisor_pi external/Catbot/src/foundation --cmake-args -DBUILD_TESTING=OFF
       - name: ROS integration tests (required, no import skips)
         shell: bash
         env:

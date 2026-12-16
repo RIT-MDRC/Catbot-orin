@@ -20,7 +20,7 @@ from cosmic_ray.work_item import WorkerOutcome, WorkResult
 
 ROOT = Path(__file__).resolve().parents[2]
 SIM = "src/catbot_sim/catbot_sim/"
-SUPERVISOR = "external/Catbot/src/catbot_supervisor/"
+SUPERVISOR = "src/catbot_supervisor_orin/"
 
 # Conventional, behavior-changing operators. Exclude nonsensical arithmetic
 # substitutions (e.g. float bit shifts), rather than inflating kills with them.
@@ -71,7 +71,7 @@ def profiles():
         },
         "status": {
             "modules": {
-                SUPERVISOR + "catbot_supervisor/ground_status.py": ("GroundStatus.",)
+                SUPERVISOR + "catbot_supervisor_orin/ground_status.py": ("GroundStatus.",)
             },
             "tests": [SUPERVISOR + "test/test_ground_status.py"],
         },
@@ -115,6 +115,8 @@ def snapshot(destination):
         "tests",
         "src/catbot_sim",
         "src/catbot_policy",
+        "src/catbot_supervisor_orin",
+        "external/catbot-common/src",
         "external/Catbot/src",
         "external/Catbot/tests/fixtures",
     ):
@@ -147,7 +149,9 @@ def run_profile(name, profile, output, baseline_only=False):
     env["PYTHONPATH"] = os.pathsep.join(
         [
             str(work / "src/catbot_sim"),
-            str(work / "external/Catbot/src/catbot_supervisor"),
+            str(work / "src/catbot_supervisor_orin"),
+            str(work / "external/catbot-common/src/catbot_supervisor"),
+            str(work / "external/catbot-common/src/catbot_description"),
             str(work / "src/catbot_policy"),
             env.get("PYTHONPATH", ""),
         ]

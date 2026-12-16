@@ -19,6 +19,7 @@ setup(
             "supervisor = catbot_sim.supervisor:main",
             "remote = catbot_sim.remote:main",
             "camera_calibration = catbot_sim.camera_calibration_node:main",
+            "simulation = catbot_sim.simulation:main",
         ]
     },
 )

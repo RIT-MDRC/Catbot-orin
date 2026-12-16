@@ -141,22 +141,22 @@ if (( pull )); then
     fi
 fi
 # Submodules always go to the recorded gitlinks; a drifted submodule checkout
-# (e.g. a hand-bumped pin) silently builds the wrong Catbot otherwise.
+# (e.g. a hand-bumped pin) silently builds the wrong common otherwise.
 git submodule update --init --recursive
 head_sha=$(git rev-parse HEAD)
-catbot_sha=$(git -C external/Catbot rev-parse HEAD)
-note "Building $workspace at $head_sha (Catbot $catbot_sha)"
+common_sha=$(git -C external/catbot-common rev-parse HEAD)
+note "Building $workspace at $head_sha (catbot-common $common_sha)"
 
 # --- Package map ---------------------------------------------------------------
 
-# package name -> source dir, from package.xml under src/ and the Catbot
+# package name -> source dir, from package.xml under src/ and the catbot-common
 # submodule's src/ (the symlinked packages). Used by the targeted cleans.
 declare -A pkg_src=()
 while IFS= read -r manifest; do
     pkg_dir=$(dirname -- "$manifest")
     pkg_name=$(basename -- "$pkg_dir")
     pkg_src[$pkg_name]=$pkg_dir
-done < <(find src external/Catbot/src -name package.xml -not -path '*/.*' 2>/dev/null | sort)
+done < <(find src external/catbot-common/src -name package.xml -not -path '*/.*' 2>/dev/null | sort)
 
 clean_package() {
     local pkg=$1
@@ -173,7 +173,7 @@ if (( full_clean )); then
     rm -rf -- build install
 else
     # 1. Dangling symlinks in install/: a source file deleted upstream (e.g.
-    #    operator-controls.json at Catbot 0f2843d) leaves a dead link that
+    #    operator-controls.json at 0f2843d) leaves a dead link that
     #    breaks launches and calibration loads. Clean the owning package.
     if [[ -d install ]]; then
         while IFS= read -r link; do
@@ -209,7 +209,7 @@ else
                     fi
                     dir=$(dirname -- "$dir")
                 done
-            done < <(git diff --name-only --diff-filter=D "$last_sha" "$head_sha" -- src external/Catbot/src 2>/dev/null)
+            done < <(git diff --name-only --diff-filter=D "$last_sha" "$head_sha" -- src external/catbot-common/src 2>/dev/null)
         fi
     fi
 fi
@@ -291,7 +291,7 @@ verify_out=$(
     source "$workspace/install/setup.bash"
     ros2 pkg list 2>/dev/null
 )
-for required in catbot_launcher catbot_policy catbot_supervisor catbot_interfaces foundation catbot_sim; do
+for required in catbot_launcher catbot_policy catbot_supervisor catbot_supervisor_orin catbot_interfaces catbot_sim; do
     grep -qx "$required" <<<"$verify_out" || fail "Package $required does not resolve from the new install tree."
 done
 if [[ -d install ]] && find install -xtype l -print -quit 2>/dev/null | grep -q .; then
@@ -330,4 +330,4 @@ fi
 } > install/.catbot-build-stamp
 # shellcheck disable=SC2012 # filenames here are script-generated timestamps
 ls -1t "$log_dir"/build-*.log 2>/dev/null | tail -n +11 | xargs -r rm -f --
-note "Done. Build stamp: head $head_sha, Catbot $catbot_sha."
+note "Done. Build stamp: head $head_sha, catbot-common $common_sha."

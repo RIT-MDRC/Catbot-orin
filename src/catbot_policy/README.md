@@ -236,15 +236,16 @@ uv run --locked --project tests python tests/check_coverage.py policy-coverage.j
 With real ROS bindings and generated interfaces available, the ROS smoke
 test (`src/catbot_policy/test/test_ros_smoke.py`, `-m ros`) runs in CI's ROS
 job; missing bindings fail instead of silently skipping. The golden contract
-and fake worker live in Catbot at `external/Catbot/tests/fixtures/`.
+and fake worker live in Catbot; CI checks it out test-only at
+`external/Catbot/tests/fixtures/`.
 
 ### Distributed simulation backend
 
 `ros2 launch catbot_policy catbot.launch.py backend:=simulation` selects
-foundation's hardware-free simulation transport. `mapping_file` is shared by both
+the hardware-free simulation transport in `catbot_sim`. `mapping_file` is shared by both
 nodes. Hardware remains the default. The policy waits for a matching transient
 `/simulation/contract` before consuming `/policy/feedback`; the Orin bridge
-supplies model hash, policy contract, settings, and mapping. Foundation validates
+supplies model hash, policy contract, settings, and mapping. The simulation transport validates
 and forwards `/body/control/position` to `/simulation/control/position`.
 
 `/policy/metrics` publishes typed `catbot_interfaces/msg/PolicyMetrics` messages every

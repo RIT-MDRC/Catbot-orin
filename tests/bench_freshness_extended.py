@@ -46,16 +46,19 @@ sys.argv = [sys.argv[0], str(ROOT)]
 sys.path.insert(0, str(Path(__file__).parent))
 for package in (
     "catbot_supervisor",
+    "catbot_supervisor_orin",
     "catbot_policy",
     "catbot_description",
-    "foundation",
 ):
     sys.path.insert(0, str(ROOT / "src" / package))
+# Pi homing helpers come from the test-only Catbot checkout.
+sys.path.insert(0, str(ROOT / "external/Catbot/src/catbot_supervisor_pi"))
 
 import bench_supervisor_freshness as base
 from catbot_supervisor.health import compute_warning, health_reason
-from catbot_supervisor.homing import ERROR_FIELDS, fault_reason, readiness_reason
-from catbot_supervisor.preflight import ClockMonitor, verdict
+from catbot_supervisor.script_errors import ERROR_FIELDS
+from catbot_supervisor_pi.homing import fault_reason, readiness_reason
+from catbot_supervisor_orin.preflight import ClockMonitor, verdict
 
 SAMPLES = 20000
 
@@ -117,7 +120,7 @@ def distribution_section():
 
 
 def load_orin_module():
-    """Import catbot_supervisor.orin with ROS modules stubbed out."""
+    """Import catbot_supervisor_orin.orin with ROS modules stubbed out."""
 
     class AnyModule(ModuleType):
         def __getattr__(self, name):

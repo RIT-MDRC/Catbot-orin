@@ -23,7 +23,7 @@ Pi. It owns CAN bus settings, actuator axis IDs, controller board representative
 and motion profiles. `rpi_protocol_config_file` selects Foundation's protocol JSON
 and referenced DBC on the Pi. File paths are remote Pi paths, not Orin paths.
 
-See [the complete Pi configuration reference](../external/Catbot/src/catbot_supervisor/CONFIGURATION.md)
+See [the complete Pi configuration reference](https://github.com/RIT-MDRC/Catbot/blob/dev/src/catbot_supervisor_pi/CONFIGURATION.md)
 for the remaining health, recovery, script, homing and scheduler settings. Use
 `ros2 launch catbot_launcher physical_orin.launch.py --show-args` to inspect the
 installed launch arguments without starting robot nodes.

@@ -12,8 +12,7 @@ from catbot_policy.artifacts import available_models, resolve_downloaded
 from catbot_policy.configuration import POLICY_DEFAULTS, POLICY_PARAMETERS
 from catbot_policy.worker_launch import WorkerLaunchSpec
 from catbot_sim.ground import GROUND_FILTER_DEFAULTS
-from catbot_supervisor.rpi_configuration import RPI_DEFAULTS
-from foundation.configuration import FOUNDATION_DEFAULTS
+from catbot_supervisor_orin.pi_defaults import FOUNDATION_DEFAULTS, RPI_DEFAULTS
 
 from catbot_description import resolve_mapping
 
@@ -414,7 +413,7 @@ def build_launch(default_scenario="physical_orin"):
             policy_parameters["action_timeout"] = values["command_timeout"]
         actions.append(
             Node(
-                package="catbot_supervisor" if backend == "hardware" else "catbot_sim",
+                package="catbot_supervisor_orin" if backend == "hardware" else "catbot_sim",
                 executable="orin" if backend == "hardware" else "supervisor",
                 prefix=shlex.quote(values["policy_ros_python"]),
                 output="screen",

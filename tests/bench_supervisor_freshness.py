@@ -27,7 +27,7 @@ for package in ("catbot_supervisor", "catbot_policy", "catbot_description"):
     sys.path.insert(0, str(ROOT / "src" / package))
 
 from catbot_supervisor.core import ActionGate, Limits, Mode
-from catbot_supervisor.preflight import (
+from catbot_supervisor_orin.preflight import (
     ClockMonitor,
     pi_link_status,
     policy_lifecycle,

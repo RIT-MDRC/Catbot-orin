@@ -1,6 +1,6 @@
 # Orin Supervisor deployment
 
-`physical_orin.launch.py` starts the Catbot `catbot_supervisor/orin` service host
+`physical_orin.launch.py` starts the Catbot `catbot_supervisor_orin/orin` service host
 alongside the sensing/kinematics bridge. By default it also starts the Pi's
 Foundation/RPi Supervisor launch over SSH. It does not start policy inference or
 enable motion. Use `start_pi:=false` when the Pi services are managed separately.
@@ -19,7 +19,7 @@ ros2 launch catbot_launcher physical_orin.launch.py
 # Orin-only orchestration when the Pi services are already running separately:
 ros2 launch catbot_launcher physical_orin.launch.py start_pi:=false
 # With start_pi:=false, start the Pi separately after sourcing its ROS overlay:
-ros2 launch catbot_supervisor rpi.launch.py
+ros2 launch catbot_supervisor_pi rpi.launch.py
 ```
 
 The physical launch forwards the resolved Orin-owned robot profile to the Pi.
