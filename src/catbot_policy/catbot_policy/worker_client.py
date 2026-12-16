@@ -8,9 +8,73 @@ import subprocess
 import threading
 from pathlib import Path
 
+from catbot_description import default_mapping_path
+
 from catbot_policy.configuration import inference_python
 from catbot_policy.protocol import MAX_LINE_BYTES, VERSION
 from catbot_policy.worker_launch import WorkerLaunchSpec
+
+
+def rust_launch_spec(
+    rust_binary, bundle, mapping, mapping_json, feedback_timeout, ack_timeout, device
+):
+    """Launch the native worker directly; it needs no uv project or torch.
+
+    The bundle must carry a verified ONNX policy (deployment.py writes
+    policy.onnx and its hash into policy.json); older bundles keep using
+    the Python worker. Rust is explicit opt-in and CPU-only: every gate
+    here fails before a process is spawned.
+    """
+    if str(device).startswith("cuda"):
+        raise ValueError(
+            "The Rust policy worker is CPU-only; keep "
+            "policy_worker_backend=python for CUDA or use policy_device:=cpu"
+        )
+    if device != "cpu":
+        raise ValueError("policy_device must be cpu or cuda[:index]")
+    if mapping and mapping_json:
+        raise ValueError("Use mapping or mapping_json, not both")
+    binary = Path(rust_binary).expanduser() if rust_binary else None
+    if binary is None or not binary.is_file():
+        raise ValueError(
+            "policy_worker_backend=rust needs policy_worker_rust_binary "
+            "pointing at the built catbot-policy-worker binary"
+        )
+    bundle_path = Path(bundle).expanduser()
+    try:
+        metadata = json.loads((bundle_path / "policy.json").read_text())
+    except (OSError, ValueError) as error:
+        raise ValueError(f"Cannot read policy bundle metadata: {error}") from error
+    digest = metadata.get("policy_onnx_sha256")
+    if (
+        not isinstance(digest, str)
+        or len(digest) != 64
+        or any(character not in "0123456789abcdefABCDEF" for character in digest)
+        or not (bundle_path / "policy.onnx").is_file()
+    ):
+        raise ValueError(
+            "The Rust worker needs a bundle with policy.onnx and "
+            "policy_onnx_sha256; re-export it with deployment.py or use "
+            "policy_worker_backend:=python"
+        )
+    arguments = [
+        str(binary),
+        "--bundle",
+        str(bundle),
+        "--feedback-timeout",
+        str(feedback_timeout),
+        "--ack-timeout",
+        str(ack_timeout),
+        "--device",
+        str(device),
+    ]
+    if mapping_json:
+        arguments += ["--mapping-json", mapping_json]
+    elif mapping:
+        arguments += ["--mapping", str(mapping)]
+    else:
+        arguments += ["--mapping", str(default_mapping_path())]
+    return WorkerLaunchSpec(arguments, os.environ.copy())
 
 
 class WorkerClient:
@@ -29,6 +93,79 @@ class WorkerClient:
         sync="auto",
         torch_compatibility="auto",
         mapping_json="",
+        backend="python",
+        rust_binary="",
+    ):
+        if backend == "rust":
+            spec = rust_launch_spec(
+                rust_binary,
+                bundle,
+                mapping,
+                mapping_json,
+                feedback_timeout,
+                ack_timeout,
+                device,
+            )
+        elif backend == "python":
+            spec = self._python_launch_spec(
+                project,
+                python,
+                uv,
+                bundle,
+                mapping,
+                mapping_json,
+                feedback_timeout,
+                ack_timeout,
+                device,
+                environment,
+                sync,
+                torch_compatibility,
+            )
+        else:
+            raise ValueError("policy_worker_backend must be python or rust")
+        self.closed = False
+        self.events = queue.Queue(maxsize=8)
+        self.process = subprocess.Popen(
+            spec.command,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+            bufsize=1,
+            start_new_session=True,
+            env=spec.environment,
+        )
+        self.stdin, self.stdout = self.process.stdin, self.process.stdout
+        if self.stdin is None or self.stdout is None:
+            raise RuntimeError("Failed to create policy protocol pipes")
+        self.thread = threading.Thread(target=self._read, daemon=True)
+        self.thread.start()
+        try:
+            self.ready = self.events.get(timeout=startup_timeout)
+            if self.ready.get("type") != "ready":
+                raise RuntimeError(
+                    self.ready.get("error", "Worker failed to initialize")
+                )
+        except queue.Empty as error:
+            self.close()
+            raise RuntimeError("Policy worker initialization timed out") from error
+        except BaseException:
+            self.close()
+            raise
+
+    @staticmethod
+    def _python_launch_spec(
+        project,
+        python,
+        uv,
+        bundle,
+        mapping,
+        mapping_json,
+        feedback_timeout,
+        ack_timeout,
+        device,
+        environment,
+        sync,
+        torch_compatibility,
     ):
         project = Path(project).expanduser().resolve()
         runner = project / "run_worker.py"
@@ -64,7 +201,7 @@ class WorkerClient:
                 raise ValueError(
                     "policy_worker_project needs its cuda project directory"
                 )
-        spec = WorkerLaunchSpec.build(
+        return WorkerLaunchSpec.build(
             project,
             uv,
             arguments,
@@ -73,34 +210,6 @@ class WorkerClient:
             environment=environment,
             sync=sync,
         )
-        self.closed = False
-        self.events = queue.Queue(maxsize=8)
-        self.process = subprocess.Popen(
-            spec.command,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            text=True,
-            bufsize=1,
-            start_new_session=True,
-            env=spec.environment,
-        )
-        self.stdin, self.stdout = self.process.stdin, self.process.stdout
-        if self.stdin is None or self.stdout is None:
-            raise RuntimeError("Failed to create policy protocol pipes")
-        self.thread = threading.Thread(target=self._read, daemon=True)
-        self.thread.start()
-        try:
-            self.ready = self.events.get(timeout=startup_timeout)
-            if self.ready.get("type") != "ready":
-                raise RuntimeError(
-                    self.ready.get("error", "Worker failed to initialize")
-                )
-        except queue.Empty as error:
-            self.close()
-            raise RuntimeError("Policy worker initialization timed out") from error
-        except BaseException:
-            self.close()
-            raise
 
     def _read(self):
         try:

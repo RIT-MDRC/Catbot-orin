@@ -1,5 +1,7 @@
 """Real pipes/process groups with no uv, torch, or ROS worker dependency."""
 
+import inspect
+import json
 import os
 import signal
 import subprocess
@@ -7,7 +9,8 @@ import sys
 from pathlib import Path
 
 import pytest
-from catbot_policy.worker_client import WorkerClient
+from catbot_policy.configuration import POLICY_DEFAULTS
+from catbot_policy.worker_client import WorkerClient, rust_launch_spec
 from catbot_policy.worker_launch import WorkerLaunchSpec
 
 FAKE = Path(__file__).resolve().parents[3] / "external/Catbot/tests/fixtures/fake_worker.py"
@@ -80,3 +83,66 @@ def test_shutdown_escalates_to_sigkill(worker_factory):
     client.close()
     assert client.process.returncode == -signal.SIGKILL
     assert not client.thread.is_alive()
+
+
+def _rust_bundle(tmp_path, *, onnx=True, digest="a" * 64):
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    metadata = {}
+    if digest is not None:
+        metadata["policy_onnx_sha256"] = digest
+    (bundle / "policy.json").write_text(json.dumps(metadata))
+    if onnx:
+        (bundle / "policy.onnx").write_bytes(b"onnx")
+    binary = tmp_path / "catbot-policy-worker"
+    binary.write_bytes(b"binary")
+    return bundle, binary
+
+
+def test_rust_backend_is_explicit_opt_in():
+    assert POLICY_DEFAULTS["policy_worker_backend"] == "python"
+    assert POLICY_DEFAULTS["policy_worker_rust_binary"] == ""
+    assert inspect.signature(WorkerClient).parameters["backend"].default == "python"
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "error"),
+    [
+        ({"device": "cuda:0"}, "CPU-only"),
+        ({"device": "tpu"}, "policy_device"),
+        ({"mapping": "mapping.json", "mapping_json": "{}"}, "not both"),
+    ],
+)
+def test_rust_launch_gates_fail_before_spawn(tmp_path, kwargs, error):
+    bundle, binary = _rust_bundle(tmp_path)
+    values = {
+        "rust_binary": str(binary),
+        "bundle": str(bundle),
+        "mapping": "",
+        "mapping_json": "",
+        "feedback_timeout": 0.25,
+        "ack_timeout": 1,
+        "device": "cpu",
+    }
+    values.update(kwargs)
+    with pytest.raises(ValueError, match=error):
+        rust_launch_spec(**values)
+
+
+@pytest.mark.parametrize(
+    ("onnx", "digest"),
+    [(False, "a" * 64), (True, None), (True, "not-a-hash")],
+)
+def test_rust_launch_requires_onnx_file_and_hash(tmp_path, onnx, digest):
+    bundle, binary = _rust_bundle(tmp_path, onnx=onnx, digest=digest)
+    with pytest.raises(ValueError, match="policy.onnx"):
+        rust_launch_spec(str(binary), str(bundle), "", "", 0.25, 1, "cpu")
+
+
+def test_rust_launch_spec_passes_mapping_json(tmp_path):
+    bundle, binary = _rust_bundle(tmp_path)
+    spec = rust_launch_spec(
+        str(binary), str(bundle), "", '{"actuator_names": []}', 0.25, 1, "cpu"
+    )
+    assert spec.command[0] == str(binary)
+    assert spec.command[-2:] == ["--mapping-json", '{"actuator_names": []}']

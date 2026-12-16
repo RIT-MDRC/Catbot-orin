@@ -340,6 +340,13 @@ Torch and CUDA versions and checks CUDA allocation on the target. It does not
 start ROS, policy or simulation. CUDA libraries and wheel-specific system
 prerequisites remain external to uv. No guessed wheel URL is installed.
 
+`policy_worker_backend` defaults to `python`. The native Rust worker in
+`rust_worker/` is explicit opt-in with `policy_worker_backend:=rust` and
+`policy_worker_rust_binary:=/path/to/catbot-policy-worker`; it is CPU-only
+and requires a bundle exported with `policy.onnx` and
+`policy_onnx_sha256`. CUDA, a missing binary, or a legacy bundle without
+ONNX fails before spawn instead of falling back silently.
+
 `policy_torch_compatibility:=auto` selects strict exported/runtime Torch matching
 for CPU and `load` compatibility for CUDA. `load` warns about version differences,
 retains checksums and observation/action contracts, and requires TorchScript

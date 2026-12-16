@@ -7,6 +7,7 @@ import io
 import json
 import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -26,6 +27,7 @@ from catbot_policy.deployment import (
     prepare_policy,
     select_run,
 )
+from catbot_policy.files import sha256_file
 from catbot_policy.runtime import PolicyRuntime
 from test_runtime import make_bundle
 
@@ -223,6 +225,32 @@ class DeploymentTests(unittest.TestCase):
         self.assertEqual(source["run"], "team/catbot/run1")
         self.assertEqual(source["checkpoint"], "model_100.pt")
 
+    def test_export_bundles_onnx_with_matching_hash(self):
+        bundle = self.prepare()
+        onnx_path = bundle / "policy.onnx"
+        self.assertTrue(onnx_path.is_file())
+        metadata = json.loads((bundle / "policy.json").read_text())
+        self.assertEqual(metadata["policy_onnx_sha256"], sha256_file(onnx_path))
+        check = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                (
+                    "import onnx, sys; model = onnx.load(sys.argv[1]); "
+                    "onnx.checker.check_model(model); "
+                    "(graph_input,) = [v for v in model.graph.input "
+                    "if v.name == 'observation']; "
+                    "dims = graph_input.type.tensor_type.shape.dim; "
+                    "assert [d.dim_value for d in dims] == [1, 90], dims"
+                ),
+                str(onnx_path),
+            ],
+            capture_output=True,
+            check=False,
+            text=True,
+        )
+        self.assertEqual(check.returncode, 0, check.stderr)
+
     def test_version6_export_keeps_124_input_normalization_and_actor_parity(self):
         from rsl_rl.models import MLPModel
         from tensordict import TensorDict
@@ -250,6 +278,10 @@ class DeploymentTests(unittest.TestCase):
             expected = actor(TensorDict({"actor": inputs}, batch_size=[1]))
             torch.testing.assert_close(runtime.actor(inputs), expected)
         self.assertEqual(runtime.observation_dimension, 124)
+        metadata = json.loads((bundle / "policy.json").read_text())
+        self.assertEqual(
+            metadata["policy_onnx_sha256"], sha256_file(bundle / "policy.onnx")
+        )
 
     def test_repeat_refreshes_downloads_and_reuses_valid_bundle(self):
         first = self.prepare()

@@ -35,6 +35,9 @@ worker_environment: auto
 worker_sync: auto
 policy_worker_environment: auto
 policy_worker_sync: auto
+# Python is the default; Rust is explicit opt-in and CPU-only.
+policy_worker_backend: python
+policy_worker_rust_binary: ''
 policy_torch_compatibility: auto
 command_timeout: 0.25
 command_timeout_seconds: 0.5
