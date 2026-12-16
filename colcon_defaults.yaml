@@ -29,3 +29,7 @@ build:
     # with enable_ipc: false and consume the standard topics), so disable
     # the lookup for every build instead of passing --cmake-args by hand.
     - "-DCMAKE_DISABLE_FIND_PACKAGE_isaac_ros_common=TRUE"
+    # Only zed_components probes isaac_ros_common, so every other package
+    # warns on stderr that the variable above was not used. Silence that
+    # warning class; note this also hides a future typo'd -D here.
+    - "--no-warn-unused-cli"
