@@ -9,10 +9,10 @@ from types import SimpleNamespace
 import pytest
 import rclpy
 from catbot_supervisor.core import Mode
-from catbot_supervisor.node import RpiSupervisor
-from catbot_supervisor.orin import OrinSupervisor
-from catbot_supervisor.rpi_configuration import OperationalSettings
-from catbot_supervisor.scripts import Step
+from catbot_supervisor_pi.node import RpiSupervisor
+from catbot_supervisor_orin.orin import OrinSupervisor
+from catbot_supervisor_pi.rpi_configuration import OperationalSettings
+from catbot_supervisor_pi.scripts import Step
 from rclpy.executors import MultiThreadedExecutor, SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
@@ -850,7 +850,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import rclpy
 from rclpy.node import Node
-import catbot_supervisor.node as target
+import catbot_supervisor_pi.node as target
 ready, events = map(Path, sys.argv[1:])
 def record(value):
     with events.open('a') as stream:
@@ -910,7 +910,7 @@ def test_zero_dispatch_publishes_only_to_non_arming_position_path(monkeypatch):
     from types import SimpleNamespace
     from unittest.mock import Mock
 
-    import catbot_supervisor.node as supervisor_node
+    import catbot_supervisor_pi.node as supervisor_node
 
     monkeypatch.setattr(supervisor_node, "health_reason", lambda *_: "")
     axis = SimpleNamespace(
@@ -953,7 +953,7 @@ def test_cpu_health_warning_is_advisory_and_rate_limited(monkeypatch):
     from types import SimpleNamespace
     from unittest.mock import Mock
 
-    import catbot_supervisor.node as supervisor_node
+    import catbot_supervisor_pi.node as supervisor_node
 
     clock = [100.0]
     monkeypatch.setattr(supervisor_node.time, "monotonic", lambda: clock[0])
@@ -1076,7 +1076,7 @@ def test_manual_supervisor_rejects_policy_faults_and_reordered_commands(monkeypa
 
     from catbot_interfaces.srv import ManualPosition
 
-    monkeypatch.setattr("catbot_supervisor.node.time.monotonic", lambda: 10.0)
+    monkeypatch.setattr("catbot_supervisor_pi.node.time.monotonic", lambda: 10.0)
     axis = SimpleNamespace(
         heartbeat_available=True,
         axis_state=1,
@@ -1154,7 +1154,7 @@ def test_recover_clears_all_errors_and_preserves_original_stop_checks(
     from types import MethodType, SimpleNamespace
     from unittest.mock import Mock
 
-    from catbot_supervisor.homing import ERROR_FIELDS
+    from catbot_supervisor.script_errors import ERROR_FIELDS
 
     axis = SimpleNamespace(
         **dict.fromkeys(ERROR_FIELDS, 0), axis_state=1, heartbeat_available=True
@@ -1248,7 +1248,7 @@ def test_automatic_heartbeat_recovery_only_unlatches_after_stability(
     from unittest.mock import Mock
 
     from catbot_supervisor.heartbeat_recovery import HeartbeatRecovery
-    from catbot_supervisor.homing import ERROR_FIELDS
+    from catbot_supervisor.script_errors import ERROR_FIELDS
 
     axis = SimpleNamespace(
         **dict.fromkeys(ERROR_FIELDS, 0), axis_state=1, heartbeat_available=True
@@ -1689,7 +1689,7 @@ def test_run_job_start_failure_fails_closed():
 def test_pi_launch_passes_profile_to_foundation_and_uses_its_axis_order(monkeypatch):
     import importlib.util
 
-    from catbot_supervisor.rpi_configuration import RPI_DEFAULTS
+    from catbot_supervisor_pi.rpi_configuration import RPI_DEFAULTS
     from foundation.configuration import FOUNDATION_DEFAULTS
     from launch import LaunchContext
     from mapping_fixture import profile_values
@@ -1706,7 +1706,7 @@ def test_pi_launch_passes_profile_to_foundation_and_uses_its_axis_order(monkeypa
     profile = load_profile(profile)
     description = json.dumps(profile)
     spec = importlib.util.spec_from_file_location(
-        "pi_profile_launch", Path(__file__).parents[1] / "src/catbot_supervisor/launch/rpi.launch.py"
+        "pi_profile_launch", Path(__file__).parents[1] / "external/Catbot/src/catbot_supervisor_pi/launch/rpi.launch.py"
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

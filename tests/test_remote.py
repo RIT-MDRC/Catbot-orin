@@ -50,7 +50,7 @@ def test_remote_supervisor_and_quoting(ssh):
     script = json.loads(shipped[4])["command"]
     assert script.startswith("source '/test environment/ros.bash' && ")
     assert "source '/workspace with spaces/install/setup.bash'" in script
-    assert "ros2 launch catbot_supervisor rpi.launch.py" in script
+    assert "ros2 launch catbot_supervisor_pi rpi.launch.py" in script
     assert "catbot_policy.node" not in script
     assert "wait -n" not in script
     child.stdin.close.assert_called_once()
@@ -129,7 +129,7 @@ def test_supervisor_sources_cli_overlay_without_policy_artifacts(
     assert result.stdout.splitlines() == [
         "shared",
         "launch",
-        "catbot_supervisor",
+        "catbot_supervisor_pi",
         "rpi.launch.py",
         "network_interface:=test eth",
         "mapping_file:=/mapping",

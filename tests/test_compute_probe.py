@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 
 from catbot_policy.configuration import POLICY_DEFAULTS
-from catbot_supervisor.preflight import ComputeProbe
+from catbot_supervisor_orin.preflight import ComputeProbe
 
 
 def test_compute_probe_uses_isolated_worker_and_finishes_without_ros_blocking(tmp_path):

@@ -9,7 +9,7 @@ Foxglove bridge for remote diagnostics.
 
 ```bash
 cd /home/catbot/projects/ros2_ws
-git submodule update --init external/Catbot external/catbot_sim_rollout
+git submodule update --init external/catbot-common external/catbot_sim_rollout
 source /opt/ros/humble/setup.bash
 rosdep install --from-paths src --ignore-src -r -y
 # Install the pinned Open3D dependency in Humble's Python environment.
@@ -20,8 +20,9 @@ source install/setup.bash
 ```
 
 The shared ROS packages under `src/` link to the single pinned source copy in
-`external/Catbot`. Normal `colcon build` discovers them once; use it instead of
-passing `external/Catbot` paths through `--base-paths`. See the
+`external/catbot-common`. Normal `colcon build` discovers them once; use it
+instead of passing `external/catbot-common` paths through `--base-paths`.
+Foundation is not in this workspace; it runs only on the Pi. See the
 [scenario build instructions](docs/SIMULATION.md#one-policy-implementation-on-either-machine)
 for the one-time cleanup when upgrading an existing workspace.
 

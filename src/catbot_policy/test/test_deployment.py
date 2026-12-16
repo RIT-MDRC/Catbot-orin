@@ -266,7 +266,7 @@ class DeploymentTests(unittest.TestCase):
             main(["team/catbot/run1", "--directory", str(directory)])
         command = shlex.split(output.getvalue().splitlines()[-1])
         self.assertEqual(
-            command[:4], ["ros2", "launch", "catbot_supervisor", "orin.launch.py"]
+            command[:4], ["ros2", "launch", "catbot_supervisor_orin", "orin.launch.py"]
         )
         self.assertEqual(
             command[4], f"policy_bundle:={(directory / 'latest').resolve()}"

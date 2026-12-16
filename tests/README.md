@@ -3,15 +3,14 @@
 Run `uv run --locked --project tests --with ./src/catbot_sim python -m pytest -m 'not ros' tests`
 for pure scenario helpers, randomized settings validation, mapping contract and
 real subprocess supervision checks. The `tests/` uv project (Python 3.14,
-pinned in `tests/uv.lock`) moved here with `catbot_policy`. CI also runs
-Catbot's Foundation/supervisor suite from the pinned submodule, the policy
+pinned in `tests/uv.lock`) moved here with `catbot_policy`. CI also runs the policy
 suite (`src/catbot_policy/test`) with its per-file coverage floors
 (`runtime.py` 92%, `deployment.py` 90%), and the ROS policy-smoke and
 supervisor-gate tests in the ROS job.
 
 The ROS job uses normal colcon discovery to build the workspace, including the
-shared packages linked from `src/` into the pinned Catbot source and the
-local `src/catbot_policy`. It checks that colcon discovers exactly one copy
+shared packages linked from `src/` into the pinned catbot-common source and
+the local `src/catbot_policy` / `src/catbot_supervisor_orin`. It checks that colcon discovers exactly one copy
 of each shared package at its `src/` path, then runs the ROS scenario,
 diagnostics, camera-calibration, ground-tracker, policy-smoke, and
 supervisor-gate tests with pytest
@@ -30,7 +29,8 @@ also supply controlled inputs; deployment tuning in `scenarios.yaml` and robot
 calibration should not change their expectations. Assert resulting behavior
 rather than reproducing parameter tables or counting internal resources.
 
-The single golden file lives in `external/Catbot/tests/fixtures/contract.json`.
+The single golden file lives in Catbot; CI checks it out test-only at
+`external/Catbot/tests/fixtures/contract.json` (never a submodule).
 Do not copy it here. CI requires 51% coverage for scenarios.py and 95% separately
 for worker_process.py, mapping.py, config.py, remote.py, remote_supervisor.py, and
 bridge.py. Each module is explicitly included in collection, so an unimported
@@ -46,8 +46,8 @@ after lease expiry, disconnect, signal shutdown and SIGKILL escalation, includin
 a stubborn descendant surviving its launch leader. SSH and target hardware are
 not required.
 
-The Orin-hosted scenario checks require the `catbot_supervisor` package from the
-pinned Catbot dependency. The physical Orin ROS scenario test uses synthetic
+The Orin-hosted scenario checks require the `catbot_supervisor` core package
+from the pinned catbot-common dependency. The physical Orin ROS scenario test uses synthetic
 sensor input and a Pi protocol peer to exercise
 probe/clock replies, preflight, explicit policy start, forwarding acknowledgements,
 verified readiness, telemetry tags and the status service. It does not launch Pi

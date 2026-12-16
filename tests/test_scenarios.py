@@ -273,10 +273,10 @@ def test_launch_applies_overrides_and_routes_workers(
         assert parameters["imu_topic"] == "/custom/imu"
     if scenario == "physical_orin":
         assert "catbot_policy" not in nodes
-        owner = nodes["catbot_supervisor"]
+        owner = nodes["catbot_supervisor_orin"]
         assert owner["executable"] == "orin"
     else:
-        assert "catbot_supervisor" not in nodes
+        assert "catbot_supervisor_orin" not in nodes
         owner = nodes["catbot_sim"]
         assert owner["executable"] == "supervisor"
     assert owner["prefix"] == "/test/python3"

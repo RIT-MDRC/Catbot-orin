@@ -58,18 +58,18 @@ def test_colcon_discovers_one_copy_of_each_shared_package(tmp_path):
         "catbot_description",
         "catbot_interfaces",
         "catbot_policy",
-        "foundation",
         "catbot_supervisor",
+        "catbot_supervisor_orin",
     ):
         assert len(packages.get(name, [])) == 1, output
         source = ROOT / packages[name][0]
         assert source.absolute() == ROOT / "src" / name
-        # catbot_policy is owned by this repository; the rest are symlinks
-        # into the pinned Catbot submodule.
+        # catbot_policy and catbot_supervisor_orin are owned by this
+        # repository; the rest are symlinks into catbot-common.
         expected = (
             ROOT / "src" / name
-            if name == "catbot_policy"
-            else ROOT / "external/Catbot/src" / name
+            if name in ("catbot_policy", "catbot_supervisor_orin")
+            else ROOT / "external/catbot-common/src" / name
         )
         assert source.resolve() == expected
 

@@ -34,3 +34,6 @@ src/catbot_policy/artifacts/
 # Isolated inference uv environments
 **/inference/.venv/
 .venv-cuda/
+
+# Test-only Catbot checkout (CI actions/checkout; never a submodule)
+external/Catbot/

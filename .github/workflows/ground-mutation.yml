@@ -18,9 +18,15 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - name: Initialize shared Catbot source and fixture
+      - name: Initialize shared catbot-common source
         run: |
-          git -c url.https://github.com/.insteadOf=git@github.com: submodule update --init external/Catbot
+          git -c url.https://github.com/.insteadOf=git@github.com: submodule update --init external/catbot-common
+      - name: Check out Catbot for the golden fixture
+        uses: actions/checkout@v4
+        with:
+          repository: RIT-MDRC/Catbot
+          ref: dev
+          path: external/Catbot
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true

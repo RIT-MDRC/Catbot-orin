@@ -1,6 +1,7 @@
 # Ground tracker mutation testing
 
-Run from the Orin repository root with `external/Catbot` initialized:
+Run from the Orin repository root with `external/catbot-common` initialized
+and the test-only Catbot checkout present at `external/Catbot`:
 
 ```sh
 uv run --locked --project tests/mutation python tests/mutation/run.py \

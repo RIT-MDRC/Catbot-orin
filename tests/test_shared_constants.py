@@ -10,7 +10,7 @@ edit one side without the other and it fails.
 from pathlib import Path
 
 import yaml
-from catbot_supervisor.configuration import ORIN_DEFAULTS
+from catbot_supervisor_orin.configuration import ORIN_DEFAULTS
 
 from catbot_description import COMMAND_TIMEOUT_SECONDS
 

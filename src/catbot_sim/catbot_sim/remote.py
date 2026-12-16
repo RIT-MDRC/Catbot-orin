@@ -12,8 +12,9 @@ import subprocess
 import threading
 from pathlib import Path
 
-from catbot_supervisor.rpi_configuration import RPI_DEFAULTS, validate_positive
-from foundation.configuration import FOUNDATION_DEFAULTS
+from catbot_supervisor_orin.pi_defaults import FOUNDATION_DEFAULTS, RPI_DEFAULTS
+
+from catbot_description import validate_positive
 
 REMOTE = Path(__file__).with_name("remote_supervisor.py").read_text()
 
@@ -97,7 +98,7 @@ def main():
         [
             "ros2",
             "launch",
-            "catbot_supervisor",
+            "catbot_supervisor_pi",
             "rpi.launch.py",
             "network_interface:=" + args.network_interface,
             *(["mapping_file:=" + args.mapping_file] if args.mapping_file else []),
