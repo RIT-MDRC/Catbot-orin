@@ -1,5 +1,6 @@
 """Segmented, recoverable source journal and explicit MCAP capture commands."""
 
+import contextlib
 import json
 import math
 import os
@@ -90,10 +91,9 @@ class SessionRecorder:
         target = self.path / "metadata.json"
         merged = {}
         if target.is_file():
-            try:
+            existing = {}
+            with contextlib.suppress(ValueError):
                 existing = json.loads(target.read_text())
-            except ValueError:
-                existing = {}
             if isinstance(existing, dict):
                 merged = existing
         merged.update(metadata)
@@ -284,10 +284,8 @@ class SourceJournal:
             self.recorder.close()
         except (OSError, ValueError) as error:
             self.error = str(error)
-            try:
+            with contextlib.suppress(OSError, ValueError):
                 self.recorder._close_segment()
-            except (OSError, ValueError):
-                pass  # Preserve the original write error; leave the session incomplete.
 
     def close(self, timeout=5.0):
         """A stalled filesystem can outlive this wait, but cannot block shutdown."""

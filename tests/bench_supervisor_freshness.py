@@ -23,7 +23,12 @@ from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock
 
 ROOT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).parents[1]
-for package in ("catbot_supervisor", "catbot_policy", "catbot_description"):
+for package in (
+    "catbot_supervisor",
+    "catbot_supervisor_orin",
+    "catbot_policy",
+    "catbot_description",
+):
     sys.path.insert(0, str(ROOT / "src" / package))
 
 from catbot_supervisor.core import ActionGate, Limits, Mode

@@ -164,7 +164,8 @@ def model_xml():
     return (
         '<mujoco><worldbody><body name="quadruped">'
         + "".join(
-            f'<body name="{leg}_shin"><geom name="{leg}_foot" type="sphere" pos="0 0 -0.3" size="0.02"/></body>'
+            f'<body name="{leg}_shin"><geom name="{leg}_foot" type="sphere" '
+            f'pos="0 0 -0.3" size="0.02"/></body>'
             for leg in ("fl", "fr", "rl", "rr")
         )
         + "</body></worldbody></mujoco>"

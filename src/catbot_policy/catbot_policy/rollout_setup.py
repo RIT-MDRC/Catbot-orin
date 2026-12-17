@@ -31,7 +31,8 @@ def prepare_rollout(repository: Path, run: Path):
         )
     if manifest.get("git_dirty"):
         print(
-            "Warning: training used uncommitted changes; its revision may not fully reproduce it",
+            "Warning: training used uncommitted changes; its revision may not "
+            "fully reproduce it",
             flush=True,
         )
 
@@ -87,7 +88,8 @@ def prepare_rollout(repository: Path, run: Path):
         else:
             lock.write_bytes(original_lock)
         raise RuntimeError(
-            "Simulator preparation failed; dependency files restored and policy selection unchanged. "
+            "Simulator preparation failed; dependency files restored and policy "
+            "selection unchanged. "
             "Simulator .venv may have changed; rerun preparation before launching. "
             f"GPU .venv-cuda was not modified: {error}"
         ) from error

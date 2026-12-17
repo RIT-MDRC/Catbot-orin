@@ -1,5 +1,6 @@
 """ROS Humble adapter supervising a Python 3.14 simulator over local pipes."""
 
+import contextlib
 import json
 import math
 import queue
@@ -132,7 +133,8 @@ class Bridge(WorkerProcess, Node):
                     Empty,
                     "/body/control/script/" + operation,
                     lambda _, name=operation: self.get_logger().warning(
-                        f"{name} has no physical effect in simulation; restart session to reset"
+                        f"{name} has no physical effect in simulation; restart "
+                        "session to reset"
                     ),
                     1,
                 )
@@ -252,11 +254,9 @@ class Bridge(WorkerProcess, Node):
                 self.backend == "simulation" or "contract" not in payload
             ):
                 self.visual_poses = payload["poses"]
-        try:
+        with contextlib.suppress(queue.Empty):
             self.messages.get_nowait()
             self.feedback_overwritten = getattr(self, "feedback_overwritten", 0) + 1
-        except queue.Empty:
-            pass
         self.messages.put_nowait(payload)
 
     def publish_visualization(self):
@@ -394,7 +394,8 @@ class Bridge(WorkerProcess, Node):
                             self.physical, "blocked_reason", None
                         )
                         if self.hardware_profile_ready
-                        else "Waiting for matching Pi robot profile on /body/description",
+                        else "Waiting for matching Pi robot profile on "
+                        "/body/description",
                         "contacts": "measured_or_estimated"
                         if self.physical and self.physical.estimate_contacts
                         else "measured"

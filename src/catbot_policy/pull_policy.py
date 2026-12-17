@@ -15,13 +15,15 @@
 
 Run `uv run pull_policy.py RUN_ID [CHECKPOINT_NUMBER]` from this directory.
 The default project is hiromon-rochester-institute-of-technology/catbot;
-omitting the checkpoint selects the latest checkpoint in the specified run. This prepares a policy without
-starting ROS or moving hardware; the Orin policy launches
+omitting the checkpoint selects the latest checkpoint in the specified
+run. This prepares a policy without starting ROS or moving hardware;
+the Orin policy launches
 (`physical_orin` / `simulation_orin`, or `catbot_supervisor_orin orin.launch.py`)
 then use the successfully prepared bundle by default. Policy runs on the
 Orin only; there is no Pi-side pull.
 """
 
+import importlib
 import os
 import sys
 from pathlib import Path
@@ -35,7 +37,7 @@ description_root = os.environ.get(
 )
 sys.path.insert(0, description_root)
 sys.path.insert(0, str(policy_root.parent / "catbot_supervisor_orin"))
-from catbot_policy.deployment import main
+main = importlib.import_module("catbot_policy.deployment").main
 
 if __name__ == "__main__":
     main()
