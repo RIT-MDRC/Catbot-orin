@@ -124,9 +124,10 @@ class RosSmokeTests(unittest.TestCase):
                 spin_for(0.3)
                 self.assertEqual(received, [])
                 feedback = PolicyFeedback()
-                for name, value in feedback_values().items():
+                for name, raw_value in feedback_values().items():
+                    value = raw_value
                     if name in ("previous_contact", "has_stance"):
-                        value = [bool(item) for item in value]
+                        value = [bool(item) for item in raw_value]
                     setattr(feedback, name, value)
                 feedback.joint_positions = [
                     0.1 if i % 3 != 2 else -0.01 for i in range(12)

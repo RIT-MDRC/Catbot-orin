@@ -14,7 +14,7 @@ from pathlib import Path
 from catbot_policy.protocol import MAX_LINE_BYTES, VERSION, validate_feedback
 
 
-class Discarded(Exception):
+class DiscardedError(Exception):
     """The host did not publish this result; leave action history unchanged."""
 
 
@@ -143,11 +143,11 @@ def main():
                 ):
                     raise ValueError("Invalid publication acknowledgement")
                 if acknowledgement.get("published") is not True:
-                    raise Discarded()
+                    raise DiscardedError
 
             try:
                 published = runtime.step(time.monotonic(), propose)
-            except Discarded:
+            except DiscardedError:
                 published = False
             except (ValueError, RuntimeError) as error:
                 send({"type": "error", "error": str(error)})

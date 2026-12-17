@@ -24,7 +24,7 @@ GROUND_FILTER_DEFAULTS = {
 }
 
 
-class GroundReacquiring(ValueError):
+class GroundReacquiringError(ValueError):
     """A valid plane needs more independent observations before adoption."""
 
 
@@ -186,7 +186,7 @@ class GroundFilter:
             self.missing()
             raise ValueError("Low confidence ground fit")
         if self.last_observation is not None and now <= self.last_observation:
-            raise GroundReacquiring("Awaiting a distinct, newer depth frame")
+            raise GroundReacquiringError("Awaiting a distinct, newer depth frame")
         self.last_observation = now
         shifted = self.height is not None and (
             abs(height - self.height) > self.max_jump
@@ -224,7 +224,7 @@ class GroundFilter:
                 len(self.candidates) < self.reacquire_samples
                 or elapsed < self.required_seconds
             ):
-                raise GroundReacquiring(
+                raise GroundReacquiringError(
                     "Verifying floor; retaining previous correction"
                     if self.height is not None
                     else "Acquiring first floor"
@@ -318,7 +318,7 @@ class GroundTracker:
     def observe(self, height, quality, now):
         try:
             self.filter.update(height, quality, now=now)
-        except GroundReacquiring as error:
+        except GroundReacquiringError as error:
             self.detail = str(error)
         except (ValueError, KeyError, TypeError) as error:
             self.unavailable(str(error), now)

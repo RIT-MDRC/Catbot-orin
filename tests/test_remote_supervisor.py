@@ -10,7 +10,7 @@ import time
 from unittest.mock import Mock, call
 
 import pytest
-from catbot_supervisor_orin.process import start_process
+from catbot_supervisor_orin.process import run_process, start_process
 
 from catbot_sim import remote_supervisor as supervisor
 
@@ -274,8 +274,6 @@ def test_missing_bash_fails_closed(monkeypatch):
 
 
 def test_bootstrap_preserves_metacharacters_and_fails_on_setup_error(tmp_path):
-    from catbot_supervisor_orin.process import run_process
-
     environment = tmp_path / "environment; $(false).bash"
     environment.write_text(
         'test "$#" = 0 || return 19\nexport CATBOT_BOOTSTRAP_TEST=ready\n'

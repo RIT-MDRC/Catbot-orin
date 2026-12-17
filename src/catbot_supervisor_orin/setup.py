@@ -1,5 +1,4 @@
-import os
-from glob import glob
+from pathlib import Path
 
 from setuptools import find_packages, setup
 
@@ -14,8 +13,8 @@ setup(
         ),
         ("share/catbot_supervisor_orin", ["package.xml"]),
         (
-            os.path.join("share", "catbot_supervisor_orin", "launch"),
-            glob("launch/*.py"),
+            str(Path("share") / "catbot_supervisor_orin" / "launch"),
+            sorted(str(p) for p in Path("launch").glob("*.py")),
         ),
     ],
     python_requires=">=3.10",
