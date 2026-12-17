@@ -5,7 +5,7 @@ from catbot_supervisor_orin.preflight import ClockMonitor, compute_warning, verd
 
 
 @pytest.mark.parametrize(
-    "offset,uncertainty,warning,rejected",
+    ("offset", "uncertainty", "warning", "rejected"),
     [
         (0.0, 0.019, False, False),
         (0.0, 0.02, True, False),
@@ -29,7 +29,9 @@ def test_clock_status_warning_and_rejection(offset, uncertainty, warning, reject
     assert clock.status(13.0)["reason"] == "clock exchange stale"
 
 
-@pytest.mark.parametrize("offset,passes", [(0.0, True), (0.05, False), (-0.05, False)])
+@pytest.mark.parametrize(
+    ("offset", "passes"), [(0.0, True), (0.05, False), (-0.05, False)]
+)
 def test_clock_exchange_bounds_skew_in_both_directions(offset, passes):
     clock = ClockMonitor()
     clock.sent(1, 100, 10)
@@ -42,7 +44,7 @@ def test_clock_exchange_bounds_skew_in_both_directions(offset, passes):
 
 
 @pytest.mark.parametrize(
-    "origin,rx,tx,end,now",
+    ("origin", "rx", "tx", "end", "now"),
     [
         (99, 100, 100, 100.01, 10.01),
         (100, 101, 100, 100.01, 10.01),
@@ -101,19 +103,22 @@ def _lifecycle(**overrides):
 def test_policy_stopped_is_standby_and_failed_surfaces_the_error():
     stopped = _lifecycle(present=False, started_at=None)
     assert stopped["state"] == "stopped"
-    assert not stopped["active"] and not stopped["present"]
+    assert not stopped["active"]
+    assert not stopped["present"]
     assert stopped["fault"] == ""
 
     failed = _lifecycle(present=False, error="job exited (1)", started_at=None)
     assert failed["state"] == "failed"
-    assert not failed["active"] and not failed["present"]
+    assert not failed["active"]
+    assert not failed["present"]
     assert "job exited" in failed["fault"]
 
 
 def test_policy_starting_is_not_active_and_not_degraded_within_grace():
     starting = _lifecycle(now=29.9)
     assert starting["state"] == "starting"
-    assert starting["present"] and not starting["active"]
+    assert starting["present"]
+    assert not starting["active"]
     assert starting["fault"] == ""
 
 
@@ -127,7 +132,8 @@ def test_policy_starting_past_ready_grace_is_degraded_not_ready():
 def test_policy_awaiting_first_action_within_grace_is_not_degraded():
     awaiting = _lifecycle(ready=True, ready_at=9.0, now=13.9)
     assert awaiting["state"] == "awaiting_action"
-    assert awaiting["present"] and not awaiting["active"]
+    assert awaiting["present"]
+    assert not awaiting["active"]
     assert awaiting["fault"] == ""
 
 
@@ -141,7 +147,8 @@ def test_policy_awaiting_first_action_past_grace_reports_stream_unavailable():
 def test_policy_active_requires_ready_and_a_fresh_action_stream():
     active = _lifecycle(ready=True, ready_at=9.0, action_at=10.0, now=10.1)
     assert active["state"] == "active"
-    assert active["active"] and active["present"]
+    assert active["active"]
+    assert active["present"]
     assert active["fault"] == ""
 
 
@@ -154,7 +161,8 @@ def test_policy_established_stream_going_stale_is_degraded_as_before():
 def test_policy_stopping_is_neither_active_nor_degraded():
     stopping = _lifecycle(stopping=True, ready=True, action_at=10.0, now=10.1)
     assert stopping["state"] == "stopping"
-    assert stopping["present"] and not stopping["active"]
+    assert stopping["present"]
+    assert not stopping["active"]
     assert stopping["fault"] == ""
 
 
@@ -168,7 +176,8 @@ def test_policy_stopping_after_a_crash_keeps_the_error_visible():
 def test_policy_pending_restart_counts_as_present_but_not_active():
     restarting = _lifecycle(present=False, pending=True, started_at=None)
     assert restarting["state"] == "starting"
-    assert restarting["present"] and not restarting["active"]
+    assert restarting["present"]
+    assert not restarting["active"]
     assert restarting["fault"] == ""
 
 
@@ -302,7 +311,7 @@ def test_ground_acquisition_naming_ignores_other_faults():
 
 
 @pytest.mark.parametrize(
-    "received,now,state",
+    ("received", "now", "state"),
     [(None, 10, "waiting"), (9, 10, "lost"), (11, 10, "lost"), (9.9, 10, "connected")],
 )
 def test_pi_absence_has_actionable_reason_and_recovery(received, now, state):
@@ -341,7 +350,7 @@ def test_recording_auto_start_runs_with_a_healthy_policy():
 
 
 @pytest.mark.parametrize(
-    "overrides,fragment",
+    ("overrides", "fragment"),
     [
         ({"enabled": False}, "disabled"),
         ({"suppressed": True}, "operator"),

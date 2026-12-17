@@ -73,7 +73,7 @@ def test_camera_wait_failure_suspicion_and_recovery():
 
 
 @pytest.mark.parametrize(
-    "actuators,level",
+    ("actuators", "level"),
     [
         ([], ERROR),
         ([SimpleNamespace(actuator_name="a", valid=False)], ERROR),
@@ -85,7 +85,7 @@ def test_joint_validity(actuators, level):
 
 
 @pytest.mark.parametrize(
-    "overrides,level,phrase",
+    ("overrides", "level", "phrase"),
     [
         ({}, OK, "ready"),
         ({"ready": False}, WARN, "idle/not ready"),
@@ -102,7 +102,8 @@ def test_motor_faults(overrides, level, phrase):
     actual, message, values = motor_status(
         SimpleNamespace(actuators=[motor(**overrides)])
     )
-    assert actual == level and phrase in message
+    assert actual == level
+    assert phrase in message
     assert values["fl_knee/axis_id"] == 3
 
 
@@ -120,7 +121,8 @@ def adapter(monkeypatch):
     class DiagnosticStatus(Message):
         def __init__(self, **values):
             level = values.get("level", bytes([0]))
-            assert isinstance(level, bytes) and len(level) == 1
+            assert isinstance(level, bytes)
+            assert len(level) == 1
             super().__init__(**values)
 
     for name, members in {
@@ -199,7 +201,8 @@ def test_camera_names_topics_and_serialization(adapter):
         "/rpi/supervisor/status",
     }
     status = statuses(node)["catbot/zed/image"]
-    assert status.level == bytes([WARN]) and status.hardware_id
+    assert status.level == bytes([WARN])
+    assert status.hardware_id
     assert {v.key: v.value for v in status.values}[
         "topic"
     ] == "/front/zed_node/rgb/image_rect_color"
@@ -261,7 +264,7 @@ def test_missing_streams_become_errors(adapter, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "name,value",
+    ("name", "value"),
     [
         ("stream_timeout", 0),
         ("startup_timeout", float("nan")),
@@ -270,7 +273,7 @@ def test_missing_streams_become_errors(adapter, monkeypatch):
     ],
 )
 def test_invalid_diagnostics_settings(adapter, name, value):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"Diagnostics timeouts|Timeouts must be"):
         make_monitor(adapter, **{name: value})
 
 
@@ -297,10 +300,12 @@ def test_simulation_standby_output_is_expected_but_fault_and_disconnect_are_erro
             if s.name == "catbot/policy/output"
         )
 
-    assert output().level == bytes([OK]) and output().message == "Standby"
+    assert output().level == bytes([OK])
+    assert output().message == "Standby"
     monitor.receive_supervisor(SimpleNamespace(mode="fault", reason="Policy crashed"))
     monitor.publish()
-    assert output().level == bytes([ERROR]) and output().message == "Policy crashed"
+    assert output().level == bytes([ERROR])
+    assert output().message == "Policy crashed"
     monitor.receive_supervisor(SimpleNamespace(mode="holding", reason="Standby"))
     clock[0] += 10
     monitor.publish()

@@ -29,7 +29,7 @@ def depth_sample(distance):
 
 
 @pytest.mark.parametrize(
-    "camera_z,distance", [(-0.17, 0.43), (-0.37, 0.23), (0.2, 0.8)]
+    ("camera_z", "distance"), [(-0.17, 0.43), (-0.37, 0.23), (0.2, 0.8)]
 )
 def test_camera_motion_recovers_same_world_floor(camera_z, distance):
     height, quality = ground_reference(
@@ -44,10 +44,14 @@ def test_camera_motion_recovers_same_world_floor(camera_z, distance):
 
 
 @pytest.mark.parametrize(
-    "distance,quaternion", [(float("nan"), [0, 1, 0, 0]), (0.4, [1, 0, 0, 0])]
+    ("distance", "quaternion"), [(float("nan"), [0, 1, 0, 0]), (0.4, [1, 0, 0, 0])]
 )
 def test_absent_floor_cannot_supply_reference(distance, quaternion):
-    with pytest.raises(ValueError):
+    with pytest.raises(
+        ValueError,
+        match=r"Floor view obstructed|No reliable ground|Need aligned"
+        r"|Not enough|plausible ground",
+    ):
         ground_reference(*depth_sample(distance), quaternion, [0, 0, 0], [0, 0, 0])
 
 

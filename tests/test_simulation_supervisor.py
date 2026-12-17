@@ -160,7 +160,8 @@ def test_standby_start_run_pause_stop_and_fresh_session(supervisor):
     # Simulation has no hardware preflight; the heartbeat must not claim one.
     assert not node.heartbeat.publish.call_args.args[0].preflight_passed
     reply = node.job(Message(name="policy", operation="start"), Message())
-    assert reply.success and node.mode == "holding"
+    assert reply.success
+    assert node.mode == "holding"
     command = node.jobs.commands["policy"]
     assert command[:3] == [sys.executable, "-m", "catbot_policy.node"]
     assert "supervised_actions:=true" in command
@@ -197,7 +198,8 @@ def test_timeout_is_latched_and_requires_recovery(supervisor):
     node.physics_initialized(Message(data="ready"))
     clock[0] += 1
     node.tick()
-    assert node.mode == "fault" and "timed out" in node.reason
+    assert node.mode == "fault"
+    assert "timed out" in node.reason
     action(node, clock)
     node.positions.publish.assert_called_once()
     assert not invoke(node, "run").success
@@ -205,7 +207,8 @@ def test_timeout_is_latched_and_requires_recovery(supervisor):
     invoke(node, "policy_stop")
     assert node.mode == "fault"
     assert invoke(node, "recover").success
-    assert node.mode == "holding" and not node.fault_reason
+    assert node.mode == "holding"
+    assert not node.fault_reason
     assert invoke(node, "run").success
     old_sequence = node.sequence
     action(node, clock, session="old-process")
@@ -276,20 +279,26 @@ def test_startup_timeout_and_emergency(supervisor):
     invoke(node, "run")
     clock[0] += node.startup_timeout + 1
     node.tick()
-    assert node.mode == "fault" and "startup" in node.reason
+    assert node.mode == "fault"
+    assert "startup" in node.reason
     invoke(node, "recover")
     assert invoke(node, "emergency").success
     assert not invoke(node, "run").success
     reply = node.job(Message(name="policy", operation="clear_errors"), Message())
-    assert reply.success and node.mode == "holding"
+    assert reply.success
+    assert node.mode == "holding"
 
 
 def test_invalid_job_requests_are_refused_without_latching_a_fault(supervisor):
     node, _, _ = supervisor
     reply = node.job(Message(name="camera", operation="start"), Message())
-    assert not reply.success and not node.fault_reason and node.mode == "holding"
+    assert not reply.success
+    assert not node.fault_reason
+    assert node.mode == "holding"
     reply = node.job(Message(name="policy", operation="launch"), Message())
-    assert not reply.success and not node.fault_reason and node.mode == "holding"
+    assert not reply.success
+    assert not node.fault_reason
+    assert node.mode == "holding"
     # A valid request still works afterwards, with no recovery needed.
     assert invoke(node, "run").success
 
