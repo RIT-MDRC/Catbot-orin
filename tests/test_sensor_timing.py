@@ -1,11 +1,15 @@
-from types import SimpleNamespace as NS
+from types import SimpleNamespace
 
 from catbot_sim.sensor_timing import align_samples, stamp_seconds
 
 
 def sample(stamp, received, *, joint=False):
-    value = NS(sec=int(stamp), nanosec=round((stamp % 1) * 1e9))
-    return (NS(stamp=value) if joint else NS(header=NS(stamp=value))), received
+    value = SimpleNamespace(sec=int(stamp), nanosec=round((stamp % 1) * 1e9))
+    return (
+        SimpleNamespace(stamp=value)
+        if joint
+        else SimpleNamespace(header=SimpleNamespace(stamp=value))
+    ), received
 
 
 def test_delayed_odometry_pairs_with_historical_imu_and_joints():

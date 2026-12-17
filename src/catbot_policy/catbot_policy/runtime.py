@@ -6,7 +6,10 @@ import json
 import math
 import time
 import warnings
-from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 import torch
 

@@ -111,14 +111,14 @@ class SessionRecorder:
             msg = "recording disk reserve reached"
             raise OSError(msg)
         if self.stream is None or self.stream.tell() + len(data) > self.segment_bytes:
-            self._close_segment()
+            self.close_segment()
             self.stream = (self.path / f"source-{self.index:06d}.jsonl").open("ab")
             self.index += 1
         self.stream.write(data)
         self.stream.flush()
         self.sequence += 1
 
-    def _close_segment(self):
+    def close_segment(self):
         if self.stream is not None:
             self.stream.flush()
             os.fsync(self.stream.fileno())
@@ -126,7 +126,7 @@ class SessionRecorder:
             self.stream = None
 
     def close(self):
-        self._close_segment()
+        self.close_segment()
         if self.complete_on_close:
             (self.path / "complete").touch()
 
@@ -293,7 +293,7 @@ class SourceJournal:
             self.error = str(error)
             # Preserve the original write error; leave the session incomplete.
             with contextlib.suppress(OSError, ValueError):
-                self.recorder._close_segment()
+                self.recorder.close_segment()
 
     def close(self, timeout=5.0):
         """A stalled filesystem can outlive this wait, but cannot block shutdown."""

@@ -3,7 +3,6 @@
 import hashlib
 import json
 import math
-import os
 import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -328,7 +327,7 @@ def save_calibration(path, result, model_xml):
             json.dump(data, stream, indent=2, allow_nan=False)
             stream.write("\n")
         load_calibration(temporary)
-        os.replace(temporary, path)
+        Path(temporary).replace(path)
     finally:
-        if temporary and os.path.exists(temporary):
-            os.unlink(temporary)
+        if temporary and Path(temporary).exists():
+            Path(temporary).unlink()
