@@ -258,7 +258,7 @@ class CameraCalibration(Node):
         if time.monotonic() - self.started > COLLECTION_TIMEOUT_SECONDS:
             raise ValueError("Calibration timed out: " + self.detail)
 
-    def _start_checked(self, response: object) -> None:
+    def _start_checked(self, response: Trigger.Response) -> None:
         self.stationary()
         self._require_not_collecting()
         self.baseline = self.stationary()
@@ -295,7 +295,7 @@ class CameraCalibration(Node):
         self.publish_status()
         return response
 
-    def _save_checked(self, response: object) -> None:
+    def _save_checked(self, response: Trigger.Response) -> None:
         self.policy_stopped()
         self._require_reviewed_result()
         save_calibration(self.output, self.result, self.model_xml)

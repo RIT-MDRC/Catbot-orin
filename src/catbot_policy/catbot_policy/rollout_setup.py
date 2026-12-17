@@ -10,7 +10,7 @@ from pathlib import Path
 from catbot_supervisor_orin.process import resolve_executable, run_process
 
 
-def find_rollout_repository() -> Path:
+def find_rollout_repository() -> Path | None:
     """Prefer the active workspace over a nested Catbot checkout's submodule."""
     for start in (Path.cwd(), Path(__file__).resolve().parent):
         for root in (start, *start.parents):

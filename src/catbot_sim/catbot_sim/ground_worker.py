@@ -4,9 +4,11 @@ import importlib
 import multiprocessing
 import os
 import threading
+from collections.abc import Callable
+from multiprocessing.connection import Connection
 
 
-def _load_floor_plane(connection: object) -> object:
+def _load_floor_plane(connection: Connection) -> Callable[..., object] | None:
     try:
         return importlib.import_module("catbot_sim.ground_fit").floor_plane
     except (ImportError, OSError, RuntimeError) as error:
@@ -14,7 +16,7 @@ def _load_floor_plane(connection: object) -> object:
         return None
 
 
-def _serve_requests(connection: object, floor_plane: object) -> None:
+def _serve_requests(connection: Connection, floor_plane: Callable[..., object]) -> None:
     while True:
         request = connection.recv()
         if request is None:
@@ -25,7 +27,7 @@ def _serve_requests(connection: object, floor_plane: object) -> None:
             connection.send((False, str(error)))
 
 
-def _serve(connection: object) -> None:
+def _serve(connection: Connection) -> None:
     try:
         os.environ.setdefault("OMP_NUM_THREADS", "1")
         floor_plane = _load_floor_plane(connection)

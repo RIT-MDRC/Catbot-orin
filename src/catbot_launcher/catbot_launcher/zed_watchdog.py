@@ -14,7 +14,7 @@ GREEN_MINIMUM = 80
 GREEN_DOMINANCE_MARGIN = 50
 
 
-def green_fraction(msg: object) -> float:
+def green_fraction(msg: object) -> float | None:
     """Sample a bounded grid, respecting channel order and padded rows.
 
     Return None for unsupported encodings or malformed images. Treat these as

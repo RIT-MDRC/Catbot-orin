@@ -210,7 +210,7 @@ class SimulationSupervisor(Node):
             )
         )
 
-    def _job_checked(self, operation: str, response: object) -> None:
+    def _job_checked(self, operation: str, response: SupervisorJob.Response) -> None:
         if operation == "clear_errors":
             self.recover(Trigger.Request(), response)
             return

@@ -21,7 +21,9 @@ class WorkerLaunchSpec:
     environment: dict
 
     @staticmethod
-    def resolve(device: str, project: str, environment: str, sync: str) -> tuple:
+    def resolve(
+        device: str, project: object, environment: str, sync: bool | str
+    ) -> tuple:
         """Resolve defaults without inspecting possibly remote filesystem paths."""
         cuda = str(device).startswith("cuda")
         if environment == "auto":

@@ -1,0 +1,23 @@
+baseline = "ty-baseline.json"
+
+[environment]
+python-version = "3.10"
+root = [
+    "src/catbot_launcher",
+    "src/catbot_policy",
+    "src/catbot_sim",
+    "src/catbot_supervisor_orin",
+    "src/catbot_description",
+    "src/catbot_interfaces",
+    "src/catbot_supervisor",
+    ".",
+]
+
+[src]
+include = [
+    "src/catbot_launcher/catbot_launcher",
+    "src/catbot_policy/catbot_policy",
+    "src/catbot_sim/catbot_sim",
+    "src/catbot_supervisor_orin/catbot_supervisor_orin",
+    "scripts",
+]

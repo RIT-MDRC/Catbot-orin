@@ -3,17 +3,22 @@
 import os
 import shutil
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 
-def _absolute(base: object, path: object) -> str:
+def _absolute(base: str | Path, path: str | Path) -> str:
     # Lexical normalization only: Path.resolve() would follow symlinks,
     # turning a venv python into the base interpreter and losing the venv.
     return os.path.normpath(Path(base, path).absolute())
 
 
-def resolve_executable(name: object, *, env: object = None, cwd: object = None) -> str:
+def resolve_executable(
+    name: str | Path,
+    *,
+    env: Mapping[str, str] | None = None,
+    cwd: str | Path | None = None,
+) -> str:
     name = os.fspath(name)
     base = cwd or Path.cwd()
     if os.sep in name and not Path(name).is_absolute():
@@ -45,10 +50,10 @@ def validated_command(command: object, options: dict) -> list:
     ]
 
 
-def run_process(command: object, **kwargs: object) -> object:
+def run_process(command: object, **kwargs: object) -> subprocess.CompletedProcess:
     check = kwargs.pop("check", False)
     return subprocess.run(validated_command(command, kwargs), check=check, **kwargs)
 
 
-def start_process(command: object, **kwargs: object) -> object:
+def start_process(command: object, **kwargs: object) -> subprocess.Popen:
     return subprocess.Popen(validated_command(command, kwargs), **kwargs)
