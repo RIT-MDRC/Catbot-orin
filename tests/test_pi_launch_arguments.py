@@ -90,7 +90,9 @@ def test_explicit_overrides_forward_unchanged():
     ],
 )
 def test_invalid_overrides_are_rejected(values):
-    with pytest.raises(ValueError):
+    with pytest.raises(
+        ValueError, match=r"Pi launch setting|Hardware configuration paths"
+    ):
         pi_launch_overrides(values)
 
 
@@ -116,4 +118,5 @@ def test_standalone_launch_declares_unset_overrides_only():
             for keyword in declaration.keywords
             if keyword.arg == "default_value"
         )
-        assert isinstance(default, ast.Constant) and default.value == ""
+        assert isinstance(default, ast.Constant)
+        assert default.value == ""

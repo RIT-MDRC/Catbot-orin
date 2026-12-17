@@ -148,7 +148,7 @@ def test_supervisor_sources_cli_overlay_without_policy_artifacts(
 
 
 @pytest.mark.parametrize(
-    "option,value",
+    ("option", "value"),
     [("--host", "-bad"), ("--user", "bad user"), ("--host", "bad\nhost")],
 )
 def test_invalid_destination_never_spawns(ssh, option, value):

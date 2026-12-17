@@ -123,45 +123,42 @@ class RuntimeTests(unittest.TestCase):
             elif name == "command":
                 torch.testing.assert_close(block, torch.tensor([0.8, -0.2, 0.5]))
             elif name == "gait_cos":
-                self.assertEqual(block.item(), 1)
+                assert block.item() == 1
             else:
-                self.assertEqual(block.abs().sum().item(), 0)
-        self.assertEqual(offset, 90)
+                assert block.abs().sum().item() == 0
+        assert offset == 90
 
     def test_observation_storage_reused_and_command_update_atomic(self):
         self.runtime.update_feedback(feedback_values(), 0)
         original = self.runtime.observation()
         self.runtime.set_command([0.8, -0.2, 0.5])
         cached = self.runtime.command_values
-        with self.assertRaises(ValueError):
+        with pytest.raises(ValueError, match="velocity command must contain"):
             self.runtime.set_command([float("nan"), 0, 0])
-        self.assertEqual(cached, self.runtime.command_values)
+        assert cached == self.runtime.command_values
         self.runtime.step(0, self.publish)
         updated = self.runtime.observation()
-        self.assertEqual(original.data_ptr(), updated.data_ptr())
+        assert original.data_ptr() == updated.data_ptr()
         offset = 0
         for name, size in OBSERVATION_FIELDS:
             block = updated[0, offset : offset + size]
             if name == "previous_action":
                 torch.testing.assert_close(block, self.runtime.previous_action)
             if name == "gait_sin":
-                self.assertAlmostEqual(
-                    block.item(),
+                assert block.item() == pytest.approx(
                     math.sin(2 * math.pi * self.runtime.gait_phase),
-                    places=6,
+                    rel=0,
+                    abs=5e-07,
                 )
             offset += size
 
     def test_clamping_smoothing_names_mapping_and_history(self):
         self.runtime.update_feedback(feedback_values(), 0)
-        self.assertTrue(self.runtime.step(0, self.publish))
+        assert self.runtime.step(0, self.publish)
         names, targets = self.commands[0]
-        self.assertEqual(
-            names,
-            [f"joint_{i}" for i in range(12)],
-        )
-        self.assertAlmostEqual(targets[0], math.degrees(0.14), places=5)
-        self.assertAlmostEqual(targets[2], 18, places=4)
+        assert names == [f"joint_{i}" for i in range(12)]
+        assert targets[0] == pytest.approx(math.degrees(0.14), rel=0, abs=5e-06)
+        assert targets[2] == pytest.approx(18, rel=0, abs=5e-05)
         torch.testing.assert_close(self.runtime.previous_action, torch.full((12,), 0.2))
         torch.testing.assert_close(
             self.runtime.previous_action_delta, torch.full((12,), 0.2)
@@ -176,66 +173,71 @@ class RuntimeTests(unittest.TestCase):
         for index in range(20):
             self.runtime.update_feedback(feedback_values(), index + 1)
             self.runtime.step(index + 1, self.publish)
-        self.assertEqual(self.commands[-1][1][2], 55)
+        assert self.commands[-1][1][2] == 55
 
     def test_missing_stale_invalid_feedback_freezes_history(self):
-        self.assertFalse(self.runtime.step(1, self.publish))
+        assert not self.runtime.step(1, self.publish)
         self.runtime.update_feedback(feedback_values(), 1)
-        self.assertFalse(self.runtime.step(1.251, self.publish))
-        self.assertEqual(self.commands, [])
+        assert not self.runtime.step(1.251, self.publish)
+        assert self.commands == []
         for name, size in FEEDBACK_FIELDS:
             invalid = feedback_values()
             invalid[name] = math.nan if size == 1 else [math.nan] * size
-            with self.subTest(name=name), self.assertRaises(ValueError):
+            with (
+                self.subTest(name=name),
+                pytest.raises(ValueError, match=r"must contain .* finite values"),
+            ):
                 self.runtime.update_feedback(invalid, 2)
-            self.assertFalse(self.runtime.step(2, self.publish))
-        self.assertEqual(self.runtime.previous_action.abs().sum().item(), 0)
-        self.assertEqual(self.runtime.gait_phase, 0)
+            assert not self.runtime.step(2, self.publish)
+        assert self.runtime.previous_action.abs().sum().item() == 0
+        assert self.runtime.gait_phase == 0
         self.runtime.update_feedback(feedback_values(), 3)
-        self.assertTrue(self.runtime.step(3, self.publish))
+        assert self.runtime.step(3, self.publish)
 
     def test_wrong_feedback_shapes_and_commands_are_rejected(self):
         for values in ([0.0] * 11, [[0.0] * 12], "invalid"):
             invalid = feedback_values()
             invalid["joint_positions"] = values
-            with self.assertRaises(ValueError):
+            with pytest.raises(ValueError, match=r"joint_positions"):
                 self.runtime.update_feedback(invalid, 0)
         for command in ([math.inf, 0, 0], [0, 0], [1e100, 0, 0]):
-            with self.assertRaises(ValueError):
+            with pytest.raises(ValueError, match="velocity command must contain"):
                 self.runtime.set_command(command)
 
     def test_gait_tracks_command_and_freezes_at_rest(self):
         self.runtime.update_feedback(feedback_values(), 0)
         self.runtime.step(0, self.publish)
-        self.assertEqual(self.runtime.gait_phase, 0)
+        assert self.runtime.gait_phase == 0
         self.runtime.set_command([0.8, 0, 0])
         self.runtime.step(0.02, self.publish)
-        self.assertAlmostEqual(self.runtime.gait_blend, 0.04)
-        self.assertAlmostEqual(self.runtime.gait_phase, 0.02 * 1.52)
+        assert self.runtime.gait_blend == pytest.approx(0.04, rel=0, abs=5e-08)
+        assert self.runtime.gait_phase == pytest.approx(0.02 * 1.52, rel=0, abs=5e-08)
         phase = self.runtime.gait_phase
         self.runtime.set_command([0, 0, 0])
         self.runtime.step(0.04, self.publish)
-        self.assertEqual(self.runtime.gait_phase, phase)
-        self.assertAlmostEqual(self.runtime.gait_blend, 0)
+        assert self.runtime.gait_phase == phase
+        assert self.runtime.gait_blend == pytest.approx(0, rel=0, abs=5e-08)
         self.runtime.set_command([0, 0, 0.5])
         self.runtime.step(0.06, self.publish)
-        self.assertAlmostEqual(self.runtime.gait_phase, phase + 0.03)
+        assert self.runtime.gait_phase == pytest.approx(phase + 0.03, rel=0, abs=5e-08)
 
     def test_failed_inference_or_publish_does_not_commit_history(self):
         self.runtime.update_feedback(feedback_values(), 0)
         for output in (torch.zeros(1, 16), torch.full((1, 12), math.nan)):
             self.runtime.actor = lambda _, result=output: result
-            with self.assertRaises(ValueError):
+            with pytest.raises(
+                ValueError, match="Policy must return 12 finite actions"
+            ):
                 self.runtime.step(0, self.publish)
         self.runtime.actor = lambda _: torch.ones(1, 12)
 
         def fail(*_):
             raise RuntimeError("publisher failed")
 
-        with self.assertRaises(RuntimeError):
+        with pytest.raises(RuntimeError):
             self.runtime.step(0, fail)
-        self.assertEqual(self.runtime.previous_action.sum().item(), 0)
-        self.assertEqual(self.commands, [])
+        assert self.runtime.previous_action.sum().item() == 0
+        assert self.commands == []
 
     def test_invalid_runtime_options_rejected_before_loading_actor(self):
         for options, message in (
@@ -247,7 +249,7 @@ class RuntimeTests(unittest.TestCase):
             with (
                 self.subTest(options=options),
                 patch("torch.jit.load") as load,
-                self.assertRaisesRegex(ValueError, message),
+                pytest.raises(ValueError, match=message),
             ):
                 PolicyRuntime(self.root, mapping=self.mapping, **options)
             load.assert_not_called()
@@ -256,7 +258,7 @@ class RuntimeTests(unittest.TestCase):
         with (
             patch("torch.cuda.is_available", return_value=False),
             patch("torch.jit.load") as load,
-            self.assertRaisesRegex(ValueError, "no usable CUDA"),
+            pytest.raises(ValueError, match="no usable CUDA"),
         ):
             PolicyRuntime(self.root, mapping=self.mapping, device="cuda:0")
         load.assert_not_called()
@@ -269,12 +271,12 @@ class RuntimeTests(unittest.TestCase):
         with (
             patch("torch.jit.load", side_effect=RuntimeError("unsupported archive")),
             self.assertWarnsRegex(RuntimeWarning, "not numerical parity"),
-            self.assertRaises(ValueError) as error,
+            pytest.raises(ValueError, match="exported with PyTorch") as error,
         ):
             PolicyRuntime(self.root, mapping=self.mapping, torch_compatibility="load")
-        self.assertIn("exported with PyTorch 0.0.0", str(error.exception))
-        self.assertIn(f"using {torch.__version__}", str(error.exception))
-        self.assertIsInstance(error.exception.__cause__, RuntimeError)
+        assert "exported with PyTorch 0.0.0" in str(error.value)
+        assert f"using {torch.__version__}" in str(error.value)
+        assert isinstance(error.value.__cause__, RuntimeError)
 
     def test_mapping_overrides_and_bounds(self):
         mapping = json.loads(self.mapping.read_text())
@@ -284,14 +286,14 @@ class RuntimeTests(unittest.TestCase):
         path.write_text(json.dumps(mapping))
         converter = ActuatorMapping(path)
         converted = converter.convert(torch.full((12,), math.pi / 6))
-        self.assertAlmostEqual(converted[0], -25, places=4)
-        self.assertAlmostEqual(converted[1], 30, places=4)
-        self.assertEqual(converted[2], 55)
-        self.assertEqual(converter.convert(torch.full((12,), 10.0))[0], -40)
-        self.assertEqual(converter.convert(torch.full((12,), -10.0))[0], 40)
+        assert converted[0] == pytest.approx(-25, rel=0, abs=5e-05)
+        assert converted[1] == pytest.approx(30, rel=0, abs=5e-05)
+        assert converted[2] == 55
+        assert converter.convert(torch.full((12,), 10.0))[0] == -40
+        assert converter.convert(torch.full((12,), -10.0))[0] == 40
         mapping["actuator_names"][0] = mapping["actuator_names"][1]
         path.write_text(json.dumps(mapping))
-        with self.assertRaisesRegex(ValueError, "unique"):
+        with pytest.raises(ValueError, match="unique"):
             ActuatorMapping(path)
 
     def test_contract_and_checksum_rejection(self):
@@ -306,11 +308,16 @@ class RuntimeTests(unittest.TestCase):
             metadata = json.loads(json.dumps(original))
             metadata["policy_contract"][key] = value
             metadata_path.write_text(json.dumps(metadata))
-            with self.subTest(key=key), self.assertRaises(ValueError):
+            with (
+                self.subTest(key=key),
+                pytest.raises(
+                    ValueError, match=r"Incompatible policy|control_timestep|Invalid"
+                ),
+            ):
                 PolicyRuntime(self.root, mapping=self.mapping)
         metadata_path.write_text(json.dumps(original))
         (self.root / "policy.pt").write_bytes(b"tampered")
-        with self.assertRaisesRegex(ValueError, "checksum"):
+        with pytest.raises(ValueError, match="checksum"):
             PolicyRuntime(self.root, mapping=self.mapping)
 
     def test_locked_channel_is_masked(self):
@@ -322,8 +329,10 @@ class RuntimeTests(unittest.TestCase):
         runtime = PolicyRuntime(self.root, mapping=self.mapping)
         runtime.update_feedback(feedback_values(), 0)
         runtime.step(0, self.publish)
-        self.assertEqual(runtime.previous_action[0].item(), 0)
-        self.assertAlmostEqual(self.commands[0][1][0], math.degrees(0.1), places=5)
+        assert runtime.previous_action[0].item() == 0
+        assert self.commands[0][1][0] == pytest.approx(
+            math.degrees(0.1), rel=0, abs=5e-06
+        )
 
 
 class StartupBlendTests(unittest.TestCase):
@@ -355,28 +364,28 @@ class StartupBlendTests(unittest.TestCase):
     def test_first_step_reproduces_measured_pose(self):
         runtime = self.make_runtime({"startup_blend_steps": 25})
         runtime.update_feedback(self.posed_feedback(), 0.0)
-        self.assertTrue(runtime.step(0.0, self.publish))
+        assert runtime.step(0.0, self.publish)
         # Blend weight is zero on the first step: the published targets are
         # the measured pose itself (degrees through the mapping fixture:
         # signs +1, offsets [0, 0, 90]), not the policy's demand.
         expected = [math.degrees(0.35), math.degrees(0.35), 45.0] * 4
         for got, want in zip(self.commands[0][1], expected, strict=True):
-            self.assertAlmostEqual(got, want, places=4)
+            assert got == pytest.approx(want, rel=0, abs=5e-05)
         torch.testing.assert_close(runtime.previous_action, torch.full((12,), 0.5))
         torch.testing.assert_close(runtime.previous_action_delta, torch.zeros(12))
-        self.assertEqual(runtime.startup_step, 1)
+        assert runtime.startup_step == 1
 
     def test_ramp_releases_to_policy_output(self):
         runtime = self.make_runtime({"startup_blend_steps": 25})
         runtime.update_feedback(self.posed_feedback(), 0.0)
         runtime.step(0.0, self.publish)
         # A stale-feedback step neither publishes nor advances the ramp.
-        self.assertFalse(runtime.step(10.0, self.publish))
-        self.assertEqual(runtime.startup_step, 1)
+        assert not runtime.step(10.0, self.publish)
+        assert runtime.startup_step == 1
         for step in range(1, 80):
             now = 10.0 + step * 0.02
             runtime.update_feedback(self.posed_feedback(), now)
-            self.assertTrue(runtime.step(now, self.publish))
+            assert runtime.step(now, self.publish)
         # Long past the 25-step ramp, the committed action is the actor's
         # clamped demand (1.0), fully released from the 0.5 seed.
         torch.testing.assert_close(
@@ -385,15 +394,21 @@ class StartupBlendTests(unittest.TestCase):
 
     def test_absent_setting_keeps_legacy_immediate_start(self):
         runtime = self.make_runtime()
-        self.assertIsNone(runtime.startup_step)
+        assert runtime.startup_step is None
         runtime.update_feedback(feedback_values(), 0.0)
-        self.assertTrue(runtime.step(0.0, self.publish))
+        assert runtime.step(0.0, self.publish)
         # Legacy first step: 0.8 * 0 + 0.2 * actor(1 after clamp) = 0.2.
         torch.testing.assert_close(runtime.previous_action, torch.full((12,), 0.2))
 
     def test_invalid_startup_setting_rejected(self):
         for bad in (-1, 2.5, True):
-            with self.subTest(value=bad), self.assertRaises(ValueError):
+            with (
+                self.subTest(value=bad),
+                pytest.raises(
+                    ValueError,
+                    match=r"Invalid deployment setting|Invalid policy timing",
+                ),
+            ):
                 self.make_runtime({"startup_blend_steps": bad})
 
 
@@ -444,7 +459,9 @@ def test_conditioned_actor_receives_hardware_after_unchanged_base_observations(
         runtime.actor(observations)[0], torch.tensor(hardware[:12])
     )
     for bad in ([0.0] * 33, [1.1] * 34, [float("nan")] * 34, [True] * 34):
-        with pytest.raises(ValueError):
+        with pytest.raises(
+            ValueError, match=r"hardware must contain|Hardware observations"
+        ):
             runtime.update_feedback({**feedback, "hardware": bad}, 1)
         assert runtime.feedback is None
 
@@ -457,7 +474,8 @@ def test_lazy_graph_preparation_finishes_before_startup_hold_release(
     monkeypatch.setattr(torch.jit, "load", lambda *args, **kwargs: actor)
     runtime = PolicyRuntime(bundle, mapping=write_mapping(tmp_path))
     # Preparation must not consume feedback, publish targets, or advance an episode.
-    assert runtime.feedback is None and runtime.gait_phase == 0.0
+    assert runtime.feedback is None
+    assert runtime.gait_phase == 0.0
     torch.testing.assert_close(runtime.previous_action, torch.zeros(12))
     torch.testing.assert_close(runtime.previous_action_delta, torch.zeros(12))
     actor.live = True
@@ -471,7 +489,8 @@ def test_lazy_graph_preparation_finishes_before_startup_hold_release(
 
     runtime.update_feedback(feedback, 0.0)
     assert runtime.step(0.0, publish)
-    assert runtime.gait_phase == 0.0 and len(commands) == 1
+    assert runtime.gait_phase == 0.0
+    assert len(commands) == 1
     # This is the first real inference after Pi acknowledges the held pose.
     runtime.startup_hold = False
     runtime.update_feedback(feedback, runtime.dt)

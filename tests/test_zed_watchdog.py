@@ -18,7 +18,7 @@ def image(pixel=(0, 255, 0), encoding="rgb8", padding=0):
 
 
 @pytest.mark.parametrize(
-    "encoding,pixel,expected",
+    ("encoding", "pixel", "expected"),
     [
         ("rgb8", (0, 255, 0), 1),
         ("bgr8", (0, 255, 0), 1),
@@ -50,7 +50,7 @@ def test_health_persistence_and_reset():
 
 
 @pytest.mark.parametrize(
-    "observed,now,expected",
+    ("observed", "now", "expected"),
     [
         (None, 59, None),
         (None, 60, "no first image"),

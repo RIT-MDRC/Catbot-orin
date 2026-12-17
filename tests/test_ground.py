@@ -22,7 +22,7 @@ def tracker():
 
 
 @pytest.mark.parametrize(
-    "times,finish",
+    ("times", "finish"),
     [
         ((0.0, 0.125, 0.25, 0.375, 0.5), (1.0, 2.0)),
         ((0.0, 0.75, 1.5, 2.0), (2.125,)),
@@ -58,7 +58,7 @@ def test_small_correction_is_smoothed_and_reported_in_centimeters():
 
 
 @pytest.mark.parametrize(
-    "score,rms", [(0.5, 0.002), (1.0, 0.002), (0.95, 0.0), (0.95, 0.015)]
+    ("score", "rms"), [(0.5, 0.002), (1.0, 0.002), (0.95, 0.0), (0.95, 0.015)]
 )
 def test_valid_fit_quality_boundaries_can_acquire_floor(score, rms):
     tracker = GroundTracker()
@@ -82,7 +82,8 @@ def test_smallest_confirmation_configuration_acquires_and_applies_full_correctio
         grace_seconds=0.5,
     )
     ready = observe(tracker, 0.5, (0.0, 0.125))
-    assert ready["state"] == "active" and ready["correction_cm"] == 0
+    assert ready["state"] == "active"
+    assert ready["correction_cm"] == 0
     corrected = observe(tracker, 0.51, (0.25,))
     assert corrected["ground_world_z"] == pytest.approx(-0.51)
     assert corrected["correction_cm"] == pytest.approx(1.0)
@@ -98,7 +99,7 @@ def test_correction_at_jump_limit_is_smoothed_without_verification():
 
 
 @pytest.mark.parametrize(
-    "height,floor,correction", [(0.6, -0.6, 20.0), (0.2, -0.2, -20.0)]
+    ("height", "floor", "correction"), [(0.6, -0.6, 20.0), (0.2, -0.2, -20.0)]
 )
 def test_verified_shift_replaces_floor_and_reports_signed_correction(
     tracker, height, floor, correction
@@ -120,7 +121,7 @@ def test_verified_shift_replaces_floor_and_reports_signed_correction(
 
 
 @pytest.mark.parametrize(
-    "start,seconds",
+    ("start", "seconds"),
     [(6.0, 4.0), (15.0, 4.0), (15.125, 2.0)],
     ids=["recent", "at-repeat-window", "after-repeat-window"],
 )
@@ -146,9 +147,8 @@ def test_reset_retains_output_and_duplicate_frames_cannot_complete_it(tracker):
     assert resetting["state"] == "resetting"
     assert resetting["ground_world_z"] == pytest.approx(-0.4)
     assert resetting["confidence_percent"] == 0
-    assert (
-        resetting["using_previous_correction"] and resetting["operator_cmd_overridden"]
-    )
+    assert resetting["using_previous_correction"]
+    assert resetting["operator_cmd_overridden"]
     observe(tracker, 0.4, (3.0, 3.0, 3.0, 3.0, 3.0))
     not_enough_frames = observe(tracker, 0.4, (4.0, 5.0))
     assert not_enough_frames["state"] == "resetting"
@@ -192,7 +192,7 @@ def test_invalid_fit_breaks_confirmation_without_losing_previous_floor(tracker):
 
 
 @pytest.mark.parametrize(
-    "height,quality",
+    ("height", "quality"),
     [
         (float("nan"), QUALITY),
         (float("inf"), QUALITY),
@@ -217,7 +217,7 @@ def test_repeated_invalid_observations_cannot_replace_a_verified_floor(
 
 
 @pytest.mark.parametrize(
-    "trajectory,expected",
+    ("trajectory", "expected"),
     [
         ([(2 + i * 0.5, 0.4 + i * 0.004) for i in range(1, 18)], -0.468),
         ([(3 + i * 0.5, 0.6 + i * 0.004) for i in range(5)], -0.616),
@@ -239,7 +239,7 @@ def test_coherent_drift_is_verified_and_recovers_without_lockout(
 
 
 @pytest.mark.parametrize(
-    "heights,expected_state,expected_floor",
+    ("heights", "expected_state", "expected_floor"),
     [
         ((0.75, 0.8125, 0.875, 0.9375, 1.0), "active", -1.0),
         ((0.75, 0.875, 1.0, 1.125, 1.25), "resetting", -0.4),
@@ -260,7 +260,8 @@ def test_drift_verification_requires_rate_within_configured_limit(
 
 
 @pytest.mark.parametrize(
-    "middle,state,floor", [(0.78125, "active", -0.75), (0.8125, "resetting", -0.4)]
+    ("middle", "state", "floor"),
+    [(0.78125, "active", -0.75), (0.8125, "resetting", -0.4)],
 )
 def test_verification_tolerates_bounded_noise_but_rejects_inconsistent_planes(
     middle, state, floor
@@ -279,20 +280,24 @@ def test_verification_tolerates_bounded_noise_but_rejects_inconsistent_planes(
 def test_obstruction_grace_retains_floor_then_inhibits_until_verified(tracker):
     tracker.unavailable("Floor view obstructed", 3.0)
     warning = tracker.status(3.0)
-    assert warning["state"] == "active" and not warning["operator_cmd_overridden"]
+    assert warning["state"] == "active"
+    assert not warning["operator_cmd_overridden"]
     assert warning["confidence_percent"] == 0
     assert warning["obstruction_seconds"] == 0
     assert warning["using_previous_correction"]
     assert warning["error"] == "Floor view obstructed"
     tracker.unavailable("Floor view obstructed", 8.0)
     expired = tracker.status(8.0)
-    assert expired["state"] == "error" and expired["operator_cmd_overridden"]
+    assert expired["state"] == "error"
+    assert expired["operator_cmd_overridden"]
     assert expired["obstruction_seconds"] == 5.0
     assert expired["ground_world_z"] == pytest.approx(-0.4)
     verified = observe(tracker, 0.4, (9.0, 9.5, 10.0, 10.5, 11.0))
-    assert verified["state"] == "active" and not verified["operator_cmd_overridden"]
+    assert verified["state"] == "active"
+    assert not verified["operator_cmd_overridden"]
     assert not verified["using_previous_correction"]
-    assert verified["obstruction_seconds"] == 0 and verified["error"] == ""
+    assert verified["obstruction_seconds"] == 0
+    assert verified["error"] == ""
 
 
 def test_manual_reset_starts_fresh_after_error_even_without_first_floor():
@@ -303,8 +308,10 @@ def test_manual_reset_starts_fresh_after_error_even_without_first_floor():
     tracker.reset()
     reset = tracker.status(5.1)
     assert reset["state"] == "resetting"
-    assert reset["error"] == "" and reset["confidence_percent"] == 0
-    assert reset["ground_world_z"] is None and reset["operator_cmd_overridden"]
+    assert reset["error"] == ""
+    assert reset["confidence_percent"] == 0
+    assert reset["ground_world_z"] is None
+    assert reset["operator_cmd_overridden"]
 
 
 @pytest.mark.parametrize(
@@ -325,5 +332,5 @@ def test_manual_reset_starts_fresh_after_error_even_without_first_floor():
     ],
 )
 def test_invalid_settings_are_rejected_at_tracker_construction(settings):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"Invalid ground"):
         GroundTracker(**settings)

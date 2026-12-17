@@ -39,7 +39,7 @@ def test_cross_version_loading_retains_contract_validation():
 def test_finite_tensor_rejects_invalid_member(index, invalid):
     values = [0.0] * 12
     values[index] = invalid
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"Invalid|must contain"):
         finite_tensor(values, 12, "test")
 
 
@@ -49,7 +49,7 @@ def test_finite_tensor_rejects_invalid_member(index, invalid):
     ).filter(lambda x: len(x) != 12)
 )
 def test_finite_tensor_rejects_wrong_length(values):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"Invalid|must contain"):
         finite_tensor(values, 12, "test")
 
 
@@ -82,7 +82,7 @@ def test_metadata_rejects_invalid_settings(name, invalid):
     metadata = copy.deepcopy(FIXTURE["metadata"])
     metadata["torch_version"] = torch.__version__.split("+")[0]
     metadata["settings"][name] = invalid
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"Invalid|Incompatible|must"):
         validate_metadata(metadata)
 
 
@@ -91,7 +91,7 @@ def test_metadata_rejects_invalid_bounds(index, invalid):
     metadata = copy.deepcopy(FIXTURE["metadata"])
     metadata["torch_version"] = torch.__version__.split("+")[0]
     metadata["policy_contract"]["control_ranges"][index][0] = invalid
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"Invalid|Incompatible|must"):
         validate_metadata(metadata)
 
 
@@ -110,13 +110,13 @@ def test_metadata_rejects_invalid_bounds(index, invalid):
 def test_missing_metadata_is_value_error(key):
     metadata = copy.deepcopy(FIXTURE["metadata"])
     del metadata[key]
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"Invalid|Incompatible|must"):
         validate_metadata(metadata)
 
 
 @given(st.integers(min_value=1, max_value=1000))
 def test_float32_overflow_rejected(exponent):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"Invalid|must contain"):
         finite_tensor([10 ** (40 + exponent)], 1, "overflow")
 
 
@@ -130,7 +130,7 @@ def test_boolean_cannot_alias_integer_metadata(path):
     for key in path[:-1]:
         parent = parent[key]
     parent[path[-1]] = True
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"Invalid|Incompatible|must"):
         validate_metadata(metadata)
 
 
@@ -160,5 +160,5 @@ def test_shared_mapping_rejects_invalid_numbers(field, index, invalid):
 
     mapping = copy.deepcopy(FIXTURE["mapping"])
     mapping[field][index] = invalid
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"Mapping|Joint mapping"):
         validate_mapping(mapping)

@@ -25,6 +25,7 @@ def test_compute_probe_uses_isolated_worker_and_finishes_without_ros_blocking(tm
         while probe.child is not None and time.monotonic() < deadline:
             probe.tick(time.monotonic())
             time.sleep(0.01)
-        assert probe.available and not probe.reason
+        assert probe.available
+        assert not probe.reason
     finally:
         probe.close()
