@@ -11,7 +11,7 @@ extend-exclude = [
 preview = true
 
 [lint]
-select = ["I", "UP", "RUF", "B", "BLE", "S", "TRY", "DTZ", "LOG", "G", "E", "W", "F", "SIM", "RET", "PIE", "C4", "ISC", "ICN", "PERF", "FURB", "A", "N", "PLC", "PLW", "SLF", "ERA", "TD", "FIX001", "FIX003", "FIX004", "T20", "PTH", "TC", "RSE", "PT", "PLR2004", "PLR1702", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917"]
+select = ["I", "UP", "RUF", "B", "BLE", "S", "TRY", "DTZ", "LOG", "G", "E", "W", "F", "SIM", "RET", "PIE", "C4", "ISC", "ICN", "PERF", "FURB", "A", "N", "PLC", "PLW", "SLF", "ERA", "TD", "FIX001", "FIX003", "FIX004", "T20", "PTH", "TC", "RSE", "PT", "PLR2004", "PLR1702", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917", "D200", "D201", "D202", "D204", "D207", "D208", "D210", "D211", "D212"]
 ignore = [
     "RUF100",
     "RUF201",
