@@ -188,9 +188,6 @@ def build_launch(default_scenario="physical_orin"):
         "/home/{remote_user}/.local/share/catbot/ros/install/setup.bash",
     )
     defaults.setdefault("remote_network_interface", "eth0")
-    # Pi launch defaults live on the Pi. Declare every override name
-    # unset ("") so only explicit scenario/operator values forward;
-    # an explicit scenarios.yaml rpi_* value is such an override.
     for key in defaults:
         if key.startswith("rpi_") and (
             key.removeprefix("rpi_") not in PI_LAUNCH_ARGUMENT_NAMES
