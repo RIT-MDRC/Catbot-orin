@@ -284,7 +284,9 @@ def test_vertical_camera_mount_aligns_body_cloud_and_factory_imu(
             from catbot_sim.physical import rotate
 
             upward = rotate(inverse(odom_rotation), [0.0, 0.0, 0.1])
-            camera_position[:] = [a + b for a, b in zip(camera_position, upward)]
+            camera_position[:] = [
+                a + b for a, b in zip(camera_position, upward, strict=False)
+            ]
             moved = sample()
             assert moved["qpos"][2] == pytest.approx(expected_height + 0.1)
             assert inputs.height == pytest.approx(expected_height)
@@ -689,7 +691,7 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
                             actuator_name=name, valid=True, position_degrees=value
                         )
                         for name, value in zip(
-                            fixture["mapping"]["actuator_names"], measured
+                            fixture["mapping"]["actuator_names"], measured, strict=False
                         )
                     ],
                 )
@@ -728,7 +730,7 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
                             actuator_name=name, valid=True, position_degrees=value
                         )
                         for name, value in zip(
-                            fixture["mapping"]["actuator_names"], measured
+                            fixture["mapping"]["actuator_names"], measured, strict=False
                         )
                     ],
                 )
@@ -887,6 +889,7 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
                         fixture["feedback"]["joint_positions"],
                         fixture["mapping"]["signs"],
                         fixture["mapping"]["offsets_degrees"],
+                        strict=False,
                     )
                 ]
                 assert list(holds[0].command.positions_degrees) == pytest.approx(

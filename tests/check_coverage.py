@@ -13,8 +13,10 @@ for requirement in sys.argv[2:]:
         if name.endswith(suffix)
     ]
     if len(matches) != 1:
-        raise SystemExit(f"Expected exactly one coverage entry for {suffix}: {matches}")
+        msg = f"Expected exactly one coverage entry for {suffix}: {matches}"
+        raise SystemExit(msg)
     actual = matches[0]
     print(f"{suffix}: {actual:.2f}% (minimum {floor}%)")
     if actual < float(floor):
-        raise SystemExit(f"Coverage fell below the floor for {suffix}")
+        msg = f"Coverage fell below the floor for {suffix}"
+        raise SystemExit(msg)

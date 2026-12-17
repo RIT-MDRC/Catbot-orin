@@ -17,7 +17,8 @@ def apply_positions(mapping, indices, previous, names, values):
             <= value
             <= mapping["maximum_degrees"][i]
         ):
-            raise ValueError("Invalid actuator target")
+            msg = "Invalid actuator target"
+            raise ValueError(msg)
         targets[i] = actuator_to_joint_radians(
             value, mapping["signs"][i], mapping["offsets_degrees"][i]
         )

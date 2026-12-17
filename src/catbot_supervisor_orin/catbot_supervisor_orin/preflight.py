@@ -230,7 +230,8 @@ def seconds(stamp):
 class ClockMonitor:
     def __init__(self, tolerance=0.05, max_age=2.0, max_rtt=0.15):
         if not all(math.isfinite(v) and v > 0 for v in (tolerance, max_age, max_rtt)):
-            raise ValueError("Clock limits must be positive and finite")
+            msg = "Clock limits must be positive and finite"
+            raise ValueError(msg)
         self.tolerance, self.max_age, self.max_rtt = tolerance, max_age, max_rtt
         self.pending = {}
         self.offset = self.uncertainty = self.received = None
@@ -295,13 +296,24 @@ class ClockMonitor:
         }
 
 
+def _preflight_project(project, device, sync):
+    """CUDA preflight runs from the prepared cuda subproject, unsynced."""
+    if device.startswith("cuda"):
+        if sync:
+            msg = "CUDA preflight requires its prepared environment"
+            raise ValueError(msg)
+        return project / "cuda"
+    return project
+
+
 class ComputeProbe:
     """One finite probe. No PyTorch import or blocking wait in the ROS process."""
 
     def __init__(self, parameters, timeout=30.0):
         self.parameters, self.timeout = parameters, timeout
         if not math.isfinite(timeout) or timeout <= 0:
-            raise ValueError("Compute probe timeout must be positive and finite")
+            msg = "Compute probe timeout must be positive and finite"
+            raise ValueError(msg)
         self.files = contextlib.ExitStack()
         self.child = self.output = self.started = None
         self.available = False
@@ -321,10 +333,7 @@ class ComputeProbe:
             environment, sync = WorkerLaunchSpec.resolve(
                 device, project, p["policy_worker_environment"], p["policy_worker_sync"]
             )
-            if device.startswith("cuda"):
-                if sync:
-                    raise ValueError("CUDA preflight requires its prepared environment")
-                project = project / "cuda"
+            project = _preflight_project(project, device, sync)
             spec = WorkerLaunchSpec.build(
                 project,
                 str(p["policy_uv_executable"]),
@@ -364,7 +373,8 @@ class ComputeProbe:
             self.close()
             return
         if self.output is None:
-            raise RuntimeError("Compute probe has no output stream")
+            msg = "Compute probe has no output stream"
+            raise RuntimeError(msg)
         self.output.seek(0)
         raw = self.output.read(131073)
         try:

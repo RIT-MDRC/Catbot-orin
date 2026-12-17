@@ -50,7 +50,7 @@ def test_holds_latest_measured_pose_without_advancing_episode(tmp_path):
     torch.testing.assert_close(
         runtime.previous_action_delta, expected_action - held_action
     )
-    assert max(abs(a - b) for a, b in zip(previous, commands[-1])) > 0.3
+    assert max(abs(a - b) for a, b in zip(previous, commands[-1], strict=False)) > 0.3
     assert runtime.gait_phase > 0
 
 
@@ -76,7 +76,8 @@ def test_failed_publish_preserves_motion_history(tmp_path):
     runtime.startup_hold = False
 
     def fail(*_):
-        raise RuntimeError("publication failed")
+        msg = "publication failed"
+        raise RuntimeError(msg)
 
     with pytest.raises(RuntimeError, match="publication failed"):
         runtime.step(10.02, fail)
@@ -90,7 +91,8 @@ def test_activation_requires_a_successful_hold_and_can_recover(tmp_path, failed_
     original = runtime.previous_action.clone()
 
     def fail(*_):
-        raise RuntimeError("publication failed")
+        msg = "publication failed"
+        raise RuntimeError(msg)
 
     if failed_hold:
         with pytest.raises(RuntimeError, match="publication failed"):
@@ -109,7 +111,7 @@ def test_activation_requires_a_successful_hold_and_can_recover(tmp_path, failed_
     held = commands[-1]
     runtime.startup_hold = False
     runtime.step(10.06, lambda names, targets: commands.append(targets))
-    assert max(abs(a - b) for a, b in zip(held, commands[-1])) > 0.3
+    assert max(abs(a - b) for a, b in zip(held, commands[-1], strict=False)) > 0.3
 
 
 def test_readiness_checks_policy_and_hardware_ranges_without_clamping():

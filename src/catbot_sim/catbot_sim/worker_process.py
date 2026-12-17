@@ -11,19 +11,24 @@ from catbot_policy.protocol import MAX_LINE_BYTES, VERSION
 class WorkerProcess:
     def check_startup(self, now):
         if not hasattr(self, "contract") and now - self.started > self.startup_timeout:
-            raise RuntimeError("Worker initialization timed out")
+            msg = "Worker initialization timed out"
+            raise RuntimeError(msg)
 
     def read_worker(self):
         line = self.process.stdout.readline(MAX_LINE_BYTES + 1)
         if not line:
-            raise RuntimeError("Simulation worker exited")
+            msg = "Simulation worker exited"
+            raise RuntimeError(msg)
         if len(line.encode()) > MAX_LINE_BYTES or not line.endswith("\n"):
-            raise ValueError("Invalid or oversized worker response")
+            msg = "Invalid or oversized worker response"
+            raise ValueError(msg)
         value = json.loads(line)
         if not isinstance(value, dict):
-            raise ValueError("Worker response must be an object")
+            msg = "Worker response must be an object"
+            raise TypeError(msg)
         if "version" in value and value["version"] != VERSION:
-            raise ValueError("Unsupported worker protocol")
+            msg = "Unsupported worker protocol"
+            raise ValueError(msg)
         return value
 
     def close(self):

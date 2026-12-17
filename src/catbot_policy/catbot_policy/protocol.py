@@ -32,9 +32,8 @@ def observation_fields(contract):
     """Only the two explicitly supported training layouts are deployable."""
     version = contract["version"]
     if type(version) is not int or version not in (3, 6):
-        raise ValueError(
-            "Incompatible policy observation/action contract: expected version 3 or 6"
-        )
+        msg = "Incompatible policy observation/action contract: expected version 3 or 6"
+        raise ValueError(msg)
     return OBSERVATION_FIELDS + (
         (("hardware", HARDWARE_DIMENSION),) if version == 6 else ()
     )
@@ -43,7 +42,8 @@ def observation_fields(contract):
 def hardware_values(values):
     checked = finite_values(values, HARDWARE_DIMENSION, "hardware")
     if any(not 0 <= value <= 1 for value in checked):
-        raise ValueError("Hardware observations must be normalized to [0, 1]")
+        msg = "Hardware observations must be normalized to [0, 1]"
+        raise ValueError(msg)
     return checked
 
 
@@ -65,7 +65,8 @@ FEEDBACK_FIELDS = tuple(
 
 def validate_feedback(values):
     if not isinstance(values, dict):
-        raise ValueError("Feedback must be a named snapshot")
+        msg = "Feedback must be a named snapshot"
+        raise TypeError(msg)
     result = {}
     for name, size in FEEDBACK_FIELDS:
         value = values[name]
@@ -88,7 +89,7 @@ def validate_provider_contract(value, metadata, mapping, description=None):
     """Check checkpoint provenance and the effective robot configuration."""
     error = "Provider model, policy contract, settings or mapping mismatch"
     if not isinstance(value, dict):
-        raise ValueError(error)
+        raise TypeError(error)
     version = value.get("version")
     if type(version) is not int or version not in (1, 2):
         raise ValueError(error)

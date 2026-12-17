@@ -42,7 +42,8 @@ class SimulationSupervisor(Node):
         self.timeout = float(self.declare_parameter("action_timeout", 0.25).value)
         self.startup_timeout = float(parameters["policy_startup_timeout"])
         if not math.isfinite(self.timeout) or self.timeout <= 0:
-            raise ValueError("action_timeout must be positive and finite")
+            msg = "action_timeout must be positive and finite"
+            raise ValueError(msg)
         self.mapping, _ = resolve_mapping(
             str(parameters["mapping_file"]),
             str(parameters["robot_profile"]),
@@ -106,7 +107,8 @@ class SimulationSupervisor(Node):
         self.mode, self.reason = "holding", "Preparing Policy worker"
         self.jobs.stop("policy", time.monotonic())
         if not self.jobs.wait_stopped("policy", STOP_ESCALATION_TIMEOUT + 3):
-            raise ValueError("Policy worker is still stopping")
+            msg = "Policy worker is still stopping"
+            raise ValueError(msg)
         # Every process gets a new session; queued actions/readiness from an old
         # process can never reopen the gate after stop/restart/recovery.
         self.session = uuid.uuid4().hex
@@ -139,7 +141,8 @@ class SimulationSupervisor(Node):
         self.ready = self.verified = False
         self.jobs.stop("policy", time.monotonic())
         if not self.jobs.wait_stopped("policy", STOP_ESCALATION_TIMEOUT + 3):
-            raise ValueError("Policy worker is still stopping")
+            msg = "Policy worker is still stopping"
+            raise ValueError(msg)
 
     def fault(self, reason):
         self.fault_reason = reason
@@ -187,10 +190,11 @@ class SimulationSupervisor(Node):
         ):
             self.fault("Malformed Policy action")
             forwarded = False
+        if forwarded and set(names) != set(self.indices):
+            self.fault("Incomplete Policy action")
+            forwarded = False
         if forwarded:
             try:
-                if set(names) != set(self.indices):
-                    raise ValueError("Incomplete Policy action")
                 apply_positions(self.mapping, self.indices, None, names, values)
             except ValueError as error:
                 self.fault(str(error))

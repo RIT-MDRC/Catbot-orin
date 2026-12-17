@@ -26,20 +26,20 @@ def test_decode(original, text, expected):
 
 
 @pytest.mark.parametrize(
-    ("original", "text"),
+    ("original", "text", "error"),
     [
-        (True, "1"),
-        ([0], "1"),
-        ([0], "[]"),
-        (1, "1.5"),
-        (None, "0"),
-        (1.0, "true"),
-        (1, ".inf"),
-        ([0], "[.nan]"),
+        (True, "1", TypeError),
+        ([0], "1", ValueError),
+        ([0], "[]", ValueError),
+        (1, "1.5", ValueError),
+        (None, "0", ValueError),
+        (1.0, "true", ValueError),
+        (1, ".inf", ValueError),
+        ([0], "[.nan]", ValueError),
     ],
 )
-def test_invalid_decode(original, text):
-    with pytest.raises(ValueError):
+def test_invalid_decode(original, text, error):
+    with pytest.raises(error):
         decode_setting(original, text)
 
 
@@ -64,11 +64,11 @@ def test_invalid_worker_options(sync):
 
 def test_expansion_is_recursive_and_cached():
     settings = ExpandedSettings(
-        {"root": "/tmp", "bundle": "{root}/bundle", "file": "{bundle}/policy"}
+        {"root": "/srv/root", "bundle": "{root}/bundle", "file": "{bundle}/policy"}
     )
-    assert settings["file"] == "/tmp/bundle/policy"
+    assert settings["file"] == "/srv/root/bundle/policy"
     settings.raw["root"] = "/changed"
-    assert settings["root"] == "/tmp"
+    assert settings["root"] == "/srv/root"
 
 
 def test_resolved_profile_json_is_not_a_launch_path_template():

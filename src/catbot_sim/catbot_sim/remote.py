@@ -22,6 +22,30 @@ from catbot_description import validate_positive
 REMOTE = Path(__file__).with_name("remote_supervisor.py").read_text()
 
 
+def _parse_rpi_arguments(text):
+    """Parse and validate Pi launch arguments JSON."""
+    rpi_arguments = json.loads(text)
+    if not isinstance(rpi_arguments, dict) or set(rpi_arguments) - set(
+        PI_LAUNCH_ARGUMENT_NAMES
+    ):
+        msg = "Unknown Pi launch setting"
+        raise ValueError(msg)
+    validate_positive(
+        {
+            key: value
+            for key, value in rpi_arguments.items()
+            if key not in PI_LAUNCH_FILE_ARGUMENT_NAMES
+        }
+    )
+    if any(
+        not isinstance(rpi_arguments.get(key, ""), str)
+        for key in PI_LAUNCH_FILE_ARGUMENT_NAMES
+    ):
+        msg = "Hardware configuration paths must be strings"
+        raise ValueError(msg)
+    return rpi_arguments
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mapping-file", default="")
@@ -63,23 +87,7 @@ def main():
         args.robot_profile = args.robot_calibration = ""
 
     try:
-        rpi_arguments = json.loads(args.rpi_launch_arguments)
-        if not isinstance(rpi_arguments, dict) or set(rpi_arguments) - set(
-            PI_LAUNCH_ARGUMENT_NAMES
-        ):
-            raise ValueError("Unknown Pi launch setting")
-        validate_positive(
-            {
-                key: value
-                for key, value in rpi_arguments.items()
-                if key not in PI_LAUNCH_FILE_ARGUMENT_NAMES
-            }
-        )
-        if any(
-            not isinstance(rpi_arguments.get(key, ""), str)
-            for key in PI_LAUNCH_FILE_ARGUMENT_NAMES
-        ):
-            raise ValueError("Hardware configuration paths must be strings")
+        rpi_arguments = _parse_rpi_arguments(args.rpi_launch_arguments)
     except (ValueError, TypeError) as error:
         parser.error(str(error))
     if (
@@ -87,7 +95,8 @@ def main():
         or args.user.startswith("-")
         or any(c.isspace() for c in args.host + args.user)
     ):
-        raise ValueError("Invalid SSH destination")
+        msg = "Invalid SSH destination"
+        raise ValueError(msg)
     quote = shlex.quote
     setup = [
         "source " + quote(args.environment),
@@ -140,7 +149,8 @@ def main():
     )
     stdin = child.stdin
     if stdin is None:
-        raise RuntimeError("SSH lease pipe was not created")
+        msg = "SSH lease pipe was not created"
+        raise RuntimeError(msg)
     try:
         while child.poll() is None and not stop.wait(1):
             stdin.write(b"lease\n")
