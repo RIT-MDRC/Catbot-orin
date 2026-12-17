@@ -8,8 +8,6 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      # Import sorting classifies the symlinked catbot-common packages
-      # as first-party only when the submodule is present.
       - name: Initialize shared catbot-common contract
         run: |
           git -c safe.directory="$GITHUB_WORKSPACE" -c url.https://github.com/.insteadOf=git@github.com: submodule update --init external/catbot-common
@@ -21,6 +19,8 @@ jobs:
         run: |
           uv run --locked --project tests ruff check .
           uv run --locked --project tests ruff format --check .
+      - name: Inline suppression ban
+        run: uv run --locked --project tests python scripts/check_no_inline_suppressions.py
   unit:
     runs-on: ubuntu-22.04
     timeout-minutes: 15

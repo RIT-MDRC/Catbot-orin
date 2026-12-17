@@ -22,7 +22,6 @@ from catbot_policy.protocol import (
     observation_fields,
 )
 
-# Public compatibility export; other names remain importable directly.
 __all__ = ["OBSERVATION_FIELDS"]
 
 

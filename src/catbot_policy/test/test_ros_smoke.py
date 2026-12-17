@@ -40,7 +40,6 @@ from catbot_interfaces.msg import (
     PolicyMetrics,
 )
 
-# Imported for its implementation-registration side effect.
 __all__ = ["rclpy_implementation"]
 
 
