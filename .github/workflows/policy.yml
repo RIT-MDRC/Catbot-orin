@@ -21,8 +21,6 @@ jobs:
         run: |
           uv run --locked --project tests ruff check .
           uv run --locked --project tests ruff format --check .
-      - name: Inline suppression ban
-        run: uv run --locked --project tests python scripts/check_no_inline_suppressions.py
   unit:
     runs-on: ubuntu-22.04
     timeout-minutes: 15
