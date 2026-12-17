@@ -6,7 +6,7 @@ import os
 import threading
 
 
-def _load_floor_plane(connection):
+def _load_floor_plane(connection: object) -> object:
     try:
         return importlib.import_module("catbot_sim.ground_fit").floor_plane
     except (ImportError, OSError, RuntimeError) as error:
@@ -14,7 +14,7 @@ def _load_floor_plane(connection):
         return None
 
 
-def _serve_requests(connection, floor_plane):
+def _serve_requests(connection: object, floor_plane: object) -> None:
     while True:
         request = connection.recv()
         if request is None:
@@ -25,7 +25,7 @@ def _serve_requests(connection, floor_plane):
             connection.send((False, str(error)))
 
 
-def _serve(connection):
+def _serve(connection: object) -> None:
     try:
         os.environ.setdefault("OMP_NUM_THREADS", "1")
         floor_plane = _load_floor_plane(connection)
@@ -42,13 +42,13 @@ def _serve(connection):
 class GroundEstimator:
     """One persistent fit process, one outstanding request, bounded waits."""
 
-    def __init__(self, timeout=2.0, startup_timeout=15.0):
+    def __init__(self, timeout: float = 2.0, startup_timeout: float = 15.0) -> None:
         self.timeout, self.startup_timeout = timeout, startup_timeout
         self.process = self.connection = None
         self.closed = False
         self.lock = threading.Lock()
 
-    def _stop(self):
+    def _stop(self) -> None:
         if self.connection is not None:
             self.connection.close()
             self.connection = None
@@ -61,7 +61,7 @@ class GroundEstimator:
             self.process.close()
             self.process = None
 
-    def _exchange(self, points, up):
+    def _exchange(self, points: list, up: list) -> tuple:
         if self.process is None:
             context = multiprocessing.get_context("spawn")
             self.connection, child = context.Pipe()
@@ -78,7 +78,7 @@ class GroundEstimator:
             raise TimeoutError("Ground plane fit timed out")
         return self.connection.recv()
 
-    def fit(self, points, up):
+    def fit(self, points: list, up: list) -> tuple:
         with self.lock:
             if self.closed:
                 raise RuntimeError("Ground estimator closed")
@@ -93,7 +93,7 @@ class GroundEstimator:
                 raise ValueError(value)
             return value
 
-    def close(self):
+    def close(self) -> None:
         with self.lock:
             self.closed = True
             self._stop()

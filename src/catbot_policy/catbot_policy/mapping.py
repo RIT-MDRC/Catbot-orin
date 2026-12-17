@@ -8,9 +8,13 @@ Use a zero offset for angular velocities.
 import math
 
 
-def joint_to_actuator_degrees(radians, sign, offset=0.0):
+def joint_to_actuator_degrees(
+    radians: object, sign: object, offset: float = 0.0
+) -> object:
     return radians * (180.0 / math.pi) * sign + offset
 
 
-def actuator_to_joint_radians(degrees, sign, offset=0.0):
+def actuator_to_joint_radians(
+    degrees: object, sign: object, offset: float = 0.0
+) -> object:
     return ((degrees - offset) / sign) * (math.pi / 180.0)

@@ -26,7 +26,13 @@ MAX_CLOCK_STEP_SECONDS = 0.005
 CLOCK_WARNING_BOUND_SECONDS = 0.02
 
 
-def pi_lease_lost(received, now, timeout, started_at, grace=BOOT_GRACE_SECONDS):
+def pi_lease_lost(
+    received: float | None,
+    now: float,
+    timeout: float,
+    started_at: float,
+    grace: float = BOOT_GRACE_SECONDS,
+) -> bool:
     """Whether the Pi probe lease counts as lost.
 
     A probe that has never arrived cannot be lost until the boot grace
@@ -37,7 +43,14 @@ def pi_lease_lost(received, now, timeout, started_at, grace=BOOT_GRACE_SECONDS):
     return not 0 <= now - received <= timeout
 
 
-def wait_out_refusal(probe, timeout, *, clock, sleep, interval=0.05):
+def wait_out_refusal(
+    probe: object,
+    timeout: float,
+    *,
+    clock: object,
+    sleep: object,
+    interval: float = 0.05,
+) -> str:
     """Re-check a start-gate refusal probe for a bounded wait.
 
     Returns "" as soon as the probe clears; otherwise the probe's
@@ -54,7 +67,7 @@ def wait_out_refusal(probe, timeout, *, clock, sleep, interval=0.05):
         sleep(interval)
 
 
-def name_ground_acquisition(lifecycle, ground):
+def name_ground_acquisition(lifecycle: dict, ground: dict) -> dict:
     """Surface ground acquisition behind an unavailable action stream.
 
     The hardware bridge withholds policy feedback until the depth
@@ -75,7 +88,7 @@ def name_ground_acquisition(lifecycle, ground):
     return {**lifecycle, "fault": reason, "detail": reason}
 
 
-def pi_link_status(received, now, timeout):
+def pi_link_status(received: float, now: float, timeout: float) -> dict:
     """Report observed supervisor availability without guessing physical power state."""
     age = None if received is None else now - received
     available = age is not None and 0 <= age <= timeout
@@ -120,16 +133,16 @@ class PolicyLifecycleFacts:
     pending: bool
     error: str
     ready: bool
-    action_at: object
-    started_at: object
-    ready_at: object
+    action_at: float | None
+    started_at: float | None
+    ready_at: float | None
     now: float
     timeout: float
     ready_timeout: float = POLICY_READY_TIMEOUT
     first_action_timeout: float = POLICY_FIRST_ACTION_TIMEOUT
 
 
-def policy_lifecycle(facts):
+def policy_lifecycle(facts: PolicyLifecycleFacts) -> dict:
     present = facts.present
     stopping = facts.stopping
     pending = facts.pending
@@ -223,7 +236,7 @@ class RecordingAutoStartFacts:
     interval: float = 10.0
 
 
-def recording_auto_start_reason(facts):
+def recording_auto_start_reason(facts: RecordingAutoStartFacts) -> str:
     """Why the MCAP backup recorder is not starting itself, or "" to start.
 
     The recorder is a backup: it runs whenever the policy does, but an
@@ -246,7 +259,7 @@ def recording_auto_start_reason(facts):
     return ""
 
 
-def seconds(stamp):
+def seconds(stamp: object) -> float:
     return stamp.sec + stamp.nanosec * 1e-9
 
 
@@ -261,7 +274,9 @@ class ClockExchange:
 
 
 class ClockMonitor:
-    def __init__(self, tolerance=0.05, max_age=2.0, max_rtt=0.15):
+    def __init__(
+        self, tolerance: float = 0.05, max_age: float = 2.0, max_rtt: float = 0.15
+    ) -> None:
         if not all(math.isfinite(v) and v > 0 for v in (tolerance, max_age, max_rtt)):
             raise ValueError("Clock limits must be positive and finite")
         self.tolerance, self.max_age, self.max_rtt = tolerance, max_age, max_rtt
@@ -269,7 +284,7 @@ class ClockMonitor:
         self.offset = self.uncertainty = self.received = None
         self.reason = "clock exchange unavailable"
 
-    def sent(self, identity, wall, now):
+    def sent(self, identity: int, wall: float, now: float) -> None:
         self.pending = {
             key: value
             for key, value in self.pending.items()
@@ -277,7 +292,7 @@ class ClockMonitor:
         }
         self.pending[identity] = wall, now
 
-    def reply(self, reply):
+    def reply(self, reply: ClockExchange) -> bool:
         identity = reply.identity
         origin = reply.origin
         received = reply.received
@@ -307,7 +322,7 @@ class ClockMonitor:
         self.reason = ""
         return True
 
-    def verdict(self, now):
+    def verdict(self, now: float) -> str:
         if self.received is None or not 0 <= now - self.received <= self.max_age:
             return self.reason or "clock exchange stale"
         if (
@@ -318,7 +333,7 @@ class ClockMonitor:
             return "Pi clock skew bound exceeds tolerance"
         return ""
 
-    def status(self, now):
+    def status(self, now: float) -> dict:
         reason = self.verdict(now)
         bound = (
             abs(self.offset) + self.uncertainty
@@ -336,7 +351,7 @@ class ClockMonitor:
         }
 
 
-def _preflight_project(project, device, sync):
+def _preflight_project(project: Path, device: str, sync: object) -> Path:
     """CUDA preflight runs from the prepared cuda subproject, unsynced."""
     if device.startswith("cuda"):
         if sync:
@@ -348,7 +363,7 @@ def _preflight_project(project, device, sync):
 class ComputeProbe:
     """One finite probe. No PyTorch import or blocking wait in the ROS process."""
 
-    def __init__(self, parameters, timeout=30.0):
+    def __init__(self, parameters: dict, timeout: float = 30.0) -> None:
         self.parameters, self.timeout = parameters, timeout
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("Compute probe timeout must be positive and finite")
@@ -357,7 +372,7 @@ class ComputeProbe:
         self.available = False
         self.reason = "compute probe pending"
 
-    def _start_probe(self, now):
+    def _start_probe(self, now: float) -> None:
         p = self.parameters
         # catbot_policy is owned by catbot-orin; only the Orin workspace
         # has it. Import lazily so Pi-side supervisor code and Catbot's
@@ -405,14 +420,14 @@ class ComputeProbe:
         )
         self.started = now
 
-    def start(self, now):
+    def start(self, now: float) -> None:
         try:
             self._start_probe(now)
         except (ImportError, OSError, ValueError) as error:
             self.reason = str(error)
             self.close()
 
-    def tick(self, now):
+    def tick(self, now: float) -> None:
         if self.child is None:
             return
         code = self.child.poll()
@@ -439,7 +454,7 @@ class ComputeProbe:
             self.reason = "invalid compute probe response"
         self.close()
 
-    def close(self):
+    def close(self) -> None:
         if self.child is not None:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(self.child.pid, signal.SIGKILL)
@@ -456,7 +471,13 @@ class PreflightLimits:
     min_disk: float
 
 
-def verdict(resources, clock, compute, now, limits):
+def verdict(
+    resources: dict | None,
+    clock: ClockMonitor,
+    compute: ComputeProbe,
+    now: float,
+    limits: PreflightLimits,
+) -> str:
     max_temperature = limits.max_temperature
     min_disk = limits.min_disk
     if resources is None:
@@ -476,7 +497,7 @@ def verdict(resources, clock, compute, now, limits):
     return clock.verdict(now)
 
 
-def compute_warning(resources, compute):
+def compute_warning(resources: dict | None, compute: ComputeProbe) -> str:
     """Report compute probe and CPU telemetry issues without blocking startup."""
     issues = (
         []

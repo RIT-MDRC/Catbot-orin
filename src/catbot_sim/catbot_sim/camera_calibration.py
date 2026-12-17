@@ -29,7 +29,7 @@ MIN_DEPTH_M = 0.15
 MAX_DEPTH_M = 3
 
 
-def rotation(wxyz):
+def rotation(wxyz: object) -> object:
     q = np.asarray(wxyz, dtype=float)
     if (
         q.shape != (4,)
@@ -47,7 +47,7 @@ def rotation(wxyz):
     )
 
 
-def quaternion(rpy):
+def quaternion(rpy: object) -> object:
     r, p, y = np.asarray(rpy) / 2
     cr, cp, cy = np.cos([r, p, y])
     sr, sp, sy = np.sin([r, p, y])
@@ -61,7 +61,7 @@ def quaternion(rpy):
     )
 
 
-def roll_pitch_yaw(q):
+def roll_pitch_yaw(q: object) -> object:
     r = rotation(q)
     pitch = math.asin(float(np.clip(-r[2, 0], -1, 1)))
     if abs(math.cos(pitch)) < EULER_SINGULARITY_COSINE:
@@ -69,7 +69,7 @@ def roll_pitch_yaw(q):
     return np.array([math.atan2(r[2, 1], r[2, 2]), pitch, math.atan2(r[1, 0], r[0, 0])])
 
 
-def plane(points):
+def plane(points: list) -> tuple:
     points = np.asarray(points, dtype=float)
     if (
         points.ndim != POINT_ARRAY_DIMENSIONS
@@ -86,7 +86,7 @@ def plane(points):
     return normal, -float(normal @ center)
 
 
-def foot_plane(centers, radii, tolerance=0.01):
+def foot_plane(centers: object, radii: object, tolerance: float = 0.01) -> tuple:
     """Ground is one foot radius below each sphere center along its normal."""
     centers, radii = np.asarray(centers), np.asarray(radii)
     if (
@@ -112,7 +112,9 @@ def foot_plane(centers, radii, tolerance=0.01):
     return normal, offset
 
 
-def fit_ground(points, expected_normal, threshold=0.012):
+def fit_ground(
+    points: list, expected_normal: object, threshold: float = 0.012
+) -> tuple:
     """Fit a broad floor patch; reject walls, sparse patches and poor consensus."""
     points = np.asarray(points, dtype=float)
     expected = np.asarray(expected_normal, dtype=float)
@@ -154,7 +156,9 @@ def fit_ground(points, expected_normal, threshold=0.012):
     return normal, offset, {"inlier_fraction": float(best.mean()), "rms_m": rms}
 
 
-def estimate_mount(camera_plane, body_plane, prior_wxyz, prior_xyz):
+def estimate_mount(
+    camera_plane: object, body_plane: object, prior_wxyz: object, prior_xyz: object
+) -> dict:
     """Solve roll/pitch/Z conditional on retained yaw/X/Y.
 
     Never claim full extrinsics.
@@ -207,7 +211,9 @@ def estimate_mount(camera_plane, body_plane, prior_wxyz, prior_xyz):
     }
 
 
-def measured_plane_offset(normal, world_rotation, measured_point, height):
+def measured_plane_offset(
+    normal: list, world_rotation: object, measured_point: object, height: float
+) -> float:
     """Convert a measured point's vertical floor clearance to camera-link plane D."""
     if not math.isfinite(height) or height <= 0:
         raise ValueError("Measured camera height must be finite and positive")
@@ -226,7 +232,7 @@ def measured_plane_offset(normal, world_rotation, measured_point, height):
     return float(height * up_component - normal @ measured_point)
 
 
-def _foot_geometry(geom):
+def _foot_geometry(geom: object) -> tuple:
     if geom.get("type") != "sphere":
         raise ValueError("Calibration requires spherical foot geometry")
     position = [float(v) for v in geom.get("pos", "0 0 0").split()]
@@ -241,7 +247,7 @@ def _foot_geometry(geom):
     return position, radius
 
 
-def foot_frames(model_xml):
+def foot_frames(model_xml: str) -> tuple:
     """Use the selected saved model's foot geometry and existing bridge TF names."""
     root = ElementTree.fromstring(model_xml)
     bodies = list(root.findall("./worldbody//body"))
@@ -266,7 +272,7 @@ def foot_frames(model_xml):
     return f"robot/body_{base}_quadruped", [found[k] for k in ("fl", "fr", "rl", "rr")]
 
 
-def depth_points(image, info, stride=8):
+def depth_points(image: object, info: object, stride: int = 8) -> object:
     """Backproject a rectified metric depth image; honor row padding and endianness."""
     if (
         image.encoding != "32FC1"
@@ -292,7 +298,7 @@ def depth_points(image, info, stride=8):
     return np.column_stack(((u[valid] - cx) * z / fx, (v[valid] - cy) * z / fy, z))
 
 
-def load_calibration(path, model_xml=None):
+def load_calibration(path: Path, model_xml: str | None = None) -> dict:
     data = json.loads(Path(path).expanduser().read_text())
     if data.get("schema_version") != 1:
         raise ValueError("Unsupported camera calibration file")
@@ -314,7 +320,7 @@ def load_calibration(path, model_xml=None):
     }
 
 
-def save_calibration(path, result, model_xml):
+def save_calibration(path: Path, result: dict, model_xml: str) -> None:
     """Atomically save mount parameters only.
 
     World ground height is session-specific.

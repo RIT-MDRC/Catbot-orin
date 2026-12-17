@@ -7,7 +7,7 @@ from catbot_supervisor.jobs import Jobs
 
 
 class OfflineQueue:
-    def __init__(self, commands, *, max_pending=16):
+    def __init__(self, commands: dict, *, max_pending: int = 16) -> None:
         if max_pending < 1:
             raise ValueError("max_pending must be positive")
         self.jobs = Jobs(commands)
@@ -20,7 +20,7 @@ class OfflineQueue:
         # thread while it waits for a policy stop) both reach the queue.
         self._lock = threading.RLock()
 
-    def enqueue(self, name):
+    def enqueue(self, name: str) -> None:
         with self._lock:
             self.jobs.validate_name(name)
             if name == self.active or name in self.pending:
@@ -29,13 +29,15 @@ class OfflineQueue:
                 raise ValueError("offline queue full")
             self.pending.append(name)
 
-    def cancel(self, name, now):
+    def cancel(self, name: str, now: float) -> None:
         with self._lock:
             self.jobs.validate_name(name)
             self.pending = deque(value for value in self.pending if value != name)
             self.jobs.stop(name, now)
 
-    def tick(self, now, *, idle, reason="Robot is not idle"):
+    def tick(
+        self, now: float, *, idle: object, reason: str = "Robot is not idle"
+    ) -> None:
         """Cancel on loss of eligibility; a cancelled job is never auto-resumed."""
         with self._lock:
             if not idle:
@@ -59,7 +61,7 @@ class OfflineQueue:
                 except OSError as error:
                     self.jobs.errors[name] = str(error)
 
-    def status(self):
+    def status(self) -> dict:
         with self._lock:
             return {
                 "pending": list(self.pending),
@@ -70,7 +72,7 @@ class OfflineQueue:
                 "jobs": self.jobs.status(),
             }
 
-    def close(self):
+    def close(self) -> None:
         with self._lock:
             self.pending.clear()
             self.jobs.close()

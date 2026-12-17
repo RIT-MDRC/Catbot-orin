@@ -21,7 +21,7 @@ inference_python = importlib.import_module(
 run_process = importlib.import_module("catbot_supervisor_orin.process").run_process
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     parser.add_argument("--python", default="auto")
@@ -60,7 +60,7 @@ def main():
         env.pop(key, None)
     env["UV_PROJECT_ENVIRONMENT"] = str(environment)
 
-    def run(*command):
+    def run(*command: object) -> None:
         run_process(command, env=env, check=True)
 
     interpreter = environment / "bin/python"

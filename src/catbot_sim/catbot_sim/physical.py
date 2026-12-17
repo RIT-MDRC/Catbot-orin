@@ -43,7 +43,7 @@ GROUND_ATTEMPT_INTERVAL_SECONDS = 0.5
 FOOT_COUNT = 4
 
 
-def multiply(a, b):
+def multiply(a: object, b: object) -> list:
     w, x, y, z = a
     v, i, j, k = b
     return [
@@ -54,15 +54,15 @@ def multiply(a, b):
     ]
 
 
-def inverse(q):
+def inverse(q: object) -> list:
     return [q[0], -q[1], -q[2], -q[3]]
 
 
-def rotate(q, vector):
+def rotate(q: object, vector: object) -> object:
     return multiply(multiply(q, [0.0, *vector]), inverse(q))[1:]
 
 
-def normalized(values):
+def normalized(values: object) -> list:
     if len(values) != QUATERNION_COMPONENTS or not all(
         math.isfinite(v) for v in values
     ):
@@ -73,7 +73,7 @@ def normalized(values):
     return [v / norm for v in values]
 
 
-def xyz(value):
+def xyz(value: object) -> list:
     return [value.x, value.y, value.z]
 
 
@@ -98,7 +98,7 @@ class _BodyKinematics:
 
 
 class PhysicalInputs:
-    def _validate_sensor_settings(self):
+    def _validate_sensor_settings(self) -> None:
         if (
             not all(
                 math.isfinite(v)
@@ -122,7 +122,7 @@ class PhysicalInputs:
         ):
             raise ValueError("Invalid physical sensor settings")
 
-    def _init_ground_interfaces(self, node, param):
+    def _init_ground_interfaces(self, node: object, param: object) -> None:
         if self.estimate_ground:
             self.ground_estimator = GroundEstimator()
             self.ground_executor = ThreadPoolExecutor(
@@ -159,7 +159,13 @@ class PhysicalInputs:
                     qos,
                 )
 
-    def __init__(self, node, mapping, sensors=None, command_override=None):
+    def __init__(
+        self,
+        node: object,
+        mapping: str,
+        sensors: dict | None = None,
+        command_override: object = None,
+    ) -> None:
         self.node, self.mapping = node, mapping
         self.samples = {}
         self.sample_history = {name: deque(maxlen=128) for name in ("imu", "joints")}
@@ -177,7 +183,7 @@ class PhysicalInputs:
         self.blocked_reason = "Waiting for IMU, odometry and joint states"
         self.ground_detail = "Waiting for depth ground reference"
 
-        def param(name, default):
+        def param(name: str, default: object) -> object:
             if sensors is not None and name in sensors:
                 return sensors[name]
             return node.declare_parameter(name, default).value
@@ -260,20 +266,20 @@ class PhysicalInputs:
             )
         )
 
-    def track_ground(self):
+    def track_ground(self) -> None:
         """Keep floor acquisition independent of worker/profile readiness."""
         with self.node.lock:
             samples = dict(self.samples)
         self.update_ground(samples, time.monotonic())
 
-    def receive(self, name, message):
+    def receive(self, name: str, message: object) -> None:
         with self.node.lock:
             sample = (message, time.monotonic())
             self.samples[name] = sample
             if name in self.sample_history:
                 self.sample_history[name].append(sample)
 
-    def reset_ground(self, request, response):
+    def reset_ground(self, request: object, response: object) -> object:
         with self.ground_lock:
             self.ground_generation += 1
             self.ground_tracker.reset()
@@ -289,12 +295,12 @@ class PhysicalInputs:
         )
         return response
 
-    def close(self):
+    def close(self) -> None:
         if self.estimate_ground:
             self.ground_executor.shutdown(wait=True, cancel_futures=True)
             self.ground_estimator.close()
 
-    def fit_ground_sample(self, samples):
+    def fit_ground_sample(self, samples: dict) -> tuple:
         """Expensive depth/TF work is isolated from fresh control feedback."""
         odom = samples["odom"][0]
         image = samples["depth"][0]
@@ -336,7 +342,7 @@ class PhysicalInputs:
         )
         return height, quality, body_position, frame, image.header.stamp
 
-    def publish_ground_status(self, now, *, force=False):
+    def publish_ground_status(self, now: float, *, force: bool = False) -> None:
         report = self.ground_tracker.status(now)
         self.ground_detail = report["detail"]
         self.command_override(report["operator_cmd_overridden"])
@@ -355,7 +361,7 @@ class PhysicalInputs:
             self.ground_status.publish(String(data=json.dumps(report, allow_nan=False)))
             self.last_ground_report = now
 
-    def _apply_ground_result(self, future, now, observed):
+    def _apply_ground_result(self, future: object, now: float, observed: float) -> None:
         result = future.result()
         if now - observed > self.ground_depth_timeout:
             raise ValueError("Floor depth calculation expired; waiting for fresh depth")
@@ -379,7 +385,7 @@ class PhysicalInputs:
             reference.pose.orientation.w = 1.0
             self.ground_pose.publish(reference)
 
-    def _submit_ground_sample(self, samples, now):
+    def _submit_ground_sample(self, samples: dict, now: float) -> None:
         if (
             "depth" not in samples
             or "intrinsics" not in samples
@@ -408,7 +414,7 @@ class PhysicalInputs:
                 self.fit_ground_sample, samples
             )
 
-    def _collect_ground_future(self, now):
+    def _collect_ground_future(self, now: float) -> None:
         if self.ground_future is not None and self.ground_future.done():
             future, generation, observed = (
                 self.ground_future,
@@ -438,7 +444,7 @@ class PhysicalInputs:
                 ) as error:
                     self.ground_tracker.unavailable(str(error), now)
 
-    def update_ground(self, samples, now):
+    def update_ground(self, samples: dict, now: float) -> None:
         """Always observe; fitting/reacquisition never depend on Policy worker state."""
         with self.ground_lock:
             self._collect_ground_future(now)
@@ -455,10 +461,10 @@ class PhysicalInputs:
                 self.ground_tracker.unavailable(str(error), now)
             self.publish_ground_status(now)
 
-    def blocked(self, reason):
+    def blocked(self, reason: str) -> None:
         self.blocked_reason = reason
 
-    def _validate_inputs(self, samples, now):
+    def _validate_inputs(self, samples: dict, now: float) -> object:
         unavailable = [
             k
             for k in ("imu", "odom", "joints")
@@ -505,7 +511,7 @@ class PhysicalInputs:
             imu, odom, joints, by_name, times, camera_times, ros_now, joint_synchronized
         )
 
-    def _camera_pose_checked(self, odom, orientation):
+    def _camera_pose_checked(self, odom: object, orientation: object) -> tuple:
         camera_q = normalized(
             [orientation.w, orientation.x, orientation.y, orientation.z]
         )
@@ -531,14 +537,16 @@ class PhysicalInputs:
             ]
         return camera_q, camera_position
 
-    def _camera_pose(self, odom):
+    def _camera_pose(self, odom: object) -> str | tuple:
         orientation = odom.pose.pose.orientation
         try:
             return self._camera_pose_checked(odom, orientation)
         except (TransformException, ValueError):
             return "Waiting for world-to-odometry TF"
 
-    def _anchor_camera_height(self, odom, camera_q, camera_position):
+    def _anchor_camera_height(
+        self, odom: object, camera_q: object, camera_position: object
+    ) -> str | None:
         if (
             self.odom_frame is None
             and not self.estimate_ground
@@ -566,7 +574,7 @@ class PhysicalInputs:
             )
         return None
 
-    def _resolve_imu_rotation(self, odom, imu):
+    def _resolve_imu_rotation(self, odom: object, imu: object) -> object:
         imu_rotation = self.imu_rotation
         if self.imu_mount_from_tf:
             if not odom.child_frame_id or not imu.header.frame_id:
@@ -590,7 +598,13 @@ class PhysicalInputs:
                 return "Waiting for camera-to-IMU mounting TF"
         return imu_rotation
 
-    def _body_kinematics(self, inputs, body_q, camera_position, imu_rotation):
+    def _body_kinematics(
+        self,
+        inputs: object,
+        body_q: object,
+        camera_position: object,
+        imu_rotation: object,
+    ) -> object:
         offset_world = rotate(body_q, self.camera_offset)
         position = [p - o for p, o in zip(camera_position, offset_world, strict=True)]
         position[2] += self.height
@@ -624,7 +638,7 @@ class PhysicalInputs:
             return "Body pose or velocity is not finite"
         return _BodyKinematics(position, angular, qpos, qvel)
 
-    def _resolve_contacts(self, samples, now):
+    def _resolve_contacts(self, samples: dict, now: float) -> object:
         contacts = None
         if "contacts" in samples and now - samples["contacts"][1] <= self.timeout:
             values = list(samples["contacts"][0].data)
@@ -635,7 +649,7 @@ class PhysicalInputs:
             return "Waiting for fresh foot contacts"
         return contacts
 
-    def _publish_ground_transform(self, odom):
+    def _publish_ground_transform(self, odom: object) -> None:
         if self.published_ground_height != self.height:
             transform = TransformStamped()
             transform.header.stamp = odom.header.stamp
@@ -646,7 +660,9 @@ class PhysicalInputs:
             self.world_tf.sendTransform(transform)
             self.published_ground_height = self.height
 
-    def _publish_acceleration(self, odom, imu, imu_rotation, body_q):
+    def _publish_acceleration(
+        self, odom: object, imu: object, imu_rotation: object, body_q: object
+    ) -> None:
         self.odom_frame = odom.header.frame_id
         if imu.linear_acceleration_covariance[0] >= 0:
             accel = rotate(imu_rotation, xyz(imu.linear_acceleration))
@@ -660,7 +676,7 @@ class PhysicalInputs:
                 msg.vector.x, msg.vector.y, msg.vector.z = accel
                 self.acceleration.publish(msg)
 
-    def _resolve_pose(self, odom, imu):
+    def _resolve_pose(self, odom: object, imu: object) -> object:
         pose = self._camera_pose(odom)
         if isinstance(pose, str):
             return pose
@@ -673,7 +689,7 @@ class PhysicalInputs:
             return imu_rotation
         return camera_q, camera_position, imu_rotation
 
-    def snapshot(self, command):
+    def snapshot(self, command: list) -> dict | None:
         with self.node.lock:
             samples = dict(self.samples)
             history = {

@@ -9,7 +9,6 @@ from collections import UserDict
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
 
 import yaml
 from catbot_policy.artifacts import available_models, resolve_downloaded
@@ -69,7 +68,7 @@ BRIDGE_KEYS = (
 )
 
 
-def decode_setting(original: Any, value: str) -> Any:
+def decode_setting(original: object, value: str) -> object:
     """Preserve the YAML default's type when applying launch overrides."""
     if isinstance(original, str):
         return value
@@ -102,12 +101,12 @@ def decode_setting(original: Any, value: str) -> Any:
 class ExpandedSettings(UserDict):
     """Resolve path templates once, including references to other defaults."""
 
-    def __init__(self, raw):
+    def __init__(self, raw: dict) -> None:
         super().__init__()
         self.raw = raw
         self.active = set()
 
-    def __missing__(self, key):
+    def __missing__(self, key: str) -> object:
         if key not in self.raw or key in self.active:
             raise ValueError(f"Unknown or cyclic launch template: {key}")
         self.active.add(key)
@@ -126,7 +125,7 @@ class ExpandedSettings(UserDict):
 worker_environment_options = WorkerLaunchSpec.resolve
 
 
-def pi_launch_overrides(values):
+def pi_launch_overrides(values: dict) -> dict:
     """Explicit Pi launch overrides only; unset names keep Pi defaults."""
     overrides = {}
     for key, value in values.items():
@@ -154,7 +153,7 @@ def pi_launch_overrides(values):
     return overrides
 
 
-def _launch_defaults(share):
+def _launch_defaults(share: Path) -> dict:
     defaults_path = Path(
         os.environ.get("CATBOT_LAUNCH_DEFAULTS", share / "config/scenarios.yaml")
     )
@@ -205,7 +204,7 @@ def _launch_defaults(share):
     return defaults
 
 
-def _declarations(launch, defaults, default_scenario):
+def _declarations(launch: object, defaults: dict, default_scenario: str) -> list:
     declarations = [
         launch.DeclareLaunchArgument(
             "scenario", default_value=default_scenario, choices=list(SCENARIOS)
@@ -233,7 +232,7 @@ def _declarations(launch, defaults, default_scenario):
     return declarations
 
 
-def _resolve_camera(values, backend):
+def _resolve_camera(values: dict, backend: str) -> bool:
     camera = values["enable_camera"]
     if isinstance(camera, bool):
         pass
@@ -246,7 +245,7 @@ def _resolve_camera(values, backend):
     return camera
 
 
-def _resolve_scenario_values(values, share, backend):
+def _resolve_scenario_values(values: dict, share: object, backend: str) -> tuple:
     if values["robot_profile"] == "auto":
         values["robot_profile"] = (
             ""
@@ -331,15 +330,15 @@ def _resolve_scenario_values(values, share, backend):
 @dataclass(frozen=True)
 class _ScenarioContext:
     launch: object
-    share: object
+    share: Path
     name: str
     backend: str
     values: dict
-    description: object
+    description: dict | None
     camera: bool
 
 
-def _scenario_actions(ctx):
+def _scenario_actions(ctx: _ScenarioContext) -> list:
     launch = ctx.launch
     share = ctx.share
     name = ctx.name
@@ -510,7 +509,7 @@ def _scenario_actions(ctx):
     return actions
 
 
-def build_launch(default_scenario="physical_orin"):
+def build_launch(default_scenario: str = "physical_orin") -> object:
     get_package_share_directory = importlib.import_module(
         "ament_index_python.packages"
     ).get_package_share_directory
@@ -548,12 +547,12 @@ def build_launch(default_scenario="physical_orin"):
     )
     declarations = _declarations(launch, defaults, default_scenario)
 
-    def start(context):
+    def start(context: object) -> list:
         name = launch_configuration("scenario").perform(context)
         backend = SCENARIOS[name]
         raw = {key: launch_configuration(key).perform(context) for key in defaults}
         expanded = ExpandedSettings(raw)
-        values: dict[str, Any] = {}
+        values: dict[str, object] = {}
         for key, original in defaults.items():
             value = expanded[key]
             values[key] = decode_setting(original, value)

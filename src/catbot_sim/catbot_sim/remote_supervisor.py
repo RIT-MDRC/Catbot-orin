@@ -16,7 +16,7 @@ BOOTSTRAP = (
 )
 
 
-def launch_command(config):
+def launch_command(config: object) -> list:
     if not isinstance(config, dict) or set(config) != {
         "environment",
         "overlay",
@@ -39,11 +39,11 @@ def launch_command(config):
     return [bash, "-c", BOOTSTRAP, "catbot-remote", *paths, *argv]
 
 
-def main():
+def main() -> None:
     config = json.loads(sys.argv[1])
     stopping = False
 
-    def stop(*_):
+    def stop(*_: object) -> None:
         nonlocal stopping
         stopping = True
 
