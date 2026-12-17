@@ -18,9 +18,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
-from catbot_sim import ground
 
 from catbot_policy import recording
+from catbot_sim import ground
 
 
 def load(path):

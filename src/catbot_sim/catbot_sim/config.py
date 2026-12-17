@@ -63,7 +63,9 @@ class BridgeConfig:
         self.worker_timeout = float(param("worker_timeout", 2.0))
         self.visualization_rate = float(param("visualization_rate", 30.0))
         self.timeout = float(param("command_timeout", 0.25))
-        self.operator_command_timeout = float(param("command_timeout_seconds", COMMAND_TIMEOUT_SECONDS))
+        self.operator_command_timeout = float(
+            param("command_timeout_seconds", COMMAND_TIMEOUT_SECONDS)
+        )
         self.startup_timeout = float(param("startup_timeout", 120.0))
         if not all(
             math.isfinite(v) and v > 0

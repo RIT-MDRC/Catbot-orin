@@ -162,9 +162,8 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
                 (request.operation, request.state, list(request.actuator_names))
             )
             for name in request.actuator_names or names:
-                if (
-                    request.operation in ("idle", "emergency")
-                    or request.operation == "fault_stop"
+                if request.operation in ("idle", "emergency") or (
+                    request.operation == "fault_stop"
                     and (states[name] != 8 or faults[name])
                 ):
                     states[name] = 1
@@ -1243,10 +1242,8 @@ def test_recover_clears_all_errors_and_preserves_original_stop_checks(
             pi.gate.recover.assert_called_once()
             assert pi.recovery_deadline is None
     assert all(r.operation in ("clear_errors", "recover") for r in calls)
-    if (
-        outcome in ("send_failure", "superseded")
-        or outcome == "persistent"
-        and hold_healthy
+    if outcome in ("send_failure", "superseded") or (
+        outcome == "persistent" and hold_healthy
     ):
         pi.gate.recover.assert_not_called()
 
@@ -1656,9 +1653,7 @@ def test_run_restarts_an_existing_starting_episode():
     with enable_rig() as rig:
         rig.policy.update(present=True)
         rig.until(
-            lambda: rig.pi.link_health.snapshot(
-                time.monotonic()
-            ).orin_policy_present
+            lambda: rig.pi.link_health.snapshot(time.monotonic()).orin_policy_present
         )
         future = rig.enable()
         rig.until(lambda: len(_job_starts(rig)) == 1)
@@ -1731,7 +1726,9 @@ def test_pi_launch_passes_profile_to_foundation_and_uses_its_axis_order(monkeypa
     profile = load_profile(profile)
     description = json.dumps(profile)
     spec = importlib.util.spec_from_file_location(
-        "pi_profile_launch", Path(__file__).parents[1] / "external/Catbot/src/catbot_supervisor_pi/launch/rpi.launch.py"
+        "pi_profile_launch",
+        Path(__file__).parents[1]
+        / "external/Catbot/src/catbot_supervisor_pi/launch/rpi.launch.py",
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

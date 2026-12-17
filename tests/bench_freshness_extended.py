@@ -57,8 +57,8 @@ sys.path.insert(0, str(ROOT / "external/Catbot/src/catbot_supervisor_pi"))
 import bench_supervisor_freshness as base
 from catbot_supervisor.health import compute_warning, health_reason
 from catbot_supervisor.script_errors import ERROR_FIELDS
-from catbot_supervisor_pi.homing import fault_reason, readiness_reason
 from catbot_supervisor_orin.preflight import ClockMonitor, verdict
+from catbot_supervisor_pi.homing import fault_reason, readiness_reason
 
 SAMPLES = 20000
 

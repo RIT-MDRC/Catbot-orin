@@ -132,7 +132,7 @@ def test_disconnected_shoes_do_not_create_broad_floor_support():
             np.full(300, -0.2),
         )
     )
-    right = left + [0, 0.4, 0]
+    right = left + np.array([0, 0.4, 0])
     with pytest.raises(ValueError, match="obstructed"):
         floor_plane(np.vstack((left, right)), [0, 0, 1])
 

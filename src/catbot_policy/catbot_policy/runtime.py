@@ -17,10 +17,13 @@ from catbot_policy.mapping import joint_to_actuator_degrees
 from catbot_policy.protocol import (
     ACTION_NAMES,
     FEEDBACK_FIELDS,
-    OBSERVATION_FIELDS,  # noqa: F401 - public compatibility export
+    OBSERVATION_FIELDS,
     hardware_values,
     observation_fields,
 )
+
+# Public compatibility export; other names remain importable directly.
+__all__ = ["OBSERVATION_FIELDS"]
 
 
 def finite_tensor(

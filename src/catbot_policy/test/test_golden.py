@@ -10,7 +10,8 @@ from test_runtime import make_bundle
 def test_golden_observation_and_mapping(tmp_path):
     fixture = json.loads(
         (
-            Path(__file__).resolve().parents[3] / "external/Catbot/tests/fixtures/contract.json"
+            Path(__file__).resolve().parents[3]
+            / "external/Catbot/tests/fixtures/contract.json"
         ).read_text()
     )
     assert [list(x) for x in OBSERVATION_FIELDS] == fixture["layout"]

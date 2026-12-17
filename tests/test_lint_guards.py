@@ -1,0 +1,32 @@
+"""The inline-suppression ban must catch a planted suppression."""
+
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts/check_no_inline_suppressions.py"
+
+
+def run_guard(root):
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), str(root)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_suppression_guard_accepts_clean_tree(tmp_path):
+    (tmp_path / "clean.py").write_text("value = 1\n", encoding="utf-8")
+    result = run_guard(tmp_path)
+    assert result.returncode == 0
+    assert "no inline suppressions" in result.stdout
+
+
+def test_suppression_guard_rejects_planted_suppression(tmp_path):
+    planted = "value = 1  # " + "no" + "qa\n"
+    (tmp_path / "planted.py").write_text(planted, encoding="utf-8")
+    result = run_guard(tmp_path)
+    assert result.returncode == 1
+    assert "planted.py:1" in result.stdout

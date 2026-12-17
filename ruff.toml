@@ -1,2 +1,22 @@
 target-version = "py310"
-extend-exclude = ["external", "src/zed-ros2-wrapper"]
+line-length = 88
+extend-exclude = [
+    "external",
+    "src/zed-ros2-wrapper",
+    "src/catbot_description",
+    "src/catbot_interfaces",
+    "src/catbot_supervisor",
+]
+
+[lint]
+select = ["I", "UP", "RUF"]
+ignore = ["TRY003", "TRY004", "RUF100"]
+
+[lint.per-file-ignores]
+"tests/**" = ["S101", "T20", "ANN", "D", "PLR", "SLF"]
+"**/test_*.py" = ["S101", "T20", "ANN", "D", "PLR", "SLF"]
+"**/test/**" = ["S101", "T20", "ANN", "D", "PLR", "SLF"]
+"**/launch/*.py" = ["PLC0415", "E402"]
+# ExitStack owns the process-lifetime TemporaryFile in preflight; SIM115
+# would force a context manager whose exit closes it too early.
+"src/catbot_supervisor_orin/catbot_supervisor_orin/preflight.py" = ["SIM115"]
