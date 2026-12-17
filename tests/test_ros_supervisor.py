@@ -96,8 +96,10 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
             "system_cpu_headroom_percent": 80.0,
             "foundation_cpu_percent_one_core": 10.0,
         }
-        pi.health.sample = lambda now: dict(good)
-        pi.health_sample = dict(good)
+        pi.health.sample = lambda now: {**good, "sample_monotonic_seconds": now}
+        pi.link_health.record_health_sample(
+            {**good, "sample_monotonic_seconds": time.monotonic()}
+        )
         resources = {
             "cpu_percent": 10.0,
             "gpu_percent": None,
@@ -489,14 +491,17 @@ def test_local_homing_without_orin_or_policy():
     pi = body = None
     try:
         pi = RpiSupervisor()
-        pi.health_sample = {
+        good = {
             "errors": [],
             "interface_state": "up",
             "temperature_c": 50.0,
             "system_cpu_headroom_percent": 80.0,
             "foundation_cpu_percent_one_core": 10.0,
         }
-        pi.health.sample = lambda now: dict(pi.health_sample)
+        pi.health.sample = lambda now: {**good, "sample_monotonic_seconds": now}
+        pi.link_health.record_health_sample(
+            {**good, "sample_monotonic_seconds": time.monotonic()}
+        )
         body = Node("local_homing_test_body", use_global_arguments=False)
         states, positions, faults = (
             dict.fromkeys(names, 1),
@@ -970,17 +975,23 @@ def test_cpu_health_warning_is_advisory_and_rate_limited(monkeypatch):
         "foundation_cpu_percent_one_core": 95.0,
     }
     logger = Mock()
+    recorded = []
     node = SimpleNamespace(
         settings=OperationalSettings(),
         axis_ids=tuple(range(12)),
         controller_boards={axis: axis & ~1 for axis in range(12)},
-        health=SimpleNamespace(sample=lambda _: dict(sample)),
+        health=SimpleNamespace(
+            sample=lambda now: {**sample, "sample_monotonic_seconds": now}
+        ),
+        link_health=SimpleNamespace(record_health_sample=recorded.append),
         min_headroom=10.0,
         get_logger=lambda: logger,
     )
     RpiSupervisor.sample_health(node)
     assert "headroom low" in logger.warning.call_args.args[0]
-    assert supervisor_node.health_reason(node.health_sample) == ""
+    from catbot_supervisor.health import health_reason
+
+    assert health_reason(recorded[-1]) == ""
     clock[0] = 101.0
     RpiSupervisor.sample_health(node)
     assert logger.warning.call_count == 1
@@ -1101,7 +1112,7 @@ def test_manual_supervisor_rejects_policy_faults_and_reordered_commands(monkeypa
         controller_boards={axis: axis & ~1 for axis in range(12)},
         gate=SimpleNamespace(mode=Mode.IDLE),
         runner=SimpleNamespace(active=False),
-        system_reason=lambda: "",
+        system_reason=lambda now=None: "",
         names=("flk",),
         body={"flk": axis},
         positions={"flk": SimpleNamespace(valid=True)},
@@ -1183,8 +1194,8 @@ def test_recover_clears_all_errors_and_preserves_original_stop_checks(
         body={"a": axis},
         names=("a",),
         body_at=0.0,
-        body_fresh=lambda: True,
-        emergency_stopped=lambda: True,
+        body_fresh=lambda now=None: True,
+        emergency_stopped=lambda now=None: True,
         gate=SimpleNamespace(mode=Mode.EMERGENCY, recover=Mock()),
         runner=SimpleNamespace(active=False),
         reboot_wait=None,
@@ -1281,8 +1292,8 @@ def test_automatic_heartbeat_recovery_only_unlatches_after_stability(
         recovery_generation=0,
         recovery_automatic=False,
         hold_healthy=False,
-        system_reason=lambda: "",
-        emergency_stopped=lambda: True,
+        system_reason=lambda now=None: "",
+        emergency_stopped=lambda now=None: True,
         motor=motor,
         get_logger=lambda: Mock(),
         enter_emergency=Mock(),
@@ -1424,8 +1435,10 @@ def enable_rig(extra_args=()):
             "system_cpu_headroom_percent": 80.0,
             "foundation_cpu_percent_one_core": 10.0,
         }
-        pi.health.sample = lambda now: dict(good)
-        pi.health_sample = dict(good)
+        pi.health.sample = lambda now: {**good, "sample_monotonic_seconds": now}
+        pi.link_health.record_health_sample(
+            {**good, "sample_monotonic_seconds": time.monotonic()}
+        )
         body = Node("enable_rig_body", use_global_arguments=False)
         states = dict.fromkeys(names, 1)
 
