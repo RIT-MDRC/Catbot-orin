@@ -215,7 +215,8 @@ class PhysicalInputs:
                 else "Ground height uses the configured startup reference. "
             )
             + (
-                "Foot contact is estimated from flat-ground kinematics when no contact sample is available."
+                "Foot contact is estimated from flat-ground kinematics when no "
+                "contact sample is available."
                 if self.estimate_contacts
                 else "A fresh four-foot contact topic is required."
             )
@@ -244,7 +245,10 @@ class PhysicalInputs:
             )
             self.publish_ground_status(time.monotonic(), force=True)
         response.success = True
-        response.message = "Ground tracker reset accepted; verifying fresh depth while retaining previous correction"
+        response.message = (
+            "Ground tracker reset accepted; verifying fresh depth while "
+            "retaining previous correction"
+        )
         return response
 
     def close(self):
@@ -553,7 +557,8 @@ class PhysicalInputs:
         position = [p - o for p, o in zip(camera_position, offset_world, strict=True)]
         position[2] += self.height
         angular = rotate(imu_rotation, xyz(imu.angular_velocity))
-        # Odometry twist is in child_frame_id. Remove velocity due to the camera lever arm.
+        # Odometry twist is in child_frame_id. Remove velocity due to the
+        # camera lever arm.
         camera_velocity_body = rotate(
             self.camera_rotation, xyz(odom.twist.twist.linear)
         )

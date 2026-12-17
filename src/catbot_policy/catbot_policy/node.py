@@ -47,7 +47,10 @@ class PolicyNode(Node):
         }
         self.action_session = str(self.declare_parameter("action_session", "").value)
         if not self.policy_parameters["simulation_mode"] and not self.action_session:
-            msg = "Hardware policy must be started through Orin Supervisor (action_session required)"
+            msg = (
+                "Hardware policy must be started through Orin Supervisor "
+                "(action_session required)"
+            )
             raise ValueError(msg)
 
         self.supervised = bool(
@@ -110,7 +113,10 @@ class PolicyNode(Node):
             bundle = str(selected / "bundle")
         mapping = str(param("mapping_file"))
         if not (Path(bundle).expanduser() / "policy.json").is_file():
-            msg = f"Missing policy bundle: {bundle}\n{available_models(param('policy_artifacts_directory'))}"
+            msg = (
+                f"Missing policy bundle: {bundle}\n"
+                f"{available_models(param('policy_artifacts_directory'))}"
+            )
             raise ValueError(msg)
         self.hardware_startup = self.supervised and not bool(param("simulation_mode"))
         self.startup_hold = self.hardware_startup
@@ -271,7 +277,9 @@ class PolicyNode(Node):
             "ready" if self.contract_ready else "waiting for provider contract",
         )
         self.get_logger().info(
-            f"Policy worker ready on Python {self.worker.ready['python_version']}, device {self.worker.ready['device']}; ROS stays on its own interpreter"
+            f"Policy worker ready on Python {self.worker.ready['python_version']}, "
+            f"device {self.worker.ready['device']}; "
+            "ROS stays on its own interpreter"
         )
 
     def contract_callback(self, message):

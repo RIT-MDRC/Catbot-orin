@@ -5,6 +5,7 @@ prepared synthetic run (config.json/model.xml/training-bundle) and
 CATBOT_SIM_ENVIRONMENT pointing to the prepared Python 3.14 worker environment.
 """
 
+import contextlib
 import json
 import os
 import signal
@@ -132,10 +133,8 @@ def test_all_local_simulation_with_real_workers(tmp_path):
             assert "orin_supervisor" not in node.get_node_names()
     finally:
         if process is not None:
-            try:
+            with contextlib.suppress(ProcessLookupError):
                 os.killpg(process.pid, signal.SIGINT)
-            except ProcessLookupError:
-                pass
             try:
                 process.wait(timeout=15)
             except subprocess.TimeoutExpired:

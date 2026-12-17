@@ -476,7 +476,10 @@ def build_launch(default_scenario="physical_orin"):
         )
         if values["start_pi"] and name == "physical_orin":
             if not description and not values["remote_mapping_file"]:
-                msg = "Legacy mapping_file with start_pi requires remote_mapping_file on the Pi"
+                msg = (
+                    "Legacy mapping_file with start_pi requires "
+                    "remote_mapping_file on the Pi"
+                )
                 raise ValueError(msg)
             actions.append(
                 ExecuteProcess(

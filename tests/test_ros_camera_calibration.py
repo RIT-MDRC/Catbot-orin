@@ -35,7 +35,8 @@ def test_four_foot_calibration_service_preview_save_and_motion_rejection(
     xml = (
         '<mujoco><worldbody><body name="quadruped">'
         + "".join(
-            f'<body name="{leg}_shin"><geom name="{leg}_foot" type="sphere" pos="0 0 -0.3" size="0.02"/></body>'
+            f'<body name="{leg}_shin"><geom name="{leg}_foot" type="sphere" '
+            f'pos="0 0 -0.3" size="0.02"/></body>'
             for leg in ("fl", "fr", "rl", "rr")
         )
         + "</body></worldbody></mujoco>"

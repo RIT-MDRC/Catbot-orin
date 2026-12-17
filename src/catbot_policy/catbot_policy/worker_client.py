@@ -1,5 +1,6 @@
 """Bounded JSON-lines subprocess transport; stdlib only, compatible with ROS Python."""
 
+import contextlib
 import json
 import os
 import queue
@@ -126,10 +127,8 @@ class WorkerClient:
         try:
             self._read_loop()
         except (OSError, ValueError, RuntimeError, queue.Full) as error:
-            try:
+            with contextlib.suppress(queue.Full):
                 self.events.put_nowait({"type": "error", "error": str(error)})
-            except queue.Full:
-                pass
 
     def send(self, message):
         line = json.dumps({"version": VERSION, **message}, allow_nan=False) + "\n"
@@ -147,25 +146,19 @@ class WorkerClient:
             return
         self.closed = True
         for sig, timeout in ((signal.SIGTERM, 5), (signal.SIGKILL, 2)):
-            try:
+            with contextlib.suppress(ProcessLookupError):
                 os.killpg(self.process.pid, sig)
-            except ProcessLookupError:
-                pass
             try:
                 self.process.wait(timeout=timeout)
                 break
             except subprocess.TimeoutExpired:
                 continue
         # uv may exit before its child; reap any remaining group members too.
-        try:
+        with contextlib.suppress(ProcessLookupError):
             os.killpg(self.process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
         self.thread.join(timeout=1)
         if self.stdin is not None:
-            try:
+            with contextlib.suppress(BrokenPipeError):
                 self.stdin.close()
-            except BrokenPipeError:
-                pass
         if self.stdout is not None:
             self.stdout.close()

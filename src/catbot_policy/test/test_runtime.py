@@ -464,7 +464,10 @@ def test_lazy_graph_preparation_finishes_before_startup_hold_release(
     feedback = feedback_values()
     feedback["joint_positions"] = [0.0, 0.0, -math.pi / 2] * 4
     commands = []
-    publish = lambda names, targets: commands.append((names, targets))
+
+    def publish(names, targets):
+        commands.append((names, targets))
+
     runtime.update_feedback(feedback, 0.0)
     assert runtime.step(0.0, publish)
     assert runtime.gait_phase == 0.0 and len(commands) == 1

@@ -228,8 +228,10 @@ class PolicyRuntime:
             raise ValueError(msg)
         if self.device.type == "cuda" and not torch.cuda.is_available():
             msg = (
-                "CUDA policy requested but this Python/PyTorch environment has no usable CUDA. "
-                "Install a matching JetPack/Python/PyTorch build in the CUDA environment, "
+                "CUDA policy requested but this Python/PyTorch environment has no "
+                "usable CUDA. "
+                "Install a matching JetPack/Python/PyTorch build in the CUDA "
+                "environment, "
                 "or launch with orin_device:=cpu (or policy_device:=cpu)."
             )
             raise ValueError(msg)
@@ -252,8 +254,10 @@ class PolicyRuntime:
             ).eval()
         except RuntimeError as error:
             msg = (
-                f"Cannot load policy exported with PyTorch {self.metadata['torch_version']} "
-                f"using {torch.__version__}; re-export with a compatible PyTorch runtime "
+                f"Cannot load policy exported with PyTorch "
+                f"{self.metadata['torch_version']} "
+                f"using {torch.__version__}; re-export with a compatible PyTorch "
+                "runtime "
                 "or use the modern CPU environment."
             )
             raise ValueError(msg) from error

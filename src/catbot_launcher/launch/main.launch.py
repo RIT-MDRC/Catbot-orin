@@ -57,7 +57,9 @@ def generate_launch_description():
             DeclareLaunchArgument(
                 "serial_number",
                 default_value="0",
-                description="Camera serial number; 0 selects the first available camera",
+                description=(
+                    "Camera serial number; 0 selects the first available camera"
+                ),
             ),
             DeclareLaunchArgument(
                 "config_file",

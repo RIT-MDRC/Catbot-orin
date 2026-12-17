@@ -57,7 +57,8 @@ class WorkerLaunchSpec:
             selected = Path(environment).expanduser().resolve()
             if not sync and not (selected / "bin/python").is_file():
                 msg = (
-                    f"Prepare the worker environment at {selected} first, or select CPU. "
+                    f"Prepare the worker environment at {selected} first, or select "
+                    "CPU. "
                     "Jetson CUDA needs a matching PyTorch build."
                 )
                 raise ValueError(msg)

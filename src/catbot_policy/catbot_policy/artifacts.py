@@ -44,21 +44,26 @@ def downloaded_models(directory):
     for source in sorted(
         Path(directory).expanduser().glob("*/*/*/model_*/bundle/source.json")
     ):
-        try:
-            data = json.loads(source.read_text())
-            path = run_path(data["run"])
-            name = checkpoint_name(data["checkpoint"])
-            root = source.parent.parent
-            if all(
-                (root / name).is_file()
-                for name in (*RUN_FILES, "bundle/policy.pt", "bundle/policy.json")
-            ):
-                models.append(
-                    (path, int(CHECKPOINT_PATTERN.fullmatch(name)[1]), root.resolve())
-                )
-        except (OSError, ValueError, KeyError, TypeError):
-            continue
+        entry = _downloaded_model(source)
+        if entry is not None:
+            models.append(entry)
     return models
+
+
+def _downloaded_model(source):
+    try:
+        data = json.loads(source.read_text())
+        path = run_path(data["run"])
+        name = checkpoint_name(data["checkpoint"])
+        root = source.parent.parent
+        if all(
+            (root / name).is_file()
+            for name in (*RUN_FILES, "bundle/policy.pt", "bundle/policy.json")
+        ):
+            return (path, int(CHECKPOINT_PATTERN.fullmatch(name)[1]), root.resolve())
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return None
 
 
 def available_models(directory):

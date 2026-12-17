@@ -136,7 +136,10 @@ def fit_ground(points, expected_normal, threshold=0.012):
 
 
 def estimate_mount(camera_plane, body_plane, prior_wxyz, prior_xyz):
-    """Solve roll/pitch/Z conditional on retained yaw/X/Y; never claim full extrinsics."""
+    """Solve roll/pitch/Z conditional on retained yaw/X/Y.
+
+    Never claim full extrinsics.
+    """
     camera_normal, camera_offset = camera_plane
     body_normal, body_offset = body_plane
     camera_normal, body_normal = np.asarray(camera_normal), np.asarray(body_normal)
@@ -302,7 +305,10 @@ def load_calibration(path, model_xml=None):
 
 
 def save_calibration(path, result, model_xml):
-    """Atomically save mount parameters only; world ground height is session-specific."""
+    """Atomically save mount parameters only.
+
+    World ground height is session-specific.
+    """
     path = Path(path).expanduser()
     path.parent.mkdir(parents=True, exist_ok=True)
     data = {

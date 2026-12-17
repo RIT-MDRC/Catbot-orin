@@ -1,5 +1,6 @@
 """Exercise lease decisions and signal escalation without SSH or hardware."""
 
+import contextlib
 import json
 import os
 import shlex
@@ -140,7 +141,8 @@ def test_real_worker_is_reaped(tmp_path, shutdown):
     worker.write_text(
         "import os, signal, time\n"
         + (
-            "signal.signal(signal.SIGINT, signal.SIG_IGN)\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            "signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
             if shutdown == "kill"
             else ""
         )
@@ -176,10 +178,8 @@ def test_real_worker_is_reaped(tmp_path, shutdown):
             os.kill(worker_pid, 0)
     finally:
         if worker_pid is not None:
-            try:
+            with contextlib.suppress(ProcessLookupError):
                 os.killpg(worker_pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
         if process.poll() is None:
             process.kill()
         process.wait(timeout=5)
@@ -225,10 +225,8 @@ def test_real_descendant_is_killed_after_leader_exits(tmp_path):
         process.communicate(timeout=3)
     finally:
         if group_file.exists():
-            try:
+            with contextlib.suppress(ProcessLookupError):
                 os.killpg(int(group_file.read_text()), signal.SIGKILL)
-            except ProcessLookupError:
-                pass
         if process.poll() is None:
             process.kill()
         process.communicate(timeout=5)

@@ -67,7 +67,10 @@ class CameraCalibration(Node):
             or self.measured_height < 0
             or (self.measured_height > 0 and not self.height_frame)
         ):
-            msg = "Measured camera height needs a finite nonnegative value and a reference frame"
+            msg = (
+                "Measured camera height needs a finite nonnegative value and a "
+                "reference frame"
+            )
             raise ValueError(msg)
         self.output = str(
             param(
@@ -81,7 +84,10 @@ class CameraCalibration(Node):
         self.capture_specs = []
         self.capture_subscriptions = []
         self.state = "idle"
-        self.detail = "Place all four feet on a flat floor, verify joint zeros, stop policy, then call start."
+        self.detail = (
+            "Place all four feet on a flat floor, verify joint zeros, "
+            "stop policy, then call start."
+        )
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -254,7 +260,10 @@ class CameraCalibration(Node):
                 )
             self.state, self.detail = (
                 "collecting",
-                "Keep all four feet planted and the robot still for at least three seconds.",
+                (
+                    "Keep all four feet planted and the robot still for at "
+                    "least three seconds."
+                ),
             )
             response.success, response.message = True, self.detail
         except (ValueError, KeyError, TypeError) as error:
@@ -276,7 +285,10 @@ class CameraCalibration(Node):
             self._require_reviewed_result()
             save_calibration(self.output, self.result, self.model_xml)
             self.state = "saved"
-            self.detail = f"Saved mount to {Path(self.output).expanduser()}; load with camera_calibration_file on the next launch."
+            self.detail = (
+                f"Saved mount to {Path(self.output).expanduser()}; load with "
+                "camera_calibration_file on the next launch."
+            )
             response.success, response.message = True, self.detail
         except (OSError, ValueError, KeyError, TypeError) as error:
             response.success, response.message = False, str(error)
@@ -369,7 +381,10 @@ class CameraCalibration(Node):
         angles = np.array([r["roll_pitch_yaw_degrees"] for r in records])
         heights = np.array([r["body_to_camera_xyz"][2] for r in records])
         if np.max(np.std(angles[:, :2], axis=0)) > 0.5 or np.std(heights) > 0.005:
-            msg = "Calibration is inconsistent; check floor view, camera mount and joint zeros"
+            msg = (
+                "Calibration is inconsistent; check floor view, camera mount and "
+                "joint zeros"
+            )
             raise ValueError(msg)
         result = dict(records[-1])
         from catbot_sim.camera_calibration import quaternion
@@ -391,14 +406,20 @@ class CameraCalibration(Node):
         result.update(
             samples=len(records),
             captured_at=datetime.now(timezone.utc).isoformat(),
-            assumptions="Four planted feet; calibrated joint zeros/leg geometry; level floor. X/Y/yaw retained from prior.",
+            assumptions=(
+                "Four planted feet; calibrated joint zeros/leg geometry; "
+                "level floor. X/Y/yaw retained from prior."
+            ),
             world_frame=self.world_frame,
         )
         self.result, self.active = result, False
         self.stop_capture()
         self.state, self.detail = (
             "preview",
-            "Review mount and height estimates, then call save. Existing camera transforms remain active.",
+            (
+                "Review mount and height estimates, then call save. "
+                "Existing camera transforms remain active."
+            ),
         )
         pose = PoseStamped()
         pose.header.frame_id, pose.header.stamp = (

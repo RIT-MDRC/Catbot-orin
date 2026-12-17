@@ -69,17 +69,17 @@ def supervisor(monkeypatch, tmp_path):
         },
         "std_msgs.msg": {"String": Message},
         "std_srvs.srv": {"Trigger": Message(Request=Message)},
-        "catbot_interfaces.msg": {
-            name: Message
-            for name in (
+        "catbot_interfaces.msg": dict.fromkeys(
+            (
                 "ActuatorPositionCommand",
                 "OrinHeartbeat",
                 "PolicyAction",
                 "PolicyActionAck",
                 "PolicyReady",
                 "SupervisorStatus",
-            )
-        },
+            ),
+            Message,
+        ),
         "catbot_interfaces.srv": {
             "GetSupervisorStatus": Message,
             "SupervisorJob": Message,

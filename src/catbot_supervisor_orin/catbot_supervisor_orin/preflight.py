@@ -88,7 +88,8 @@ def pi_link_status(received, now, timeout):
                 else "supervisor connection lost"
             )
             + ". Pi may be powered off, disconnected, or its supervisor stopped. "
-            "Power on the Pi and start its supervisor; policy and motion remain blocked."
+            "Power on the Pi and start its supervisor; policy and motion remain "
+            "blocked."
         ),
     }
 
@@ -137,7 +138,7 @@ def policy_lifecycle(
             "active": False,
             "present": False,
             "fault": error,
-            "detail": error if error else "standby",
+            "detail": error or "standby",
         }
     if stopping:
         return {
@@ -145,7 +146,7 @@ def policy_lifecycle(
             "active": False,
             "present": True,
             "fault": error,
-            "detail": error if error else "policy stopping",
+            "detail": error or "policy stopping",
         }
     if pending or not ready:
         fault = ""
@@ -156,7 +157,7 @@ def policy_lifecycle(
             "active": False,
             "present": True,
             "fault": fault,
-            "detail": fault if fault else "policy starting",
+            "detail": fault or "policy starting",
         }
     if action_at is None:
         fault = ""
@@ -167,7 +168,7 @@ def policy_lifecycle(
             "active": False,
             "present": True,
             "fault": fault,
-            "detail": fault if fault else "policy awaiting first action",
+            "detail": fault or "policy awaiting first action",
         }
     if not 0 <= now - action_at <= timeout:
         return {
@@ -392,10 +393,8 @@ class ComputeProbe:
 
     def close(self):
         if self.child is not None:
-            try:
+            with contextlib.suppress(ProcessLookupError):
                 os.killpg(self.child.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
             self.child.wait(timeout=3)
             self.child = None
         if self.output is not None:

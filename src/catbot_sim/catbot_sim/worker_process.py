@@ -1,5 +1,6 @@
 """ROS-free pipe framing and process-group cleanup used by the bridge."""
 
+import contextlib
 import json
 import os
 import signal
@@ -33,23 +34,17 @@ class WorkerProcess:
 
     def close(self):
         self.stopping.set()
-        try:
+        with contextlib.suppress(ProcessLookupError):
             os.killpg(self.process.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
         try:
             self.process.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            try:
+            with contextlib.suppress(ProcessLookupError):
                 os.killpg(self.process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
             self.process.wait()
         # uv may exit before its worker; also clean up remaining group members.
-        try:
+        with contextlib.suppress(ProcessLookupError):
             os.killpg(self.process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
         self.thread.join(timeout=1)
         self.process.stdin.close()
         self.process.stdout.close()
