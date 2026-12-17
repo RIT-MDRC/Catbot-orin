@@ -1,5 +1,6 @@
 """Exercise actual ROS messages when ROS is installed; never address foundation."""
 
+import importlib
 import json
 import math
 import os
@@ -46,7 +47,7 @@ def make_bundle(root):
 class RosSmokeTests(unittest.TestCase):
     def test_feedback_to_remapped_actuator_commands(self):
         with tempfile.TemporaryDirectory() as temporary:
-            from mapping_fixture import profile_values
+            profile_values = importlib.import_module("mapping_fixture").profile_values
 
             bundle = make_bundle(Path(temporary))
             mapping = json.loads((bundle / "mapping.json").read_text())
@@ -124,9 +125,10 @@ class RosSmokeTests(unittest.TestCase):
                 spin_for(0.3)
                 self.assertEqual(received, [])
                 feedback = PolicyFeedback()
-                for name, value in feedback_values().items():
+                for name, raw_value in feedback_values().items():
+                    value = raw_value
                     if name in ("previous_contact", "has_stance"):
-                        value = [bool(item) for item in value]
+                        value = [bool(item) for item in raw_value]
                     setattr(feedback, name, value)
                 feedback.joint_positions = [
                     0.1 if i % 3 != 2 else -0.01 for i in range(12)

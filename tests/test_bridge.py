@@ -1,5 +1,6 @@
 """Bridge behavior with ROS boundaries doubled; real ROS has a separate CI job."""
 
+import importlib
 import importlib.util
 import io
 import json
@@ -104,9 +105,9 @@ def bridge_module(monkeypatch):
 
 @pytest.fixture
 def node(bridge_module, monkeypatch):
-    from catbot_sim.config import BridgeConfig
+    bridge_config = importlib.import_module("catbot_sim.config").BridgeConfig
 
-    config = BridgeConfig(mapping=GOLDEN["mapping"])
+    config = bridge_config(mapping=GOLDEN["mapping"])
 
     def read_config(param):
         return config
@@ -156,9 +157,11 @@ def test_hardware_initialization(node, bridge_module):
 def test_profile_reaches_worker_sensors_and_hardware_agreement_gate(
     node, bridge_module
 ):
-    from mapping_fixture import profile_values
+    profile_values = importlib.import_module("mapping_fixture").profile_values
 
-    from catbot_description import load_profile, profile_hash, to_mapping
+    load_profile = importlib.import_module("catbot_description").load_profile
+    profile_hash = importlib.import_module("catbot_description").profile_hash
+    to_mapping = importlib.import_module("catbot_description").to_mapping
 
     profile = load_profile(profile_values())
     profile["sensors"]["body_to_camera_xyz"] = [0.25, -0.1, 0.05]

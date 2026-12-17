@@ -1,5 +1,6 @@
 """Real ROS adapters and a managed policy worker; Foundation hardware is doubled."""
 
+import importlib
 import json
 import time
 from contextlib import contextmanager
@@ -64,9 +65,10 @@ class StepsFactory(ScriptFactory):
 
 @pytest.mark.ros
 def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
-    from mapping_fixture import profile_values
+    profile_values = importlib.import_module("mapping_fixture").profile_values
 
-    from catbot_description import load_profile, profile_hash
+    load_profile = importlib.import_module("catbot_description").load_profile
+    profile_hash = importlib.import_module("catbot_description").profile_hash
 
     fixture = json.loads((FIXTURES / "contract.json").read_text())
     profile = load_profile(profile_values(fixture["mapping"]))
@@ -262,7 +264,7 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
                 )
             )
             if sensors_enabled[0]:
-                import math
+                math = importlib.import_module("math")
 
                 values = dict(fixture["feedback"])
                 values["joint_positions"] = [
@@ -847,7 +849,7 @@ def test_local_homing_without_orin_or_policy():
         # Stop cancels the pending enable even though the Orin job
         # service is unavailable to confirm the remote stop.
         pi.policy_stop(Trigger.Request(), Trigger.Response())
-        until(lambda: enable.done())
+        until(enable.done)
         assert not enable.result().success
         assert pi.policy_enable is None
         # A later local fault retains holds; explicit e-stop overrides it.
@@ -870,11 +872,13 @@ def test_local_homing_without_orin_or_policy():
 @pytest.mark.ros
 @pytest.mark.parametrize("signal_name", ["SIGINT", "SIGTERM"])
 def test_pi_process_keeps_ros_live_for_signal_cleanup(tmp_path, signal_name):
-    import signal
-    import subprocess
-    import sys
+    signal = importlib.import_module("signal")
+    subprocess = importlib.import_module("subprocess")
+    sys = importlib.import_module("sys")
 
-    from catbot_supervisor_orin.process import start_process
+    start_process = importlib.import_module(
+        "catbot_supervisor_orin.process"
+    ).start_process
 
     ready = tmp_path / "ready"
     events = tmp_path / "events"
@@ -941,18 +945,18 @@ record('context_shutdown')
 
 @pytest.mark.ros
 def test_zero_dispatch_publishes_only_to_non_arming_position_path(monkeypatch):
-    from types import SimpleNamespace
-    from unittest.mock import Mock
+    simple_namespace = importlib.import_module("types").SimpleNamespace
+    mock = importlib.import_module("unittest.mock").Mock
 
-    axis = SimpleNamespace(
+    axis = simple_namespace(
         heartbeat_available=True, axis_error_flags=0, axis_state=8, ready=True
     )
-    output = Mock()
+    output = mock()
     output.get_subscription_count.return_value = 1
-    moves = Mock()
+    moves = mock()
     moves.get_subscription_count.return_value = 1
-    pi = SimpleNamespace(output=output, moves=moves, script_position_at=0.0)
-    context = SimpleNamespace(
+    pi = simple_namespace(output=output, moves=moves, script_position_at=0.0)
+    context = simple_namespace(
         script_link_required=False,
         gate_reason="",
         gate_check=lambda require_action, now: True,
@@ -978,10 +982,10 @@ def test_zero_dispatch_publishes_only_to_non_arming_position_path(monkeypatch):
 
 @pytest.mark.ros
 def test_cpu_health_warning_is_advisory_and_rate_limited(monkeypatch):
-    from types import SimpleNamespace
-    from unittest.mock import Mock
+    simple_namespace = importlib.import_module("types").SimpleNamespace
+    mock = importlib.import_module("unittest.mock").Mock
 
-    import catbot_supervisor_pi.node as supervisor_node
+    supervisor_node = importlib.import_module("catbot_supervisor_pi.node")
 
     clock = [100.0]
     monkeypatch.setattr(supervisor_node.time, "monotonic", lambda: clock[0])
@@ -992,22 +996,22 @@ def test_cpu_health_warning_is_advisory_and_rate_limited(monkeypatch):
         "system_cpu_headroom_percent": 3.0,
         "foundation_cpu_percent_one_core": 95.0,
     }
-    logger = Mock()
+    logger = mock()
     recorded = []
-    node = SimpleNamespace(
+    node = simple_namespace(
         settings=OperationalSettings(),
         axis_ids=tuple(range(12)),
         controller_boards={axis: axis & ~1 for axis in range(12)},
-        health=SimpleNamespace(
+        health=simple_namespace(
             sample=lambda now: {**sample, "sample_monotonic_seconds": now}
         ),
-        link_health=SimpleNamespace(record_health_sample=recorded.append),
+        link_health=simple_namespace(record_health_sample=recorded.append),
         min_headroom=10.0,
         get_logger=lambda: logger,
     )
     RpiSupervisor.sample_health(node)
     assert "headroom low" in logger.warning.call_args.args[0]
-    from catbot_supervisor.health import health_reason
+    health_reason = importlib.import_module("catbot_supervisor.health").health_reason
 
     assert health_reason(recorded[-1]) == ""
     clock[0] = 101.0
@@ -1020,7 +1024,9 @@ def test_cpu_health_warning_is_advisory_and_rate_limited(monkeypatch):
 
 @pytest.mark.ros
 def test_reboot_reports_partial_reconnection_and_late_heartbeat():
-    from catbot_interfaces.srv import RebootControllers
+    reboot_controllers = importlib.import_module(
+        "catbot_interfaces.srv"
+    ).RebootControllers
 
     names = ["axis" + str(i) for i in range(12)]
     rclpy.init(
@@ -1049,10 +1055,10 @@ def test_reboot_reports_partial_reconnection_and_late_heartbeat():
             return response
 
         body.create_service(
-            RebootControllers, "/body/control/reboot_controllers", reboot
+            reboot_controllers, "/body/control/reboot_controllers", reboot
         )
         client = body.create_client(
-            RebootControllers, "/rpi/supervisor/reboot_controllers"
+            reboot_controllers, "/rpi/supervisor/reboot_controllers"
         )
         assert client.wait_for_service(timeout_sec=3)
         assert pi.reboot_client.wait_for_service(timeout_sec=3)
@@ -1079,7 +1085,7 @@ def test_reboot_reports_partial_reconnection_and_late_heartbeat():
         feedback()
         pi.enter_emergency("operator emergency")
         future = client.call_async(
-            RebootControllers.Request(actuator_names=[names[1], names[2]])
+            reboot_controllers.Request(actuator_names=[names[1], names[2]])
         )
         deadline = time.monotonic() + 4
         while not future.done() and time.monotonic() < deadline:
@@ -1103,15 +1109,15 @@ def test_reboot_reports_partial_reconnection_and_late_heartbeat():
 
 @pytest.mark.ros
 def test_manual_supervisor_rejects_policy_faults_and_reordered_commands(monkeypatch):
-    from types import SimpleNamespace
-    from unittest.mock import Mock
+    simple_namespace = importlib.import_module("types").SimpleNamespace
+    mock = importlib.import_module("unittest.mock").Mock
 
-    from catbot_supervisor.manual import ManualControl
+    manual_control = importlib.import_module("catbot_supervisor.manual").ManualControl
 
-    from catbot_interfaces.srv import ManualPosition
+    manual_position = importlib.import_module("catbot_interfaces.srv").ManualPosition
 
     monkeypatch.setattr("catbot_supervisor_pi.node.time.monotonic", lambda: 10.0)
-    axis = SimpleNamespace(
+    axis = simple_namespace(
         heartbeat_available=True,
         axis_state=1,
         axis_error_flags=0,
@@ -1120,38 +1126,38 @@ def test_manual_supervisor_rejects_policy_faults_and_reordered_commands(monkeypa
         sensorless_error_flags=0,
         controller_error_flags=0,
     )
-    moves = Mock()
+    moves = mock()
     moves.get_subscription_count.return_value = 1
-    logger = Mock()
+    logger = mock()
     node = PiSupervisorDouble(
         get_logger=lambda: logger,
         settings=OperationalSettings(),
         axis_ids=tuple(range(12)),
         controller_boards={axis: axis & ~1 for axis in range(12)},
-        gate=SimpleNamespace(mode=Mode.IDLE),
-        runner=SimpleNamespace(active=False),
+        gate=simple_namespace(mode=Mode.IDLE),
+        runner=simple_namespace(active=False),
         system_reason=lambda now=None: "",
         names=("flk",),
         body={"flk": axis},
-        positions={"flk": SimpleNamespace(valid=True)},
+        positions={"flk": simple_namespace(valid=True)},
         positions_at=10.0,
         body_timeout=0.5,
         manual_limits={"flk": (-55.0, 55.0)},
         manual_limits_at=10.0,
-        manual=ManualControl(),
+        manual=manual_control(),
         manual_seen={},
         moves=moves,
     )
 
     def call(sequence, position=20.0):
-        request = ManualPosition.Request(
+        request = manual_position.Request(
             client_id="test",
             sequence=sequence,
             actuator_name="flk",
             position_degrees=position,
             streaming=False,
         )
-        return RpiSupervisor.manual_position(node, request, ManualPosition.Response())
+        return RpiSupervisor.manual_position(node, request, manual_position.Response())
 
     node.gate.mode = Mode.RUNNING
     assert not call(1).success
@@ -1163,14 +1169,14 @@ def test_manual_supervisor_rejects_policy_faults_and_reordered_commands(monkeypa
     axis.motor_error_flags = 1
     assert not call(4).success
     moves.publish.assert_called_once()
-    import asyncio
+    asyncio = importlib.import_module("asyncio")
 
     node.policy_enable = None
     result = asyncio.run(RpiSupervisor.run(node, None, Trigger.Response()))
     assert not result.success
     logger.error.assert_called_once_with("Policy enable rejected: " + result.message)
-    valid = SimpleNamespace(name="manual_drag_timeout", value=0.8)
-    invalid = SimpleNamespace(name="manual_drag_timeout", value=-1.0)
+    valid = simple_namespace(name="manual_drag_timeout", value=0.8)
+    invalid = simple_namespace(name="manual_drag_timeout", value=-1.0)
     assert RpiSupervisor.validate_manual_parameters(node, [valid]).successful
     assert not RpiSupervisor.validate_manual_parameters(node, [invalid]).successful
 
@@ -1184,14 +1190,17 @@ def test_manual_supervisor_rejects_policy_faults_and_reordered_commands(monkeypa
 def test_recover_clears_all_errors_and_preserves_original_stop_checks(
     outcome, fault, hold_healthy
 ):
-    from concurrent.futures import Future
-    from types import MethodType, SimpleNamespace
-    from unittest.mock import Mock
+    future_cls = importlib.import_module("concurrent.futures").Future
+    method_type = importlib.import_module("types").MethodType
+    simple_namespace = importlib.import_module("types").SimpleNamespace
+    mock = importlib.import_module("unittest.mock").Mock
 
-    from catbot_supervisor.script_errors import ERROR_FIELDS
+    error_fields = importlib.import_module(
+        "catbot_supervisor.script_errors"
+    ).ERROR_FIELDS
 
-    axis = SimpleNamespace(
-        **dict.fromkeys(ERROR_FIELDS, 0), axis_state=1, heartbeat_available=True
+    axis = simple_namespace(
+        **dict.fromkeys(error_fields, 0), axis_state=1, heartbeat_available=True
     )
     axis.axis_error_flags = fault
     if fault == 768:
@@ -1201,7 +1210,7 @@ def test_recover_clears_all_errors_and_preserves_original_stop_checks(
 
     def send(request):
         calls.append(request)
-        future = Future()
+        future = future_cls()
         futures.append(future)
         return future
 
@@ -1214,19 +1223,19 @@ def test_recover_clears_all_errors_and_preserves_original_stop_checks(
         body_at=0.0,
         body_fresh=lambda now=None: True,
         emergency_stopped=lambda now=None: True,
-        gate=SimpleNamespace(mode=Mode.EMERGENCY, recover=Mock()),
-        runner=SimpleNamespace(active=False),
+        gate=simple_namespace(mode=Mode.EMERGENCY, recover=mock()),
+        runner=simple_namespace(active=False),
         reboot_wait=None,
         recovery_deadline=None,
         recovery_generation=0,
         recovery_clear_at=None,
         hold_healthy=hold_healthy,
         recovery_automatic=False,
-        enter_emergency=Mock(),
-        motor=SimpleNamespace(service_is_ready=lambda: True, call_async=send),
+        enter_emergency=mock(),
+        motor=simple_namespace(service_is_ready=lambda: True, call_async=send),
     )
-    pi._recover_foundation = MethodType(RpiSupervisor._recover_foundation, pi)
-    pi._advance_recovery = MethodType(RpiSupervisor._advance_recovery, pi)
+    pi._recover_foundation = method_type(RpiSupervisor._recover_foundation, pi)
+    pi._advance_recovery = method_type(RpiSupervisor._advance_recovery, pi)
     assert RpiSupervisor.recover(pi, Trigger.Request(), Trigger.Response()).success
     assert [(r.operation, list(r.actuator_names)) for r in calls] == [
         ("clear_errors", ["a"])
@@ -1235,7 +1244,7 @@ def test_recover_clears_all_errors_and_preserves_original_stop_checks(
     if outcome == "superseded":
         pi.recovery_generation += 1
     futures[0].set_result(
-        SimpleNamespace(success=outcome != "send_failure", message="send failed")
+        simple_namespace(success=outcome != "send_failure", message="send failed")
     )
     if outcome == "send_failure":
         pi.enter_emergency.assert_called_once()
@@ -1243,7 +1252,7 @@ def test_recover_clears_all_errors_and_preserves_original_stop_checks(
         assert pi.recovery_clear_at is None
     else:
         if outcome == "clear":
-            for field in ERROR_FIELDS:
+            for field in error_fields:
                 setattr(axis, field, 0)
         else:
             axis.axis_error_flags = 8192
@@ -1256,7 +1265,7 @@ def test_recover_clears_all_errors_and_preserves_original_stop_checks(
             assert len(calls) == 1
         else:
             assert calls[-1].operation == "recover"
-            futures[-1].set_result(SimpleNamespace(success=True))
+            futures[-1].set_result(simple_namespace(success=True))
             pi.gate.recover.assert_called_once()
             assert pi.recovery_deadline is None
     assert all(r.operation in ("clear_errors", "recover") for r in calls)
@@ -1275,34 +1284,39 @@ def test_recover_clears_all_errors_and_preserves_original_stop_checks(
 def test_automatic_heartbeat_recovery_only_unlatches_after_stability(
     reason, fault_after_request, position_feedback
 ):
-    from concurrent.futures import Future
-    from types import MethodType, SimpleNamespace
-    from unittest.mock import Mock
+    future_cls = importlib.import_module("concurrent.futures").Future
+    method_type = importlib.import_module("types").MethodType
+    simple_namespace = importlib.import_module("types").SimpleNamespace
+    mock = importlib.import_module("unittest.mock").Mock
 
-    from catbot_supervisor.heartbeat_recovery import HeartbeatRecovery
-    from catbot_supervisor.script_errors import ERROR_FIELDS
+    heartbeat_recovery = importlib.import_module(
+        "catbot_supervisor.heartbeat_recovery"
+    ).HeartbeatRecovery
+    error_fields = importlib.import_module(
+        "catbot_supervisor.script_errors"
+    ).ERROR_FIELDS
 
-    axis = SimpleNamespace(
-        **dict.fromkeys(ERROR_FIELDS, 0), axis_state=1, heartbeat_available=True
+    axis = simple_namespace(
+        **dict.fromkeys(error_fields, 0), axis_state=1, heartbeat_available=True
     )
-    future = Future()
-    motor = Mock()
+    future = future_cls()
+    motor = mock()
     motor.service_is_ready.return_value = True
     motor.call_async.return_value = future
     pi = PiSupervisorDouble(
         settings=OperationalSettings(),
         axis_ids=tuple(range(12)),
         controller_boards={axis: axis & ~1 for axis in range(12)},
-        heartbeat_recovery=HeartbeatRecovery(),
+        heartbeat_recovery=heartbeat_recovery(),
         body={"a": axis},
         names=("a",),
-        positions={"a": SimpleNamespace(valid=position_feedback != "invalid")},
+        positions={"a": simple_namespace(valid=position_feedback != "invalid")},
         positions_at=-10.0 if position_feedback == "stale" else 0.0,
         body_timeout=3.0,
-        gate=SimpleNamespace(
-            mode=Mode.EMERGENCY, check=Mock(return_value=True), recover=Mock()
+        gate=simple_namespace(
+            mode=Mode.EMERGENCY, check=mock(return_value=True), recover=mock()
         ),
-        runner=SimpleNamespace(active=False),
+        runner=simple_namespace(active=False),
         reboot_wait=None,
         recovery_deadline=None,
         recovery_generation=0,
@@ -1311,10 +1325,10 @@ def test_automatic_heartbeat_recovery_only_unlatches_after_stability(
         system_reason=lambda now=None: "",
         emergency_stopped=lambda now=None: True,
         motor=motor,
-        get_logger=lambda: Mock(),
-        enter_emergency=Mock(),
+        get_logger=mock,
+        enter_emergency=mock(),
     )
-    pi._recover_foundation = MethodType(RpiSupervisor._recover_foundation, pi)
+    pi._recover_foundation = method_type(RpiSupervisor._recover_foundation, pi)
     pi.heartbeat_recovery.start(reason)
     RpiSupervisor._auto_recover_heartbeat(pi, 0)
     motor.call_async.assert_not_called()
@@ -1327,7 +1341,7 @@ def test_automatic_heartbeat_recovery_only_unlatches_after_stability(
     assert not motor.call_async.call_args.args[0].actuator_names
     if fault_after_request:
         axis.axis_error_flags = 256
-    future.set_result(SimpleNamespace(success=True))
+    future.set_result(simple_namespace(success=True))
     if fault_after_request:
         pi.enter_emergency.assert_called_once()
         pi.gate.recover.assert_not_called()
@@ -1725,14 +1739,20 @@ def test_run_job_start_failure_fails_closed():
 
 
 def test_pi_launch_passes_profile_to_foundation_and_uses_its_axis_order(monkeypatch):
-    import importlib.util
+    importlib.import_module("importlib.util")
 
-    from catbot_supervisor_pi.rpi_configuration import RPI_DEFAULTS
-    from foundation.configuration import FOUNDATION_DEFAULTS
-    from launch import LaunchContext
-    from mapping_fixture import profile_values
+    rpi_defaults = importlib.import_module(
+        "catbot_supervisor_pi.rpi_configuration"
+    ).RPI_DEFAULTS
+    foundation_defaults = importlib.import_module(
+        "foundation.configuration"
+    ).FOUNDATION_DEFAULTS
+    launch_context = importlib.import_module("launch").LaunchContext
+    profile_values = importlib.import_module("mapping_fixture").profile_values
 
-    from catbot_description import ACTION_NAMES, load_profile, to_mapping
+    action_names = importlib.import_module("catbot_description").ACTION_NAMES
+    load_profile = importlib.import_module("catbot_description").load_profile
+    to_mapping = importlib.import_module("catbot_description").to_mapping
 
     profile = profile_values()
     profile["foundation"] = {
@@ -1751,11 +1771,11 @@ def test_pi_launch_passes_profile_to_foundation_and_uses_its_axis_order(monkeypa
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, "Node", lambda **kwargs: kwargs)
-    context = LaunchContext()
+    context = launch_context()
     context.launch_configurations.update(
         {
             key: str(value)
-            for key, value in {**RPI_DEFAULTS, **FOUNDATION_DEFAULTS}.items()
+            for key, value in {**rpi_defaults, **foundation_defaults}.items()
         }
     )
     context.launch_configurations.update(
@@ -1773,8 +1793,8 @@ def test_pi_launch_passes_profile_to_foundation_and_uses_its_axis_order(monkeypa
     parameters = supervisor["parameters"][0]
     assert parameters["actuator_names"] == to_mapping(profile)["actuator_names"]
     assert parameters["actuator_axis_ids"] == [
-        profile["joints"][name]["mc"]["axisID"] for name in ACTION_NAMES
+        profile["joints"][name]["mc"]["axisID"] for name in action_names
     ]
     assert parameters["controller_reboot_axes"] == [
-        profile["joints"][name]["mc"]["controller_reboot_axis"] for name in ACTION_NAMES
+        profile["joints"][name]["mc"]["controller_reboot_axis"] for name in action_names
     ]

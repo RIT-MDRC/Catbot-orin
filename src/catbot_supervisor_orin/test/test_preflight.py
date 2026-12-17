@@ -1,3 +1,4 @@
+import importlib
 from types import SimpleNamespace
 
 import pytest
@@ -80,7 +81,9 @@ def test_preflight_rejects_temperature_disk_and_unknown():
 
 
 def _lifecycle(**overrides):
-    from catbot_supervisor_orin.preflight import policy_lifecycle
+    policy_lifecycle = importlib.import_module(
+        "catbot_supervisor_orin.preflight"
+    ).policy_lifecycle
 
     state = {
         "present": True,
@@ -173,7 +176,9 @@ def test_policy_pending_restart_counts_as_present_but_not_active():
 
 
 def test_pi_lease_boot_grace():
-    from catbot_supervisor_orin.preflight import pi_lease_lost
+    pi_lease_lost = importlib.import_module(
+        "catbot_supervisor_orin.preflight"
+    ).pi_lease_lost
 
     # Never received: not lost inside the boot grace, lost after it.
     assert not pi_lease_lost(None, 10.0, 0.5, started_at=0.0)
@@ -185,7 +190,9 @@ def test_pi_lease_boot_grace():
 
 
 def test_wait_out_refusal_returns_as_soon_as_the_probe_clears():
-    from catbot_supervisor_orin.preflight import wait_out_refusal
+    wait_out_refusal = importlib.import_module(
+        "catbot_supervisor_orin.preflight"
+    ).wait_out_refusal
 
     clock = {"now": 0.0}
     answers = iter(["busy", "busy", ""])
@@ -200,7 +207,9 @@ def test_wait_out_refusal_returns_as_soon_as_the_probe_clears():
 
 
 def test_wait_out_refusal_surfaces_the_final_refusal_at_the_deadline():
-    from catbot_supervisor_orin.preflight import wait_out_refusal
+    wait_out_refusal = importlib.import_module(
+        "catbot_supervisor_orin.preflight"
+    ).wait_out_refusal
 
     clock = {"now": 0.0}
     calls = {"count": 0}
@@ -231,7 +240,9 @@ def _fault_lifecycle(fault):
 
 
 def test_ground_acquisition_is_named_behind_an_unavailable_stream():
-    from catbot_supervisor_orin.preflight import name_ground_acquisition
+    name_ground_acquisition = importlib.import_module(
+        "catbot_supervisor_orin.preflight"
+    ).name_ground_acquisition
 
     ground = {
         "enabled": True,
@@ -282,14 +293,18 @@ def test_ground_acquisition_is_named_behind_an_unavailable_stream():
     ],
 )
 def test_ground_acquisition_naming_requires_fresh_acquiring_status(ground):
-    from catbot_supervisor_orin.preflight import name_ground_acquisition
+    name_ground_acquisition = importlib.import_module(
+        "catbot_supervisor_orin.preflight"
+    ).name_ground_acquisition
 
     lifecycle = _fault_lifecycle("policy action stream unavailable")
     assert name_ground_acquisition(lifecycle, ground) is lifecycle
 
 
 def test_ground_acquisition_naming_ignores_other_faults():
-    from catbot_supervisor_orin.preflight import name_ground_acquisition
+    name_ground_acquisition = importlib.import_module(
+        "catbot_supervisor_orin.preflight"
+    ).name_ground_acquisition
 
     ground = {
         "enabled": True,
@@ -306,7 +321,9 @@ def test_ground_acquisition_naming_ignores_other_faults():
     [(None, 10, "waiting"), (9, 10, "lost"), (11, 10, "lost"), (9.9, 10, "connected")],
 )
 def test_pi_absence_has_actionable_reason_and_recovery(received, now, state):
-    from catbot_supervisor_orin.preflight import pi_link_status
+    pi_link_status = importlib.import_module(
+        "catbot_supervisor_orin.preflight"
+    ).pi_link_status
 
     status = pi_link_status(received, now, 0.5)
     assert status["state"] == state
@@ -320,7 +337,9 @@ def test_pi_absence_has_actionable_reason_and_recovery(received, now, state):
 
 
 def _auto_start_reason(**overrides):
-    from catbot_supervisor_orin.preflight import recording_auto_start_reason
+    recording_auto_start_reason = importlib.import_module(
+        "catbot_supervisor_orin.preflight"
+    ).recording_auto_start_reason
 
     state = {
         "enabled": True,
@@ -363,12 +382,16 @@ def test_recording_auto_start_attempt_interval_boundary():
 
 
 def test_recording_auto_start_is_the_supervisor_default():
-    from catbot_supervisor_orin.configuration import ORIN_DEFAULTS
+    orin_defaults = importlib.import_module(
+        "catbot_supervisor_orin.configuration"
+    ).ORIN_DEFAULTS
 
-    assert ORIN_DEFAULTS["recording_auto_start"] is True
+    assert orin_defaults["recording_auto_start"] is True
 
 
 def test_future_pi_probe_receipt_does_not_keep_lease_alive():
-    from catbot_supervisor_orin.preflight import pi_lease_lost
+    pi_lease_lost = importlib.import_module(
+        "catbot_supervisor_orin.preflight"
+    ).pi_lease_lost
 
     assert pi_lease_lost(10.1, 10.0, 1.0, started_at=0.0)

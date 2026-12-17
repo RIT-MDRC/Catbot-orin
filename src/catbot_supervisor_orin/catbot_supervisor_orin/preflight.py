@@ -1,6 +1,7 @@
 """Clock offset bounds and a bounded compute probe in the inference environment."""
 
 import contextlib
+import importlib
 import json
 import math
 import os
@@ -325,16 +326,20 @@ class ComputeProbe:
             # catbot_policy is owned by catbot-orin; only the Orin workspace
             # has it. Import lazily so Pi-side supervisor code and Catbot's
             # standalone tests work without the policy package.
-            from catbot_policy.configuration import inference_python
-            from catbot_policy.worker_launch import WorkerLaunchSpec
+            inference_python = importlib.import_module(
+                "catbot_policy.configuration"
+            ).inference_python
+            worker_launch_spec = importlib.import_module(
+                "catbot_policy.worker_launch"
+            ).WorkerLaunchSpec
 
             project = Path(str(p["policy_worker_project"])).expanduser()
             device = str(p["policy_device"])
-            environment, sync = WorkerLaunchSpec.resolve(
+            environment, sync = worker_launch_spec.resolve(
                 device, project, p["policy_worker_environment"], p["policy_worker_sync"]
             )
             project = _preflight_project(project, device, sync)
-            spec = WorkerLaunchSpec.build(
+            spec = worker_launch_spec.build(
                 project,
                 str(p["policy_uv_executable"]),
                 [

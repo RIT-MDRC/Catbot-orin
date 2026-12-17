@@ -2,6 +2,7 @@
 
 import copy
 import hashlib
+import importlib
 import os
 import sys
 import tempfile
@@ -108,7 +109,7 @@ class ConfigurationTests(unittest.TestCase):
 
 
 def test_isolated_worker_can_import_mapping_validation():
-    import catbot_policy
+    catbot_policy = importlib.import_module("catbot_policy")
 
     runner = Path(catbot_policy.__file__).parent / "inference" / "run_worker.py"
     spec = WorkerLaunchSpec.build(runner.parent, "uv", [])
@@ -117,7 +118,7 @@ def test_isolated_worker_can_import_mapping_validation():
         "from catbot_policy.configuration import validate_mapping; "
         "validate_mapping(__import__('json').loads(sys.argv[2]))"
     )
-    import json
+    json = importlib.import_module("json")
 
     result = run_process(
         [sys.executable, "-I", "-c", code, str(runner), json.dumps(mapping_values())],

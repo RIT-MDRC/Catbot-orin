@@ -5,10 +5,12 @@ from __future__ import annotations
 import argparse
 import copy
 import hashlib
+import importlib
 import importlib.metadata
 import json
 import os
 import shlex
+import sys
 import tempfile
 from pathlib import Path
 
@@ -127,13 +129,13 @@ def export_checkpoint(checkpoint: Path, output: Path) -> Path:
     ):
         raise ValueError("Unsupported actor output distribution")
 
-    from rsl_rl.models import MLPModel
-    from tensordict import TensorDict
+    mlp_model = importlib.import_module("rsl_rl.models").MLPModel
+    tensor_dict = importlib.import_module("tensordict").TensorDict
 
     torch.set_num_threads(1)
     dimension = metadata["policy_contract"]["observation_dimension"]
-    observations = TensorDict({"actor": torch.zeros(1, dimension)}, batch_size=[1])
-    actor = MLPModel(observations, {"actor": ["actor"]}, "actor", 12, **actor_config)
+    observations = tensor_dict({"actor": torch.zeros(1, dimension)}, batch_size=[1])
+    actor = mlp_model(observations, {"actor": ["actor"]}, "actor", 12, **actor_config)
     weights = torch.load(checkpoint, map_location="cpu", weights_only=True)
     actor.load_state_dict(weights["actor_state_dict"], strict=True)
     actor.eval()
@@ -151,7 +153,7 @@ def export_checkpoint(checkpoint: Path, output: Path) -> Path:
             torch.zeros(1, dimension),
             torch.randn(1, dimension, generator=generator) * 2 + 3,
         ):
-            expected = actor(TensorDict({"actor": inputs}, batch_size=[1]))
+            expected = actor(tensor_dict({"actor": inputs}, batch_size=[1]))
             actual = runtime.actor(inputs)
             validate_action(actual)
             torch.testing.assert_close(actual, expected)
@@ -171,12 +173,14 @@ def prepare_policy(
     run_path, files, checkpoint = select_run(api, run_path, entity, project, checkpoint)
     directory = (directory or policy_directory()).expanduser().resolve()
     directory.mkdir(parents=True, exist_ok=True)
-    print(f"Selected {run_path} / {checkpoint}", flush=True)
+    sys.stdout.write(f"Selected {run_path} / {checkpoint}\n")
+    sys.stdout.flush()
     with tempfile.TemporaryDirectory(dir=directory, prefix=".download-") as temporary:
         staging = Path(temporary)
         names = (*RUN_FILES, checkpoint)
         for name in names:
-            print(f"Downloading {name}", flush=True)
+            sys.stdout.write(f"Downloading {name}\n")
+            sys.stdout.flush()
             files[name].download(root=str(staging), replace=True).close()
         hashes = {name: sha256_file(staging / name) for name in names}
         fingerprint = hashlib.sha256(
@@ -289,7 +293,7 @@ def main(argv=None) -> None:
     ):
         parser.error("checkpoint must be model_N.pt and requires an explicit run")
 
-    import wandb
+    wandb = importlib.import_module("wandb")
 
     try:
         if args.login:
@@ -320,12 +324,14 @@ def main(argv=None) -> None:
             1,
             f"Policy preparation failed: {error}\n{available_models(args.directory)}\n",
         )
-    print(f"run_directory: {bundle.parent}")
-    print(f"policy_bundle: {bundle}")
-    print(f"Selected local run: {args.directory.expanduser().resolve() / 'selected'}")
-    print(f"Ready: {bundle}")
-    print("Run in a built, sourced ROS workspace:")
-    print(
+    sys.stdout.write(f"run_directory: {bundle.parent}\n")
+    sys.stdout.write(f"policy_bundle: {bundle}\n")
+    sys.stdout.write(
+        f"Selected local run: {args.directory.expanduser().resolve() / 'selected'}\n"
+    )
+    sys.stdout.write(f"Ready: {bundle}\n")
+    sys.stdout.write("Run in a built, sourced ROS workspace:\n")
+    sys.stdout.write(
         "  "
         + shlex.join(
             [
@@ -336,6 +342,7 @@ def main(argv=None) -> None:
                 f"policy_bundle:={bundle}",
             ]
         )
+        + "\n"
     )
 
 

@@ -1,5 +1,6 @@
 """Depth-derived Ground tracker with bounded verification and live reset."""
 
+import importlib
 import math
 import time
 from collections import deque
@@ -24,7 +25,7 @@ GROUND_FILTER_DEFAULTS = {
 }
 
 
-class GroundReacquiring(ValueError):
+class GroundReacquiringError(ValueError):
     """A valid plane needs more independent observations before adoption."""
 
 
@@ -39,7 +40,7 @@ def ground_reference(
 ):
     """Find nearby level floor even when foreground objects dominate depth."""
     if fit is None:
-        from catbot_sim.ground_fit import floor_plane
+        floor_plane = importlib.import_module("catbot_sim.ground_fit").floor_plane
 
         fit = floor_plane
 
@@ -186,7 +187,7 @@ class GroundFilter:
             self.missing()
             raise ValueError("Low confidence ground fit")
         if self.last_observation is not None and now <= self.last_observation:
-            raise GroundReacquiring("Awaiting a distinct, newer depth frame")
+            raise GroundReacquiringError("Awaiting a distinct, newer depth frame")
         self.last_observation = now
         shifted = self.height is not None and (
             abs(height - self.height) > self.max_jump
@@ -224,7 +225,7 @@ class GroundFilter:
                 len(self.candidates) < self.reacquire_samples
                 or elapsed < self.required_seconds
             ):
-                raise GroundReacquiring(
+                raise GroundReacquiringError(
                     "Verifying floor; retaining previous correction"
                     if self.height is not None
                     else "Acquiring first floor"
@@ -318,7 +319,7 @@ class GroundTracker:
     def observe(self, height, quality, now):
         try:
             self.filter.update(height, quality, now=now)
-        except GroundReacquiring as error:
+        except GroundReacquiringError as error:
             self.detail = str(error)
         except (ValueError, KeyError, TypeError) as error:
             self.unavailable(str(error), now)

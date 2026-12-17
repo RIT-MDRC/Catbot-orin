@@ -22,7 +22,7 @@ def pose():
     )
 
 
-class FutureExtrapolation(RuntimeError):
+class FutureExtrapolationError(RuntimeError):
     pass
 
 
@@ -57,7 +57,7 @@ def inputs(monkeypatch):
     module(
         "tf2_ros",
         Buffer=Mock(),
-        ExtrapolationException=FutureExtrapolation,
+        ExtrapolationException=FutureExtrapolationError,
         StaticTransformBroadcaster=Mock(),
         TransformException=RuntimeError,
         TransformListener=Mock(),
@@ -162,7 +162,7 @@ def failed(inputs, error, *, generation=0, observed=99.9):
 def test_future_extrapolation_skips_frame_without_unavailable(inputs):
     failed(
         inputs,
-        FutureExtrapolation(
+        FutureExtrapolationError(
             "Lookup would require extrapolation into the future. "
             "Requested time 100 but the latest data is at time 99"
         ),
@@ -181,7 +181,7 @@ def test_future_extrapolation_skips_frame_without_unavailable(inputs):
 def test_past_extrapolation_still_reports_unavailable(inputs):
     failed(
         inputs,
-        FutureExtrapolation(
+        FutureExtrapolationError(
             "Lookup would require extrapolation into the past. "
             "Requested time 90 but the earliest data is at time 99"
         ),

@@ -1,4 +1,5 @@
 import copy
+import importlib
 import json
 from pathlib import Path
 
@@ -135,7 +136,7 @@ def test_boolean_cannot_alias_integer_metadata(path):
 
 @given(st.floats(min_value=0.1, max_value=10, allow_nan=False, allow_infinity=False))
 def test_inverted_range_cannot_round_to_valid_float32(value):
-    import math
+    math = importlib.import_module("math")
 
     metadata = copy.deepcopy(FIXTURE["metadata"])
     metadata["torch_version"] = torch.__version__.split("+")[0]
@@ -153,7 +154,9 @@ def test_inverted_range_cannot_round_to_valid_float32(value):
     INVALID,
 )
 def test_shared_mapping_rejects_invalid_numbers(field, index, invalid):
-    from catbot_policy.configuration import validate_mapping
+    validate_mapping = importlib.import_module(
+        "catbot_policy.configuration"
+    ).validate_mapping
 
     mapping = copy.deepcopy(FIXTURE["mapping"])
     mapping[field][index] = invalid

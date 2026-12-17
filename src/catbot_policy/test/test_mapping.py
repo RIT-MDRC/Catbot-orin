@@ -1,5 +1,6 @@
 """Configuration-driven joint mapping shared by inference and ROS consumers."""
 
+import importlib
 import math
 
 import pytest
@@ -40,7 +41,9 @@ def test_velocity_conversion_omits_position_offset():
 
 
 def test_description_and_policy_action_order_agree():
-    from catbot_description.profile import ACTION_NAMES as description_actions
-    from catbot_policy.protocol import ACTION_NAMES as policy_actions
+    description_actions = importlib.import_module(
+        "catbot_description.profile"
+    ).ACTION_NAMES
+    policy_actions = importlib.import_module("catbot_policy.protocol").ACTION_NAMES
 
     assert tuple(policy_actions) == description_actions

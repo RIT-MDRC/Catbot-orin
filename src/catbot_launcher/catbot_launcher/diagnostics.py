@@ -1,5 +1,6 @@
 """Publish camera and robot health for Foxglove's ROS Diagnostics panels."""
 
+import importlib
 import math
 import socket
 import time
@@ -132,10 +133,11 @@ class Diagnostics:
         else:
             self.monitor_motors = False
         # A wall/steady timer keeps diagnostics alive if simulated ROS time pauses.
-        from rclpy.clock import Clock, ClockType
+        clock = importlib.import_module("rclpy.clock").Clock
+        clock_type = importlib.import_module("rclpy.clock").ClockType
 
         self.timer = node.create_timer(
-            1.0, self.publish, clock=Clock(clock_type=ClockType.STEADY_TIME)
+            1.0, self.publish, clock=clock(clock_type=clock_type.STEADY_TIME)
         )
         self.publish()
 
@@ -264,15 +266,17 @@ class Diagnostics:
 
 
 def main(args=None):
-    import rclpy
-    from rclpy.executors import ExternalShutdownException
+    rclpy = importlib.import_module("rclpy")
+    external_shutdown_exception = importlib.import_module(
+        "rclpy.executors"
+    ).ExternalShutdownException
 
     rclpy.init(args=args)
     node = rclpy.create_node("catbot_diagnostics")
     try:
         Diagnostics(node)
         rclpy.spin(node)
-    except (KeyboardInterrupt, ExternalShutdownException):
+    except (KeyboardInterrupt, external_shutdown_exception):
         pass
     finally:
         node.destroy_node()

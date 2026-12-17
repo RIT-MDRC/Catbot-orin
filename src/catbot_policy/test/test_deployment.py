@@ -2,6 +2,7 @@
 
 import copy
 import hashlib
+import importlib
 import importlib.util
 import io
 import json
@@ -155,8 +156,8 @@ class SelectionTests(unittest.TestCase):
 )
 class DeploymentTests(unittest.TestCase):
     def setUp(self):
-        from rsl_rl.models import MLPModel
-        from tensordict import TensorDict
+        mlp_model = importlib.import_module("rsl_rl.models").MLPModel
+        tensor_dict = importlib.import_module("tensordict").TensorDict
 
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -187,8 +188,8 @@ class DeploymentTests(unittest.TestCase):
         samples = (
             torch.randn(128, 90, generator=torch.Generator().manual_seed(7)) * 2 + 3
         )
-        observations = TensorDict({"actor": samples}, batch_size=[128])
-        self.actor = MLPModel(
+        observations = tensor_dict({"actor": samples}, batch_size=[128])
+        self.actor = mlp_model(
             observations, {"actor": ["actor"]}, "actor", 12, **options
         )
         self.actor.train()
@@ -227,7 +228,7 @@ class DeploymentTests(unittest.TestCase):
         return prepare_policy(self.api, directory=self.cache)
 
     def test_download_export_runtime_parity_with_learned_normalization(self):
-        from tensordict import TensorDict
+        tensor_dict = importlib.import_module("tensordict").TensorDict
 
         bundle = self.prepare()
         runtime = PolicyRuntime(bundle)
@@ -236,7 +237,7 @@ class DeploymentTests(unittest.TestCase):
         self.assertTrue((bundle.parent / self.checkpoint.name).is_file())
         inputs = torch.randn(1, 90) * 2 + 3
         with torch.inference_mode():
-            expected = self.actor(TensorDict({"actor": inputs}, batch_size=[1]))
+            expected = self.actor(tensor_dict({"actor": inputs}, batch_size=[1]))
             torch.testing.assert_close(runtime.actor(inputs), expected)
             self.assertFalse(
                 torch.allclose(runtime.actor(inputs), self.actor.mlp(inputs))
@@ -246,8 +247,8 @@ class DeploymentTests(unittest.TestCase):
         self.assertEqual(source["checkpoint"], "model_100.pt")
 
     def test_version6_export_keeps_124_input_normalization_and_actor_parity(self):
-        from rsl_rl.models import MLPModel
-        from tensordict import TensorDict
+        mlp_model = importlib.import_module("rsl_rl.models").MLPModel
+        tensor_dict = importlib.import_module("tensordict").TensorDict
 
         contract = self.manifest["policy_contract"]
         contract["version"] = 6
@@ -259,8 +260,8 @@ class DeploymentTests(unittest.TestCase):
         samples = (
             torch.randn(128, 124, generator=torch.Generator().manual_seed(4)) * 3 + 2
         )
-        observations = TensorDict({"actor": samples}, batch_size=[128])
-        actor = MLPModel(observations, {"actor": ["actor"]}, "actor", 12, **options)
+        observations = tensor_dict({"actor": samples}, batch_size=[128])
+        actor = mlp_model(observations, {"actor": ["actor"]}, "actor", 12, **options)
         actor.train()
         actor.update_normalization(observations)
         actor.eval()
@@ -269,7 +270,7 @@ class DeploymentTests(unittest.TestCase):
         runtime = PolicyRuntime(bundle)
         with torch.inference_mode():
             inputs = samples[:1]
-            expected = actor(TensorDict({"actor": inputs}, batch_size=[1]))
+            expected = actor(tensor_dict({"actor": inputs}, batch_size=[1]))
             torch.testing.assert_close(runtime.actor(inputs), expected)
         self.assertEqual(runtime.observation_dimension, 124)
 

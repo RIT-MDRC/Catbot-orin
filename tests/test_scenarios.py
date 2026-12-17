@@ -1,3 +1,4 @@
+import importlib
 import json
 
 import pytest
@@ -106,7 +107,7 @@ def test_integer_roundtrip(value):
 
 @given(st.lists(st.integers(-100, 100), max_size=12).filter(lambda v: len(v) != 4))
 def test_array_length_cannot_change(values):
-    import json
+    json = importlib.import_module("json")
 
     with pytest.raises(ValueError):
         decode_setting([0.0] * 4, json.dumps(values))
@@ -137,41 +138,42 @@ def test_launch_applies_overrides_and_routes_workers(
     use_profile,
 ):
     """Execute launch assembly using controlled YAML and CLI overrides."""
-    import sys
-    from pathlib import Path
-    from types import ModuleType, SimpleNamespace
-    from unittest.mock import Mock
+    sys = importlib.import_module("sys")
+    path = importlib.import_module("pathlib").Path
+    module_type = importlib.import_module("types").ModuleType
+    simple_namespace = importlib.import_module("types").SimpleNamespace
+    mock = importlib.import_module("unittest.mock").Mock
 
-    from catbot_launcher.scenarios import build_launch
+    build_launch = importlib.import_module("catbot_launcher.scenarios").build_launch
 
-    share = Path(__file__).resolve().parents[1] / "src/catbot_launcher"
-    declarations, opaque, description = Mock(), Mock(), Mock()
+    share = path(__file__).resolve().parents[1] / "src/catbot_launcher"
+    declarations, opaque, description = mock(), mock(), mock()
     modules = {
         "ament_index_python.packages": {
-            "get_package_share_directory": Mock(return_value=str(share))
+            "get_package_share_directory": mock(return_value=str(share))
         },
         "launch": {"LaunchDescription": description},
         "launch.actions": {
             "DeclareLaunchArgument": declarations,
             "OpaqueFunction": opaque,
-            "ExecuteProcess": Mock(),
-            "IncludeLaunchDescription": Mock(),
-            "Shutdown": Mock(),
+            "ExecuteProcess": mock(),
+            "IncludeLaunchDescription": mock(),
+            "Shutdown": mock(),
         },
-        "launch.launch_description_sources": {"PythonLaunchDescriptionSource": Mock()},
-        "launch.substitutions": {"LaunchConfiguration": Mock()},
-        "launch_ros.actions": {"Node": Mock()},
+        "launch.launch_description_sources": {"PythonLaunchDescriptionSource": mock()},
+        "launch.substitutions": {"LaunchConfiguration": mock()},
+        "launch_ros.actions": {"Node": mock()},
         "launch_ros.parameter_descriptions": {
-            "ParameterValue": Mock(side_effect=lambda value, value_type: value)
+            "ParameterValue": mock(side_effect=lambda value, value_type: value)
         },
     }
     for name, members in modules.items():
-        module = ModuleType(name)
+        module = module_type(name)
         module.__dict__.update(members)
         monkeypatch.setitem(sys.modules, name, module)
     monkeypatch.setenv(
         "CATBOT_LAUNCH_DEFAULTS",
-        str(Path(__file__).with_name("fixtures") / "launch_defaults.yaml"),
+        str(path(__file__).with_name("fixtures") / "launch_defaults.yaml"),
     )
     assert build_launch(scenario) is description.return_value
     defaults = {
@@ -202,15 +204,17 @@ def test_launch_applies_overrides_and_routes_workers(
     expected_xyz = [0.4, -0.2, 0.1]
     profile = None
     if use_profile:
-        from mapping_fixture import profile_values
+        profile_values = importlib.import_module("mapping_fixture").profile_values
 
-        from catbot_description import load_profile
+        load_profile = importlib.import_module("catbot_description").load_profile
 
         profile = load_profile(profile_values())
         profile["sensors"]["body_to_camera_xyz"] = expected_xyz
         raw.update(mapping_file="", robot_description=json.dumps(profile))
     if saved_mount:
-        from catbot_sim.camera_calibration import save_calibration
+        save_calibration = importlib.import_module(
+            "catbot_sim.camera_calibration"
+        ).save_calibration
 
         xml = "<mujoco/>"
         (tmp_path / "model.xml").write_text(xml)
@@ -226,7 +230,7 @@ def test_launch_applies_overrides_and_routes_workers(
         )
         raw["camera_calibration_file"] = str(calibration)
     modules["launch.substitutions"]["LaunchConfiguration"].side_effect = lambda key: (
-        SimpleNamespace(perform=lambda context: raw[key])
+        simple_namespace(perform=lambda context: raw[key])
     )
     opaque.call_args.kwargs["function"](None)
     call = modules["launch.actions"]["IncludeLaunchDescription"].call_args

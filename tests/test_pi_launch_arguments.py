@@ -1,6 +1,7 @@
 """Pi defaults live on the Pi; Orin forwards explicit overrides only."""
 
 import ast
+import importlib
 from pathlib import Path
 
 import pytest
@@ -40,12 +41,16 @@ def test_name_contract_has_no_duplicates_or_removed_gain_settings():
     reason="test-only Catbot checkout absent",
 )
 def test_name_contract_matches_pi_launch_argument_names():
-    from catbot_supervisor_pi.rpi_configuration import RPI_DEFAULTS
-    from foundation.configuration import FOUNDATION_DEFAULTS
+    rpi_defaults = importlib.import_module(
+        "catbot_supervisor_pi.rpi_configuration"
+    ).RPI_DEFAULTS
+    foundation_defaults = importlib.import_module(
+        "foundation.configuration"
+    ).FOUNDATION_DEFAULTS
 
     owner_names = {
-        *RPI_DEFAULTS,
-        *FOUNDATION_DEFAULTS,
+        *rpi_defaults,
+        *foundation_defaults,
         "hardware_config_file",
         "protocol_config_file",
     }

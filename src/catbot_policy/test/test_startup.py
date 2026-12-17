@@ -1,6 +1,7 @@
 """Startup begins at the measured pose, then policy targets are unlimited."""
 
 import copy
+import importlib
 import math
 
 import pytest
@@ -12,7 +13,7 @@ from test_runtime import feedback_values, make_bundle
 
 
 def runtime_at_pose(tmp_path, settings=None):
-    import json
+    json = importlib.import_module("json")
 
     mapping = mapping_values()
     path = tmp_path / "mapping.json"

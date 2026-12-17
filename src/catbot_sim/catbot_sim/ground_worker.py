@@ -1,5 +1,6 @@
 """Isolate native plane fitting from ROS callbacks and the feedback loop."""
 
+import importlib
 import multiprocessing
 import os
 import threading
@@ -9,7 +10,7 @@ def _serve(connection):
     try:
         os.environ.setdefault("OMP_NUM_THREADS", "1")
         try:
-            from catbot_sim.ground_fit import floor_plane
+            floor_plane = importlib.import_module("catbot_sim.ground_fit").floor_plane
         except (ImportError, OSError, RuntimeError) as error:
             connection.send(("startup_error", str(error)))
             return

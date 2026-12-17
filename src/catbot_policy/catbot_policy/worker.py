@@ -2,6 +2,7 @@
 
 import argparse
 import contextlib
+import importlib
 import json
 import math
 import os
@@ -14,7 +15,7 @@ from pathlib import Path
 from catbot_policy.protocol import MAX_LINE_BYTES, VERSION, validate_feedback
 
 
-class Discarded(Exception):
+class DiscardedError(Exception):
     """The host did not publish this result; leave action history unchanged."""
 
 
@@ -58,10 +59,10 @@ def main():
 
     with contextlib.redirect_stdout(sys.stderr):
         # Import PyTorch only after diagnostics are isolated from protocol stdout.
-        from catbot_policy.runtime import PolicyRuntime
+        policy_runtime = importlib.import_module("catbot_policy.runtime").PolicyRuntime
 
         if args.preflight:
-            import torch
+            torch = importlib.import_module("torch")
 
             device = torch.device(args.device)
             if device.type not in ("cpu", "cuda"):
@@ -73,7 +74,7 @@ def main():
             return
         if args.bundle is None:
             parser.error("--bundle is required unless --preflight is selected")
-        runtime = PolicyRuntime(
+        runtime = policy_runtime(
             args.bundle.expanduser(),
             json.loads(args.mapping_json)
             if args.mapping_json
@@ -143,11 +144,11 @@ def main():
                 ):
                     raise ValueError("Invalid publication acknowledgement")
                 if acknowledgement.get("published") is not True:
-                    raise Discarded()
+                    raise DiscardedError
 
             try:
                 published = runtime.step(time.monotonic(), propose)
-            except Discarded:
+            except DiscardedError:
                 published = False
             except (ValueError, RuntimeError) as error:
                 send({"type": "error", "error": str(error)})

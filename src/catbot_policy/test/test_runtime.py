@@ -1,6 +1,7 @@
 """Hardware-free inference, contract, feedback, and actuator mapping checks."""
 
 import hashlib
+import importlib
 import json
 import math
 import sys
@@ -408,7 +409,9 @@ class HardwareActor(torch.nn.Module):
 def test_conditioned_actor_receives_hardware_after_unchanged_base_observations(
     tmp_path,
 ):
-    from catbot_policy.protocol import validate_feedback
+    validate_feedback = importlib.import_module(
+        "catbot_policy.protocol"
+    ).validate_feedback
 
     bundle = make_bundle(tmp_path)
     metadata = json.loads((bundle / "policy.json").read_text())
@@ -427,7 +430,7 @@ def test_conditioned_actor_receives_hardware_after_unchanged_base_observations(
     (bundle / "policy.json").write_text(json.dumps(metadata))
     runtime = PolicyRuntime(bundle, mapping=write_mapping(tmp_path))
     feedback = feedback_values()
-    import pytest
+    pytest = importlib.import_module("pytest")
 
     with pytest.raises(ValueError, match="hardware"):
         runtime.update_feedback(feedback, 0)

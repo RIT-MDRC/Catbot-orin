@@ -1,3 +1,4 @@
+import importlib
 import json
 from pathlib import Path
 
@@ -44,9 +45,7 @@ def test_configuration_preserves_settings(parameters, backend):
         command_timeout_seconds=0.9,
         startup_timeout=45.0,
     )
-    config = BridgeConfig.from_parameters(
-        lambda name, default: parameters.get(name, default)
-    )
+    config = BridgeConfig.from_parameters(parameters.get)
     assert config.backend == backend
     assert config.repository == Path(parameters["rollout_repository"]).resolve()
     assert config.run == Path(parameters["run_directory"]).resolve()
@@ -75,9 +74,7 @@ def test_configuration_preserves_settings(parameters, backend):
 def test_invalid_backend(parameters):
     parameters["backend"] = "invalid"
     with pytest.raises(ValueError, match="backend"):
-        BridgeConfig.from_parameters(
-            lambda name, default: parameters.get(name, default)
-        )
+        BridgeConfig.from_parameters(parameters.get)
 
 
 @pytest.mark.parametrize(
@@ -94,18 +91,14 @@ def test_invalid_backend(parameters):
 def test_invalid_timing(parameters, key, value):
     parameters[key] = value
     with pytest.raises(ValueError, match="positive and finite"):
-        BridgeConfig.from_parameters(
-            lambda name, default: parameters.get(name, default)
-        )
+        BridgeConfig.from_parameters(parameters.get)
 
 
 @pytest.mark.parametrize("missing", ["pyproject.toml", "src/catbot_rollout/worker.py"])
 def test_uninitialized_repository(parameters, missing):
     (Path(parameters["rollout_repository"]) / missing).unlink()
     with pytest.raises(ValueError, match="initialized"):
-        BridgeConfig.from_parameters(
-            lambda name, default: parameters.get(name, default)
-        )
+        BridgeConfig.from_parameters(parameters.get)
 
 
 def test_invalid_mapping(parameters):
@@ -114,18 +107,17 @@ def test_invalid_mapping(parameters):
     mapping["signs"] = [0] * 12
     mapping_file.write_text(json.dumps(mapping))
     with pytest.raises(ValueError):
-        BridgeConfig.from_parameters(
-            lambda name, default: parameters.get(name, default)
-        )
+        BridgeConfig.from_parameters(parameters.get)
 
 
 @pytest.mark.parametrize("transport", ["file", "resolved"])
 def test_profile_mapping_and_calibration_are_resolved_before_startup(
     parameters, transport, tmp_path
 ):
-    from mapping_fixture import profile_values
+    profile_values = importlib.import_module("mapping_fixture").profile_values
 
-    from catbot_description import load_profile, profile_hash
+    load_profile = importlib.import_module("catbot_description").load_profile
+    profile_hash = importlib.import_module("catbot_description").profile_hash
 
     design = profile_values()
     design["joints"]["fl_hip_abduction"]["model_offset_deg"] = 23
@@ -137,9 +129,7 @@ def test_profile_mapping_and_calibration_are_resolved_before_startup(
         parameters["robot_profile"] = str(path)
     else:
         parameters["robot_description"] = json.dumps(load_profile(design))
-    config = BridgeConfig.from_parameters(
-        lambda name, default: parameters.get(name, default)
-    )
+    config = BridgeConfig.from_parameters(parameters.get)
     assert config.mapping["offsets_degrees"][0] == 23
     assert config.description["sensors"]["body_to_camera_xyz"] == [0.3, -0.2, 0.1]
     assert config.description_sha256 == profile_hash(load_profile(design))
@@ -148,6 +138,4 @@ def test_profile_mapping_and_calibration_are_resolved_before_startup(
 def test_mapping_cannot_compete_with_profile(parameters):
     parameters["robot_profile"] = "default"
     with pytest.raises(ValueError, match="cannot override"):
-        BridgeConfig.from_parameters(
-            lambda name, default: parameters.get(name, default)
-        )
+        BridgeConfig.from_parameters(parameters.get)

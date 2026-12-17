@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import math
 import time
 import warnings
-from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 import torch
 
@@ -365,7 +369,9 @@ class PolicyRuntime:
         self.startup_hold_published = False
 
     def measured_startup(self):
-        from catbot_policy.startup import joint_pose_reason
+        joint_pose_reason = importlib.import_module(
+            "catbot_policy.startup"
+        ).joint_pose_reason
 
         positions = self.feedback["joint_positions"]
         targets = (

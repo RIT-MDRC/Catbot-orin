@@ -218,7 +218,7 @@ def policy_step():
         get_clock=lambda: SimpleNamespace(
             now=lambda: SimpleNamespace(to_msg=lambda: "stamp")
         ),
-        get_logger=lambda: Mock(),
+        get_logger=Mock,
     )
 
     def loop():
