@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from catbot_policy.rollout_setup import find_rollout_repository, prepare_rollout
 
 
@@ -33,7 +34,7 @@ class RolloutSetupTests(unittest.TestCase):
 
     def test_workspace_discovery_and_isolated_environment(self):
         with patch("pathlib.Path.cwd", return_value=self.root):
-            self.assertEqual(find_rollout_repository(), self.repository)
+            assert find_rollout_repository() == self.repository
         with (
             patch.dict(
                 os.environ,
@@ -46,18 +47,14 @@ class RolloutSetupTests(unittest.TestCase):
             patch("catbot_policy.rollout_setup.subprocess.run") as run,
         ):
             prepare_rollout(self.repository, self.root)
-        self.assertIn("b" * 40, self.project.read_text())
-        self.assertEqual(run.call_count, 3)
+        assert "b" * 40 in self.project.read_text()
+        assert run.call_count == 3
         for call in run.call_args_list:
             env = call.kwargs["env"]
-            self.assertEqual(
-                env["UV_PROJECT_ENVIRONMENT"], str(self.repository / ".venv")
-            )
-            self.assertNotIn("VIRTUAL_ENV", env)
-            self.assertNotIn("PYTHONPATH", env)
-        self.assertEqual(
-            run.call_args.args[0][0], str(self.repository / ".venv/bin/python")
-        )
+            assert env["UV_PROJECT_ENVIRONMENT"] == str(self.repository / ".venv")
+            assert "VIRTUAL_ENV" not in env
+            assert "PYTHONPATH" not in env
+        assert run.call_args.args[0][0] == str(self.repository / ".venv/bin/python")
 
     def test_failures_restore_dependency_files(self):
         for failed_step in range(3):
@@ -76,15 +73,15 @@ class RolloutSetupTests(unittest.TestCase):
                         "catbot_policy.rollout_setup.subprocess.run",
                         side_effect=execute,
                     ),
-                    self.assertRaisesRegex(RuntimeError, "policy selection unchanged"),
+                    pytest.raises(RuntimeError, match="policy selection unchanged"),
                 ):
                     prepare_rollout(self.repository, self.root)
-                self.assertEqual(self.project.read_bytes(), project)
-                self.assertEqual(self.lock.read_text(), "original lock")
+                assert self.project.read_bytes() == project
+                assert self.lock.read_text() == "original lock"
 
     def test_invalid_revision_never_runs_uv(self):
         self.manifest.write_text(json.dumps({"git_revision": "main"}))
         with patch("catbot_policy.rollout_setup.subprocess.run") as run:
-            with self.assertRaisesRegex(ValueError, "full git_revision"):
+            with pytest.raises(ValueError, match="full git_revision"):
                 prepare_rollout(self.repository, self.root)
             run.assert_not_called()

@@ -22,7 +22,8 @@ from hypothesis import strategies as st
 )
 def test_decode(original, text, expected):
     result = decode_setting(original, text)
-    assert result == expected and type(result) is type(expected)
+    assert result == expected
+    assert type(result) is type(expected)
 
 
 @pytest.mark.parametrize(
@@ -39,7 +40,7 @@ def test_decode(original, text, expected):
     ],
 )
 def test_invalid_decode(original, text, error):
-    with pytest.raises(error):
+    with pytest.raises(error, match=r"launch options|launch default"):
         decode_setting(original, text)
 
 
@@ -58,7 +59,7 @@ def test_worker_options(device, env, sync, expected):
 
 @pytest.mark.parametrize("sync", ["invalid", 0, None])
 def test_invalid_worker_options(sync):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Worker sync options"):
         worker_environment_options("cpu", "/worker", "", sync)
 
 
@@ -93,7 +94,10 @@ def test_cycle_and_unknown_template(raw):
     st.sampled_from(["true", "false", ".nan", ".inf", "-.inf", "null"]),
 )
 def test_numeric_settings_never_accept_invalid_scalars(original, invalid):
-    with pytest.raises(ValueError):
+    with pytest.raises(
+        ValueError,
+        match=r"Numeric launch options|Array launch options|Integer launch options",
+    ):
         decode_setting(
             original, "[" + invalid + "]" if isinstance(original, list) else invalid
         )
@@ -108,12 +112,12 @@ def test_integer_roundtrip(value):
 def test_array_length_cannot_change(values):
     import json
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Array launch options"):
         decode_setting([0.0] * 4, json.dumps(values))
 
 
 @pytest.mark.parametrize(
-    "scenario,camera,monitor_camera,motors,start_pi",
+    ("scenario", "camera", "monitor_camera", "motors", "start_pi"),
     [
         ("simulation_orin", "auto", "false", "false", False),
         ("simulation_orin", "auto", "false", "false", True),

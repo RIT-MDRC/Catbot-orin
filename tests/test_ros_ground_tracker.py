@@ -208,7 +208,8 @@ def test_reset_and_obstruction_gate_cmd_without_interrupting_feedback(tmp_path):
         assert reports[-1]["state"] == "resetting"
         assert reports[-1]["ground_world_z"] == pytest.approx(-0.4, abs=1e-6)
         assert reports[-1]["using_previous_correction"]
-        assert effective[-1] == 0 and len(feedback) > feedback_start + 10
+        assert effective[-1] == 0
+        assert len(feedback) > feedback_start + 10
         frozen_stamp = None
         until(active)
         for_seconds(0.1)
@@ -222,7 +223,8 @@ def test_reset_and_obstruction_gate_cmd_without_interrupting_feedback(tmp_path):
         until(
             lambda: any(msg.level == 40 and "Ground tracker" in msg.msg for msg in logs)
         )
-        assert reports[-1]["operator_cmd_overridden"] and effective[-1] == 0
+        assert reports[-1]["operator_cmd_overridden"]
+        assert effective[-1] == 0
         assert reports[-1]["ground_world_z"] == pytest.approx(-0.4, abs=1e-6)
         for_seconds(0.6)
         episode_logs = [
@@ -231,7 +233,8 @@ def test_reset_and_obstruction_gate_cmd_without_interrupting_feedback(tmp_path):
         assert [msg.level for msg in episode_logs] == [30, 40]
         distance = 0.4
         until(active)
-        assert effective[-1] == 0 and reports[-1]["error"] == ""
+        assert effective[-1] == 0
+        assert reports[-1]["error"] == ""
         send_cmd(-0.2)
         until(lambda: effective[-1] == pytest.approx(-0.2))
         assert references[-1] == pytest.approx(-0.4, abs=1e-6)

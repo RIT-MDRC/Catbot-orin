@@ -8,6 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import pytest
 from catbot_policy.artifacts import (
     DEFAULT_ENTITY,
     checkpoint_name,
@@ -51,14 +52,14 @@ class ArtifactTests(unittest.TestCase):
             older = model(9)
             newer = model(19999)
             (cache / "selected").symlink_to(older, target_is_directory=True)
-            self.assertEqual(resolve_downloaded(cache), older)
-            self.assertEqual(resolve_downloaded(cache, "ow4nsasy"), newer)
-            self.assertEqual(resolve_downloaded(cache, "ow4nsasy", "9"), older)
-            self.assertEqual(
+            assert resolve_downloaded(cache) == older
+            assert resolve_downloaded(cache, "ow4nsasy") == newer
+            assert resolve_downloaded(cache, "ow4nsasy", "9") == older
+            assert (
                 resolve_downloaded(
                     cache, f"{DEFAULT_ENTITY}/catbot/ow4nsasy", "model_9.pt"
-                ),
-                older,
+                )
+                == older
             )
             for run, checkpoint in (
                 ("missing", ""),
@@ -68,19 +69,22 @@ class ArtifactTests(unittest.TestCase):
             ):
                 with (
                     self.subTest(run=run, checkpoint=checkpoint),
-                    self.assertRaisesRegex(ValueError, "Downloaded models:"),
+                    pytest.raises(ValueError, match="Downloaded models:"),
                 ):
                     resolve_downloaded(cache, run, checkpoint)
             model(19999, "b")
-            with self.assertRaisesRegex(ValueError, "Multiple exports match"):
+            with pytest.raises(ValueError, match="Multiple exports match"):
                 resolve_downloaded(cache, "ow4nsasy")
 
     def test_downloader_shorthand(self):
-        self.assertEqual(run_path("ow4nsasy"), f"{DEFAULT_ENTITY}/catbot/ow4nsasy")
-        with self.assertRaisesRegex(TypeError, "Run must be a string"):
+        assert run_path("ow4nsasy") == f"{DEFAULT_ENTITY}/catbot/ow4nsasy"
+        with pytest.raises(TypeError, match="Run must be a string"):
             run_path(123)
-        self.assertEqual(checkpoint_name("19999"), "model_19999.pt")
-        self.assertEqual(checkpoint_name("model_19999.pt"), "model_19999.pt")
+        assert checkpoint_name("19999") == "model_19999.pt"
+        assert checkpoint_name("model_19999.pt") == "model_19999.pt"
         for value in ("-1", "../../model_1.pt", "1.5"):
-            with self.subTest(value=value), self.assertRaises(ValueError):
+            with (
+                self.subTest(value=value),
+                pytest.raises(ValueError, match="Checkpoint must be"),
+            ):
                 checkpoint_name(value)

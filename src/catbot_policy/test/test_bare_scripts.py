@@ -39,8 +39,8 @@ class BareScriptTests(unittest.TestCase):
                     env=env,
                     timeout=120,
                 )
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn("usage:", result.stdout)
+                assert result.returncode == 0, result.stderr
+                assert "usage:" in result.stdout
 
 
 if __name__ == "__main__":

@@ -55,7 +55,7 @@ def test_holds_latest_measured_pose_without_advancing_episode(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "axis,value,reason", [(0, 1.0, "policy range"), (2, 0.0, "actuator range")]
+    ("axis", "value", "reason"), [(0, 1.0, "policy range"), (2, 0.0, "actuator range")]
 )
 def test_unrepresentable_measured_pose_rejected_without_command(
     tmp_path, axis, value, reason
@@ -194,4 +194,5 @@ def test_requiring_hold_again_invalidates_the_previous_hold(tmp_path):
     assert not commands
     runtime.require_startup_hold()
     runtime.step(10.06, lambda names, targets: commands.append(targets))
-    assert commands and runtime.startup_hold_published
+    assert commands
+    assert runtime.startup_hold_published

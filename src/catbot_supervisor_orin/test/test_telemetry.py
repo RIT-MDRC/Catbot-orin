@@ -16,11 +16,14 @@ def test_linux_and_jetson_resources_report_unknown_without_fabrication(tmp_path)
     resources = Resources(str(tmp_path), proc, sys)
     first = resources.sample()
     assert first["cpu_percent"] is None
-    assert first["gpu_percent"] == 35 and first["temperature_c"] == 55
-    assert first["memory_used_bytes"] == 700 * 1024 and not first["errors"]
+    assert first["gpu_percent"] == 35
+    assert first["temperature_c"] == 55
+    assert first["memory_used_bytes"] == 700 * 1024
+    assert not first["errors"]
     put(proc / "stat", "cpu 30 0 0 170 0 0 0 0\n")
     assert resources.sample()["cpu_percent"] == pytest.approx(20)
     missing = Resources(
         str(tmp_path / "absent"), tmp_path / "missing", tmp_path / "missing"
     ).sample()
-    assert missing["gpu_percent"] is None and len(missing["errors"]) == 3
+    assert missing["gpu_percent"] is None
+    assert len(missing["errors"]) == 3

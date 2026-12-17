@@ -18,6 +18,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import pytest
 from catbot_policy.deployment import (
     RUN_FILES,
     export_checkpoint,
@@ -84,13 +85,13 @@ class SelectionTests(unittest.TestCase):
         )
         api = FakeApi([incomplete, complete])
         path, _, checkpoint = select_run(api, None, None, "catbot", None)
-        self.assertEqual((path, checkpoint), ("team/catbot/run1", "model_100.pt"))
-        self.assertEqual(api.request, ("team/catbot", "-created_at"))
-        self.assertIsNone(latest_checkpoint({"other.pt": None}))
+        assert (path, checkpoint) == ("team/catbot/run1", "model_100.pt")
+        assert api.request == ("team/catbot", "-created_at")
+        assert latest_checkpoint({"other.pt": None}) is None
 
     def test_explicit_run_rejects_missing_metadata(self):
         api = FakeApi([FakeRun([FakeFile(Path("model_1.pt"))])])
-        with self.assertRaisesRegex(ValueError, "missing.*manifest.json"):
+        with pytest.raises(ValueError, match=r"missing.*manifest\.json"):
             select_run(api, "team/catbot/run1", None, "catbot", None)
 
     def test_explicit_checkpoint_is_retained(self):
@@ -107,7 +108,7 @@ class SelectionTests(unittest.TestCase):
         _, _, checkpoint = select_run(
             api, "team/catbot/run1", None, "catbot", "model_1.pt"
         )
-        self.assertEqual(checkpoint, "model_1.pt")
+        assert checkpoint == "model_1.pt"
 
     def test_explicit_run_without_checkpoints_is_rejected(self):
         api = FakeApi([FakeRun([FakeFile(Path("config.json"))])])
@@ -145,10 +146,10 @@ class SelectionTests(unittest.TestCase):
             with (
                 self.subTest(arguments=arguments),
                 patch("sys.stderr"),
-                self.assertRaises(SystemExit) as error,
+                pytest.raises(SystemExit) as error,
             ):
                 main(arguments)
-            self.assertEqual(error.exception.code, 2)
+            assert error.value.code == 2
 
 
 @unittest.skipUnless(
@@ -232,19 +233,17 @@ class DeploymentTests(unittest.TestCase):
 
         bundle = self.prepare()
         runtime = PolicyRuntime(bundle)
-        self.assertEqual((self.cache / "selected").resolve(), bundle.parent)
-        self.assertEqual((self.cache / "latest").resolve(), bundle)
-        self.assertTrue((bundle.parent / self.checkpoint.name).is_file())
+        assert (self.cache / "selected").resolve() == bundle.parent
+        assert (self.cache / "latest").resolve() == bundle
+        assert (bundle.parent / self.checkpoint.name).is_file()
         inputs = torch.randn(1, 90) * 2 + 3
         with torch.inference_mode():
             expected = self.actor(TensorDict({"actor": inputs}, batch_size=[1]))
             torch.testing.assert_close(runtime.actor(inputs), expected)
-            self.assertFalse(
-                torch.allclose(runtime.actor(inputs), self.actor.mlp(inputs))
-            )
+            assert not torch.allclose(runtime.actor(inputs), self.actor.mlp(inputs))
         source = json.loads((bundle / "source.json").read_text())
-        self.assertEqual(source["run"], "team/catbot/run1")
-        self.assertEqual(source["checkpoint"], "model_100.pt")
+        assert source["run"] == "team/catbot/run1"
+        assert source["checkpoint"] == "model_100.pt"
 
     def test_version6_export_keeps_124_input_normalization_and_actor_parity(self):
         from rsl_rl.models import MLPModel
@@ -272,14 +271,14 @@ class DeploymentTests(unittest.TestCase):
             inputs = samples[:1]
             expected = actor(TensorDict({"actor": inputs}, batch_size=[1]))
             torch.testing.assert_close(runtime.actor(inputs), expected)
-        self.assertEqual(runtime.observation_dimension, 124)
+        assert runtime.observation_dimension == 124
 
     def test_repeat_refreshes_downloads_and_reuses_valid_bundle(self):
         first = self.prepare()
         with patch("catbot_policy.deployment.export_checkpoint") as export:
-            self.assertEqual(self.prepare(), first)
+            assert self.prepare() == first
             export.assert_not_called()
-        self.assertTrue(all(file.downloads == 2 for file in self.files))
+        assert all(file.downloads == 2 for file in self.files)
 
     def test_cli_prepares_bundle_and_prints_quoted_ros_command(self):
         directory = self.root / "cache with spaces"
@@ -288,12 +287,13 @@ class DeploymentTests(unittest.TestCase):
         with patch.dict(sys.modules, {"wandb": wandb}), patch("sys.stdout", output):
             main(["team/catbot/run1", "--directory", str(directory)])
         command = shlex.split(output.getvalue().splitlines()[-1])
-        self.assertEqual(
-            command[:4], ["ros2", "launch", "catbot_supervisor_orin", "orin.launch.py"]
-        )
-        self.assertEqual(
-            command[4], f"policy_bundle:={(directory / 'latest').resolve()}"
-        )
+        assert command[:4] == [
+            "ros2",
+            "launch",
+            "catbot_supervisor_orin",
+            "orin.launch.py",
+        ]
+        assert command[4] == f"policy_bundle:={(directory / 'latest').resolve()}"
 
     def test_cli_named_run_and_checkpoint_options_select_requested_model(self):
         output = io.StringIO()
@@ -310,8 +310,8 @@ class DeploymentTests(unittest.TestCase):
                 ]
             )
         source = json.loads((self.cache / "latest/source.json").read_text())
-        self.assertEqual(source["run"], "team/catbot/run1")
-        self.assertEqual(source["checkpoint"], "model_100.pt")
+        assert source["run"] == "team/catbot/run1"
+        assert source["checkpoint"] == "model_100.pt"
 
     def test_cli_automatically_prepares_discovered_simulator(self):
         wandb = SimpleNamespace(Api=lambda: self.api, Error=RuntimeError)
@@ -335,15 +335,15 @@ class DeploymentTests(unittest.TestCase):
             patch.dict(sys.modules, {"wandb": wandb}),
             patch("sys.stdout", io.StringIO()),
             patch("sys.stderr", error_output),
-            self.assertRaises(SystemExit) as error,
+            pytest.raises(SystemExit) as error,
         ):
             main(["team/catbot/run1", "--directory", str(self.cache)])
-        self.assertEqual(error.exception.code, 1)
-        self.assertIn(
-            "Policy preparation failed: Interrupted download", error_output.getvalue()
+        assert error.value.code == 1
+        assert (
+            "Policy preparation failed: Interrupted download" in error_output.getvalue()
         )
-        self.assertFalse((self.cache / "selected").exists())
-        self.assertEqual(list(self.cache.glob(".download-*")), [])
+        assert not (self.cache / "selected").exists()
+        assert list(self.cache.glob(".download-*")) == []
 
     def test_same_checkpoint_name_with_new_weights_selects_new_bundle(self):
         first = self.prepare()
@@ -351,21 +351,21 @@ class DeploymentTests(unittest.TestCase):
             next(self.actor.mlp.parameters()).add_(0.25)
         torch.save({"actor_state_dict": self.actor.state_dict()}, self.checkpoint)
         second = self.prepare()
-        self.assertNotEqual(first, second)
-        self.assertEqual((self.cache / "latest").resolve(), second)
+        assert first != second
+        assert (self.cache / "latest").resolve() == second
 
     def test_failed_download_or_export_preserves_previous_selection(self):
         first = self.prepare()
         self.files[-1].fail = True
-        with self.assertRaisesRegex(OSError, "Interrupted"):
+        with pytest.raises(OSError, match="Interrupted"):
             self.prepare()
         self.files[-1].fail = False
         self.manifest["policy_contract"]["version"] = 1
         self.save_manifest()
-        with self.assertRaisesRegex(ValueError, "Incompatible"):
+        with pytest.raises(ValueError, match="Incompatible"):
             self.prepare()
-        self.assertEqual((self.cache / "latest").resolve(), first)
-        self.assertEqual(list(self.cache.glob(".download-*")), [])
+        assert (self.cache / "latest").resolve() == first
+        assert list(self.cache.glob(".download-*")) == []
 
     def test_rollout_failure_preserves_previous_selection(self):
         first = self.prepare()
@@ -376,11 +376,11 @@ class DeploymentTests(unittest.TestCase):
                 "catbot_policy.deployment.prepare_rollout",
                 side_effect=RuntimeError("sync failed"),
             ),
-            self.assertRaisesRegex(RuntimeError, "sync failed"),
+            pytest.raises(RuntimeError, match="sync failed"),
         ):
             prepare_policy(self.api, directory=self.cache, rollout_repository=self.root)
-        self.assertEqual((self.cache / "selected").resolve(), first.parent)
-        self.assertEqual((self.cache / "latest").resolve(), first)
+        assert (self.cache / "selected").resolve() == first.parent
+        assert (self.cache / "latest").resolve() == first
 
     def test_bad_manifest_is_rejected_before_loading_weights(self):
         for change in ("model", "config", "version", "observations"):
@@ -395,7 +395,14 @@ class DeploymentTests(unittest.TestCase):
                 else:
                     self.manifest["policy_contract"]["observations"].reverse()
                 self.save_manifest()
-                with patch("torch.load") as load, self.assertRaises(ValueError):
+                with (
+                    patch("torch.load") as load,
+                    pytest.raises(
+                        ValueError,
+                        match=r"checksum|Saved configuration|PyTorch versions"
+                        r"|Incompatible",
+                    ),
+                ):
                     export_checkpoint(self.checkpoint, self.root / "bad-export")
                 load.assert_not_called()
                 self.manifest = manifest
@@ -403,9 +410,9 @@ class DeploymentTests(unittest.TestCase):
     def test_corrupt_cached_actor_does_not_replace_selection(self):
         bundle = self.prepare()
         (bundle / "policy.pt").write_bytes(b"corrupt")
-        with self.assertRaisesRegex(ValueError, "checksum"):
+        with pytest.raises(ValueError, match="checksum"):
             self.prepare()
-        self.assertEqual((self.cache / "latest").resolve(), bundle)
+        assert (self.cache / "latest").resolve() == bundle
 
     def test_unsupported_actor_is_rejected(self):
         config_path = self.source / "config.json"
@@ -414,7 +421,7 @@ class DeploymentTests(unittest.TestCase):
         config_path.write_text(json.dumps(config))
         self.manifest["runner"] = config["runner"]
         self.save_manifest()
-        with self.assertRaisesRegex(ValueError, "MLPModel"):
+        with pytest.raises(ValueError, match="MLPModel"):
             export_checkpoint(self.checkpoint, self.root / "unsupported")
 
 

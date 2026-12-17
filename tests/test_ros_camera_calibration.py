@@ -240,7 +240,8 @@ def test_four_foot_calibration_service_preview_save_and_motion_rejection(
         if measured_height:
             assert node.result["depth_camera_height_m"] > 0.42
             assert node.result["measured_point_height_m"] == 0.44
-        assert received["mount"] and received["heights"]
+        assert received["mount"]
+        assert received["heights"]
         assert received["mount"][-1].pose.position.z == pytest.approx(0.05, abs=1e-5)
         assert received["heights"][-1].vector.x == pytest.approx(0.4, abs=1e-5)
         assert received["heights"][-1].vector.y == pytest.approx(0.35, abs=1e-5)
@@ -255,13 +256,15 @@ def test_four_foot_calibration_service_preview_save_and_motion_rejection(
         assert call("start").success
         state["velocity"] = 2.0
         pump(0.2)
-        assert node.state == "failed" and node.result is None
+        assert node.state == "failed"
+        assert node.result is None
         state["velocity"] = 0.0
         pump(0.2)
         assert call("start").success
         node.started -= 16
         pump(0.2)
-        assert node.state == "failed" and "timed out" in node.detail
+        assert node.state == "failed"
+        assert "timed out" in node.detail
         assert output.exists()
     finally:
         executor.shutdown()

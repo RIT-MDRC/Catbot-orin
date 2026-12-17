@@ -118,14 +118,15 @@ def test_all_local_simulation_with_real_workers(tmp_path):
                     and json.loads(physics_metrics[-1].data)["physics_control_hz"] > 0
                 ):
                     break
-            assert contracts and len(actions) > 3 and len(feedback) > 3, log.read_text()
+            assert contracts, log.read_text()
+            assert len(actions) > 3, log.read_text()
+            assert len(feedback) > 3, log.read_text()
             contract = json.loads(contracts[-1].data)
             assert contract["version"] == 2
             assert contract["robot_profile_sha256"] == profile_hash(profile)
             assert contract["model_sha256"] != contract["source_model_sha256"]
-            assert policy_metrics and policy_metrics[-1].published_hz > 0, (
-                log.read_text()
-            )
+            assert policy_metrics, log.read_text()
+            assert policy_metrics[-1].published_hz > 0, log.read_text()
             physics = json.loads(physics_metrics[-1].data) if physics_metrics else {}
             assert physics.get("physics_control_hz", 0) > 0, log.read_text()
             assert physics["real_time_factor"] > 0

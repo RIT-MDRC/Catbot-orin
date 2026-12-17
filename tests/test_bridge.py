@@ -226,14 +226,16 @@ def test_positions_require_full_initial_command_and_update_atomically(node):
     node.position(Message(actuator_names=node.names[:1], positions_degrees=[0]))
     assert node.targets[1:] == previous[1:]
     previous = node.targets.copy()
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Unknown actuator name"):
         node.position(
             Message(actuator_names=[node.names[0], "unknown"], positions_degrees=[1, 0])
         )
     assert node.targets == previous
 
 
-@pytest.mark.parametrize("names,values", [([], []), (["a"], []), (["a", "a"], [0, 0])])
+@pytest.mark.parametrize(
+    ("names", "values"), [([], []), (["a"], []), (["a", "a"], [0, 0])]
+)
 def test_malformed_positions(node, names, values):
     with pytest.raises(ValueError, match="Malformed"):
         node.position(Message(actuator_names=names, positions_degrees=values))
@@ -432,7 +434,8 @@ def test_publish_watchdogs(node, failure):
 
 
 @pytest.mark.parametrize(
-    "backend,estimate", [("simulation", False), ("hardware", False), ("hardware", True)]
+    ("backend", "estimate"),
+    [("simulation", False), ("hardware", False), ("hardware", True)],
 )
 def test_metrics(node, backend, estimate):
     node.backend = backend
@@ -461,7 +464,7 @@ def test_metrics(node, backend, estimate):
 
 
 @pytest.mark.parametrize(
-    "backend,targets",
+    ("backend", "targets"),
     [("simulation", False), ("simulation", True), ("hardware", False)],
 )
 def test_worker_loop(node, backend, targets):
@@ -521,7 +524,7 @@ def test_main_always_closes_and_shuts_down(bridge_module, monkeypatch, failure):
     monkeypatch.setattr(bridge_module, "Bridge", Mock(return_value=node))
     bridge_module.rclpy.spin.side_effect = failure
     if isinstance(failure, ValueError):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="spin failed"):
             bridge_module.main()
     else:
         bridge_module.main()

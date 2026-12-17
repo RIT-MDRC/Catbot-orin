@@ -98,8 +98,8 @@ class RosSmokeTests(unittest.TestCase):
 
                 def accept(message):
                     received.append(message.command)
-                    self.assertEqual(message.session, "smoke")
-                    self.assertGreater(message.stamp.sec, 0)
+                    assert message.session == "smoke"
+                    assert message.stamp.sec > 0
                     acknowledgements.publish(
                         PolicyActionAck(
                             session=message.session,
@@ -122,7 +122,7 @@ class RosSmokeTests(unittest.TestCase):
                         executor.spin_once(timeout_sec=0.01)
 
                 spin_for(0.3)
-                self.assertEqual(received, [])
+                assert received == []
                 feedback = PolicyFeedback()
                 for name, raw_value in feedback_values().items():
                     value = raw_value
@@ -142,31 +142,31 @@ class RosSmokeTests(unittest.TestCase):
                     feedback_pub.publish(feedback)
                     velocity_pub.publish(velocity)
                     spin_for(0.03)
-                self.assertTrue(received, "No actuator command received")
-                self.assertAlmostEqual(policy.command[0], 0.8, places=5)
-                self.assertEqual(
-                    list(received[0].actuator_names), policy.mapping["actuator_names"]
+                assert received, "No actuator command received"
+                assert policy.command[0] == pytest.approx(0.8, rel=0, abs=5e-06)
+                assert (
+                    list(received[0].actuator_names) == policy.mapping["actuator_names"]
                 )
-                self.assertEqual(len(received[0].positions_degrees), 12)
-                self.assertNotEqual(received[0].positions_degrees[0], 0)
+                assert len(received[0].positions_degrees) == 12
+                assert received[0].positions_degrees[0] != 0
                 policy.report_metrics()
                 deadline = time.monotonic() + 2
                 while not metrics and time.monotonic() < deadline:
                     spin_for(0.03)
-                self.assertTrue(metrics, "No typed policy metrics received")
+                assert metrics, "No typed policy metrics received"
                 message = deserialize_message(
                     serialize_message(metrics[-1]), PolicyMetrics
                 )
-                self.assertGreater(message.published_hz, 0)
-                self.assertGreater(message.sample_count, 0)
-                self.assertTrue(math.isfinite(message.inference_p95_ms))
-                self.assertEqual(message.control_interval_ms, policy.dt * 1000)
-                self.assertGreater(message.stamp.sec, 0)
+                assert message.published_hz > 0
+                assert message.sample_count > 0
+                assert math.isfinite(message.inference_p95_ms)
+                assert message.control_interval_ms == policy.dt * 1000
+                assert message.stamp.sec > 0
                 spin_for(0.4)
                 count = len(received)
                 spin_for(0.1)
-                self.assertEqual(
-                    len(received), count, "Commands continued after feedback timeout"
+                assert len(received) == count, (
+                    "Commands continued after feedback timeout"
                 )
             finally:
                 executor.shutdown()

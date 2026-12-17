@@ -21,7 +21,7 @@ def test_shared_golden_contract():
     )
     assert result == pytest.approx(fixture["inverse_radians"])
     previous = result.copy()
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Invalid actuator target"):
         apply_positions(
             mapping, indices, previous, mapping["actuator_names"], [1e10] * 12
         )
@@ -45,7 +45,7 @@ def test_unknown_actuator_is_rejected():
         apply_positions(mapping, {}, None, ["unknown"], [0])
 
 
-@pytest.mark.parametrize("sign,target", [(1, 42), (-1, -18)])
+@pytest.mark.parametrize(("sign", "target"), [(1, 42), (-1, -18)])
 def test_sparse_mapping_uses_configured_sign_and_offset(sign, target):
     import math
 

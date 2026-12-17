@@ -90,7 +90,8 @@ def step(policy_node, node, clock, now):
 def test_command_timeout_is_a_declared_policy_parameter():
     assert "command_timeout" in POLICY_PARAMETERS
     value = POLICY_DEFAULTS["command_timeout"]
-    assert math.isfinite(value) and value > 0
+    assert math.isfinite(value)
+    assert value > 0
 
 
 def test_no_command_ever_received_steps_on_zero(adapter):
