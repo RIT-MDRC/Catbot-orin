@@ -43,9 +43,10 @@ selected by the scenario before changing their dependencies.
   changes in catbot-common first. The legacy `default_mapping.json` is owned
   by `catbot_description` in catbot-common so the Pi gate can resolve it
   without a policy package.
-- Pi launch defaults the Orin sends are vendored in
-  `catbot_supervisor_orin/pi_defaults.py` and pinned against the test-only
-  Catbot checkout by `tests/test_pi_defaults.py`. Edit the Pi repo first.
+- Pi launch defaults live on the Pi; the Orin forwards explicit
+  `rpi_*` overrides only. `catbot_supervisor_orin/pi_launch_arguments.py`
+  is the override name contract (no values); update it only when a Pi
+  launch argument is added, removed, or renamed.
 - Scenario defaults live in `src/catbot_launcher/config/scenarios.yaml`; trace
   launch and remote overrides before changing placement or paths. Policy selection
   uses local prepared artifacts. Download/preparation may mutate the selected

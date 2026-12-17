@@ -178,6 +178,9 @@ def test_launch_applies_overrides_and_routes_workers(
         call.args[0]: call.kwargs["default_value"]
         for call in declarations.call_args_list[1:]
     }
+    # Pi overrides declare unset; Pi defaults are not vendored here.
+    assert defaults["rpi_heartbeat_timeout_seconds"] == ""
+    assert defaults["rpi_encoder_timeout_seconds"] == ""
     # Execute the deferred callback, checking the wiring in every scenario.
     (tmp_path / "config.json").write_text("{}")
     raw = {
@@ -300,8 +303,11 @@ def test_launch_applies_overrides_and_routes_workers(
         command = processes[0].kwargs["cmd"]
         options = dict(zip(command[4::2], command[5::2], strict=True))
         rpi_arguments = json.loads(options.pop("--rpi-launch-arguments"))
-        assert rpi_arguments["heartbeat_timeout_seconds"] == 0.85
-        assert rpi_arguments["encoder_timeout_seconds"] == 0.45
+        # Only explicit overrides forward; unset names keep Pi defaults.
+        assert rpi_arguments == {
+            "heartbeat_timeout_seconds": 0.85,
+            "encoder_timeout_seconds": 0.45,
+        }
         assert options == {
             "--host": "test-pi.local",
             "--user": "test-user",

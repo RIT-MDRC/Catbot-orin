@@ -9,10 +9,11 @@ from types import SimpleNamespace
 import pytest
 import rclpy
 from catbot_supervisor.core import Mode
-from catbot_supervisor_pi.node import RpiSupervisor
 from catbot_supervisor_orin.orin import OrinSupervisor
+from catbot_supervisor_pi.node import RpiSupervisor
 from catbot_supervisor_pi.rpi_configuration import OperationalSettings
-from catbot_supervisor_pi.scripts import Step
+from catbot_supervisor_pi.scripts import ScriptFactory
+from catbot_supervisor_pi.step import OperatorStep, PositionStep, WaitPositionStep
 from rclpy.executors import MultiThreadedExecutor, SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
@@ -39,6 +40,14 @@ from catbot_interfaces.srv import (
 )
 
 FIXTURES = Path(__file__).resolve().parents[1] / "external/Catbot/tests/fixtures"
+
+
+class StepsFactory(ScriptFactory):
+    def __init__(self, steps):
+        self.steps = steps
+
+    def build(self, names):
+        return list(self.steps)
 
 
 @pytest.mark.ros
@@ -87,8 +96,10 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
             "system_cpu_headroom_percent": 80.0,
             "foundation_cpu_percent_one_core": 10.0,
         }
-        pi.health.sample = lambda now: dict(good)
-        pi.health_sample = dict(good)
+        pi.health.sample = lambda now: {**good, "sample_monotonic_seconds": now}
+        pi.link_health.record_health_sample(
+            {**good, "sample_monotonic_seconds": time.monotonic()}
+        )
         resources = {
             "cpu_percent": 10.0,
             "gpu_percent": None,
@@ -304,7 +315,8 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
             status["policy"]["verified"]
             and status["policy"]["bundle_id"] == fixture["metadata"]["policy_sha256"]
         )
-        assert pi.orin_preflight_passed and pi.orin_policy_verified
+        snapshot = pi.link_health.snapshot(time.monotonic())
+        assert snapshot.orin_preflight_passed and snapshot.orin_policy_verified
         # A subcomponent fault rejects homing without issuing any motor commands.
         faults["flk"] = 4
         until(lambda: pi.body["flk"].encoder_error_flags == 4)
@@ -480,14 +492,17 @@ def test_local_homing_without_orin_or_policy():
     pi = body = None
     try:
         pi = RpiSupervisor()
-        pi.health_sample = {
+        good = {
             "errors": [],
             "interface_state": "up",
             "temperature_c": 50.0,
             "system_cpu_headroom_percent": 80.0,
             "foundation_cpu_percent_one_core": 10.0,
         }
-        pi.health.sample = lambda now: dict(pi.health_sample)
+        pi.health.sample = lambda now: {**good, "sample_monotonic_seconds": now}
+        pi.link_health.record_health_sample(
+            {**good, "sample_monotonic_seconds": time.monotonic()}
+        )
         body = Node("local_homing_test_body", use_global_arguments=False)
         states, positions, faults = (
             dict.fromkeys(names, 1),
@@ -652,11 +667,13 @@ def test_local_homing_without_orin_or_policy():
         reason = pi.local_reason()
         assert reason.startswith("Foundation actuator not ready: ")
         assert "brk (IDLE/disarmed (state 1), no controller faults" in reason
-        pi.scripts["move_check"] = lambda names: [
-            Step("position", names=("flf",), positions=(12.0,)),
-            Step("wait_position", names=("flf",), positions=(12.0,)),
-            Step("wait_operator", "Move complete; keep the remaining axes idle"),
-        ]
+        pi.scripts["move_check"] = StepsFactory(
+            [
+                PositionStep(names=("flf",), positions=(12.0,)),
+                WaitPositionStep(names=("flf",), positions=(12.0,)),
+                OperatorStep("Move complete; keep the remaining axes idle"),
+            ]
+        )
         assert pi.run_script(
             RunScript.Request(name="move_check"), RunScript.Response()
         ).success
@@ -688,9 +705,9 @@ def test_local_homing_without_orin_or_policy():
             ),
             1,
         )
-        pi.scripts["future_check"] = lambda names: [
-            Step("wait_operator", "Future script prompt")
-        ]
+        pi.scripts["future_check"] = StepsFactory(
+            [OperatorStep("Future script prompt")]
+        )
         until(lambda: statuses and "future_check" in statuses[-1]["available_scripts"])
         assert not pi.runner.active
         result = pi.run_script(
@@ -910,9 +927,6 @@ def test_zero_dispatch_publishes_only_to_non_arming_position_path(monkeypatch):
     from types import SimpleNamespace
     from unittest.mock import Mock
 
-    import catbot_supervisor_pi.node as supervisor_node
-
-    monkeypatch.setattr(supervisor_node, "health_reason", lambda *_: "")
     axis = SimpleNamespace(
         heartbeat_available=True, axis_error_flags=0, axis_state=8, ready=True
     )
@@ -920,23 +934,20 @@ def test_zero_dispatch_publishes_only_to_non_arming_position_path(monkeypatch):
     output.get_subscription_count.return_value = 1
     moves = Mock()
     moves.get_subscription_count.return_value = 1
-    pi = SimpleNamespace(
-        settings=OperationalSettings(),
-        axis_ids=tuple(range(12)),
-        controller_boards={axis: axis & ~1 for axis in range(12)},
-        script_name="zero_flk",
-        state_cycle=None,
+    pi = SimpleNamespace(output=output, moves=moves, script_position_at=0.0)
+    context = SimpleNamespace(
         script_link_required=False,
-        health_sample={},
-        min_headroom=0,
-        max_temperature=80,
-        body_fresh=lambda: True,
-        body={"flk": axis},
-        output=output,
-        moves=moves,
+        gate_reason="",
+        gate_check=lambda require_action, now: True,
+        health_reason=lambda now: "",
+        body_axes=lambda: {"flk": axis},
+        body_fresh=lambda now: True,
+        publish_position=lambda names, positions, armed, now: (
+            RpiSupervisor.publish_position(pi, names, positions, armed, now)
+        ),
     )
-    step = Step("position_armed", names=("flk",), positions=(0.0,))
-    result = RpiSupervisor.dispatch(pi, step)
+    step = PositionStep(names=("flk",), positions=(0.0,), armed=True)
+    result = step.dispatch(context, time.monotonic())
     assert result.result().success
     msg = output.publish.call_args.args[0]
     assert list(msg.actuator_names) == ["flk"]
@@ -944,7 +955,7 @@ def test_zero_dispatch_publishes_only_to_non_arming_position_path(monkeypatch):
     moves.publish.assert_not_called()
     axis.axis_state = 1
     with pytest.raises(RuntimeError, match="closed loop"):
-        RpiSupervisor.dispatch(pi, step)
+        step.dispatch(context, time.monotonic())
     assert output.publish.call_count == 1
 
 
@@ -965,17 +976,23 @@ def test_cpu_health_warning_is_advisory_and_rate_limited(monkeypatch):
         "foundation_cpu_percent_one_core": 95.0,
     }
     logger = Mock()
+    recorded = []
     node = SimpleNamespace(
         settings=OperationalSettings(),
         axis_ids=tuple(range(12)),
         controller_boards={axis: axis & ~1 for axis in range(12)},
-        health=SimpleNamespace(sample=lambda _: dict(sample)),
+        health=SimpleNamespace(
+            sample=lambda now: {**sample, "sample_monotonic_seconds": now}
+        ),
+        link_health=SimpleNamespace(record_health_sample=recorded.append),
         min_headroom=10.0,
         get_logger=lambda: logger,
     )
     RpiSupervisor.sample_health(node)
     assert "headroom low" in logger.warning.call_args.args[0]
-    assert supervisor_node.health_reason(node.health_sample) == ""
+    from catbot_supervisor.health import health_reason
+
+    assert health_reason(recorded[-1]) == ""
     clock[0] = 101.0
     RpiSupervisor.sample_health(node)
     assert logger.warning.call_count == 1
@@ -1096,7 +1113,7 @@ def test_manual_supervisor_rejects_policy_faults_and_reordered_commands(monkeypa
         controller_boards={axis: axis & ~1 for axis in range(12)},
         gate=SimpleNamespace(mode=Mode.IDLE),
         runner=SimpleNamespace(active=False),
-        system_reason=lambda: "",
+        system_reason=lambda now=None: "",
         names=("flk",),
         body={"flk": axis},
         positions={"flk": SimpleNamespace(valid=True)},
@@ -1178,8 +1195,8 @@ def test_recover_clears_all_errors_and_preserves_original_stop_checks(
         body={"a": axis},
         names=("a",),
         body_at=0.0,
-        body_fresh=lambda: True,
-        emergency_stopped=lambda: True,
+        body_fresh=lambda now=None: True,
+        emergency_stopped=lambda now=None: True,
         gate=SimpleNamespace(mode=Mode.EMERGENCY, recover=Mock()),
         runner=SimpleNamespace(active=False),
         reboot_wait=None,
@@ -1276,8 +1293,8 @@ def test_automatic_heartbeat_recovery_only_unlatches_after_stability(
         recovery_generation=0,
         recovery_automatic=False,
         hold_healthy=False,
-        system_reason=lambda: "",
-        emergency_stopped=lambda: True,
+        system_reason=lambda now=None: "",
+        emergency_stopped=lambda now=None: True,
         motor=motor,
         get_logger=lambda: Mock(),
         enter_emergency=Mock(),
@@ -1419,8 +1436,10 @@ def enable_rig(extra_args=()):
             "system_cpu_headroom_percent": 80.0,
             "foundation_cpu_percent_one_core": 10.0,
         }
-        pi.health.sample = lambda now: dict(good)
-        pi.health_sample = dict(good)
+        pi.health.sample = lambda now: {**good, "sample_monotonic_seconds": now}
+        pi.link_health.record_health_sample(
+            {**good, "sample_monotonic_seconds": time.monotonic()}
+        )
         body = Node("enable_rig_body", use_global_arguments=False)
         states = dict.fromkeys(names, 1)
 
@@ -1614,7 +1633,9 @@ def test_run_restarts_episode_and_waits_for_fresh_held_action(already_ready):
         pi = rig.pi
         if already_ready:
             rig.policy.update(present=True, ready=True, stream=True)
-            rig.until(lambda: pi.orin_policy_ready)
+            rig.until(
+                lambda: pi.link_health.snapshot(time.monotonic()).orin_policy_ready
+            )
         previous_session = pi.gate.session
         future = rig.enable()
         rig.until(lambda: len(_job_starts(rig)) == 1)
@@ -1634,7 +1655,11 @@ def test_run_restarts_episode_and_waits_for_fresh_held_action(already_ready):
 def test_run_restarts_an_existing_starting_episode():
     with enable_rig() as rig:
         rig.policy.update(present=True)
-        rig.until(lambda: rig.pi.orin_policy_present)
+        rig.until(
+            lambda: rig.pi.link_health.snapshot(
+                time.monotonic()
+            ).orin_policy_present
+        )
         future = rig.enable()
         rig.until(lambda: len(_job_starts(rig)) == 1)
         assert not future.done() and not rig.received
