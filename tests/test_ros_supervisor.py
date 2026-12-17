@@ -315,7 +315,8 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
             status["policy"]["verified"]
             and status["policy"]["bundle_id"] == fixture["metadata"]["policy_sha256"]
         )
-        assert pi.orin_preflight_passed and pi.orin_policy_verified
+        snapshot = pi.link_health.snapshot(time.monotonic())
+        assert snapshot.orin_preflight_passed and snapshot.orin_policy_verified
         # A subcomponent fault rejects homing without issuing any motor commands.
         faults["flk"] = 4
         until(lambda: pi.body["flk"].encoder_error_flags == 4)
@@ -1632,7 +1633,9 @@ def test_run_restarts_episode_and_waits_for_fresh_held_action(already_ready):
         pi = rig.pi
         if already_ready:
             rig.policy.update(present=True, ready=True, stream=True)
-            rig.until(lambda: pi.orin_policy_ready)
+            rig.until(
+                lambda: pi.link_health.snapshot(time.monotonic()).orin_policy_ready
+            )
         previous_session = pi.gate.session
         future = rig.enable()
         rig.until(lambda: len(_job_starts(rig)) == 1)
@@ -1652,7 +1655,11 @@ def test_run_restarts_episode_and_waits_for_fresh_held_action(already_ready):
 def test_run_restarts_an_existing_starting_episode():
     with enable_rig() as rig:
         rig.policy.update(present=True)
-        rig.until(lambda: rig.pi.orin_policy_present)
+        rig.until(
+            lambda: rig.pi.link_health.snapshot(
+                time.monotonic()
+            ).orin_policy_present
+        )
         future = rig.enable()
         rig.until(lambda: len(_job_starts(rig)) == 1)
         assert not future.done() and not rig.received
