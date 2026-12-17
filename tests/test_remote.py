@@ -9,7 +9,7 @@ import sys
 from unittest.mock import Mock, call
 
 import pytest
-from catbot_supervisor_orin.process import resolve_executable, run_process
+from catbot_supervisor_orin.process import run_process
 
 from catbot_sim import remote, remote_supervisor
 

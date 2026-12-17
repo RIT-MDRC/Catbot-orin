@@ -8,22 +8,6 @@ import time
 import unittest
 from pathlib import Path
 
-FIXTURES = Path(__file__).resolve().parents[3] / "external/Catbot/tests/fixtures"
-
-
-def feedback_values():
-    return json.loads((FIXTURES / "contract.json").read_text())["feedback"]
-
-
-def make_bundle(root):
-    (root / "run_worker.py").touch()
-    (root / "uv.lock").touch()
-    fixture = json.loads((FIXTURES / "contract.json").read_text())
-    (root / "policy.json").write_text(json.dumps(fixture["metadata"]))
-    (root / "mapping.json").write_text(json.dumps(fixture["mapping"]))
-    return root
-
-
 import pytest
 import rclpy
 from catbot_policy.node import PolicyNode
@@ -41,6 +25,21 @@ from catbot_interfaces.msg import (
 )
 
 __all__ = ["rclpy_implementation"]
+
+FIXTURES = Path(__file__).resolve().parents[3] / "external/Catbot/tests/fixtures"
+
+
+def feedback_values():
+    return json.loads((FIXTURES / "contract.json").read_text())["feedback"]
+
+
+def make_bundle(root):
+    (root / "run_worker.py").touch()
+    (root / "uv.lock").touch()
+    fixture = json.loads((FIXTURES / "contract.json").read_text())
+    (root / "policy.json").write_text(json.dumps(fixture["metadata"]))
+    (root / "mapping.json").write_text(json.dumps(fixture["mapping"]))
+    return root
 
 
 @pytest.mark.ros

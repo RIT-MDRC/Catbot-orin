@@ -5,6 +5,13 @@ import shutil
 from pathlib import Path
 
 
+def _read_scaled(path, divisor):
+    try:
+        return float(path.read_text()) / divisor
+    except (OSError, ValueError):
+        return None
+
+
 class Resources:
     def __init__(self, disk_path="/", proc=Path("/proc"), sys=Path("/sys")):
         self.proc, self.sys, self.disk_path = proc, sys, disk_path
@@ -51,12 +58,9 @@ class Resources:
             result["errors"].append(f"disk: {error}")
         temperatures = []
         for path in (self.sys / "class/thermal").glob("thermal_zone*/temp"):
-            try:
-                value = float(path.read_text()) / 1000
-                if math.isfinite(value):
-                    temperatures.append(value)
-            except (OSError, ValueError):
-                continue
+            value = _read_scaled(path, 1000)
+            if value is not None and math.isfinite(value):
+                temperatures.append(value)
         if temperatures:
             result["temperature_c"] = max(temperatures)
         else:
@@ -68,11 +72,8 @@ class Resources:
             *self.sys.glob("class/devfreq/*ga10b*/device/load"),
         ]
         for path in candidates:
-            try:
-                value = float(path.read_text()) / 10
-                if math.isfinite(value) and 0 <= value <= 100:
-                    result["gpu_percent"] = value
-                    break
-            except (OSError, ValueError):
-                continue
+            value = _read_scaled(path, 10)
+            if value is not None and math.isfinite(value) and 0 <= value <= 100:
+                result["gpu_percent"] = value
+                break
         return result

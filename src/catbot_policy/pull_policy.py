@@ -15,8 +15,9 @@
 
 Run `uv run pull_policy.py RUN_ID [CHECKPOINT_NUMBER]` from this directory.
 The default project is hiromon-rochester-institute-of-technology/catbot;
-omitting the checkpoint selects the latest checkpoint in the specified run. This prepares a policy without
-starting ROS or moving hardware; the Orin policy launches
+omitting the checkpoint selects the latest checkpoint in the specified
+run. This prepares a policy without starting ROS or moving hardware;
+the Orin policy launches
 (`physical_orin` / `simulation_orin`, or `catbot_supervisor_orin orin.launch.py`)
 then use the successfully prepared bundle by default. Policy runs on the
 Orin only; there is no Pi-side pull.

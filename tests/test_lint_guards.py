@@ -1,6 +1,5 @@
 """The inline-suppression ban must catch a planted suppression."""
 
-import subprocess
 import sys
 from pathlib import Path
 
