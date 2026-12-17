@@ -81,6 +81,13 @@ def adapter(monkeypatch):
         ),
         get_logger=Mock,
     )
+    for name in (
+        "_expire_gate_pending",
+        "_handle_action",
+        "_handle_done",
+        "_publish_action",
+    ):
+        setattr(node, name, getattr(module.PolicyNode, name).__get__(node))
     return module.PolicyNode, node, clock
 
 

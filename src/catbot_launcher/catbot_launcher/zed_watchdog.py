@@ -8,6 +8,9 @@ import subprocess
 import time
 from dataclasses import dataclass
 
+GREEN_MINIMUM = 80
+GREEN_DOMINANCE_MARGIN = 50
+
 
 def green_fraction(msg):
     """Sample a bounded grid, respecting channel order and padded rows.
@@ -36,7 +39,11 @@ def green_fraction(msg):
         for x in range(0, msg.width, max(1, msg.width // 32)):
             offset = y * msg.step + x * channels
             r, g, b = (msg.data[offset + c] for c in (red, green, blue))
-            bad += g >= 80 and g >= r + 50 and g >= b + 50
+            bad += (
+                g >= GREEN_MINIMUM
+                and g >= r + GREEN_DOMINANCE_MARGIN
+                and g >= b + GREEN_DOMINANCE_MARGIN
+            )
             count += 1
     return bad / count
 
@@ -109,7 +116,7 @@ def stop_group(process, timeout=10.0):
     raise RuntimeError(msg)
 
 
-def main(argv=None):
+def _parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--camera-model", default="zed2i")
     parser.add_argument("--camera-name", default="zed")
@@ -131,11 +138,10 @@ def main(argv=None):
             "green threshold must be in (0, 1]; max restarts must be nonnegative"
         )
 
-    import rclpy
-    from rclpy.executors import ExternalShutdownException
-    from rclpy.qos import qos_profile_sensor_data
-    from sensor_msgs.msg import Image
+    return args
 
+
+def _camera_command(args):
     command = [
         "ros2",
         "launch",
@@ -150,6 +156,29 @@ def main(argv=None):
     if args.config_file:
         command.append(f"config_file:={args.config_file}")
     topic = args.topic or f"/{args.camera_name}/zed_node/rgb/image_rect_color"
+    return command, topic
+
+
+def _watch_camera(rclpy, node, process, health):
+    reason = None
+    while rclpy.ok():
+        rclpy.spin_once(node, timeout_sec=0.2)
+        reason = health.failure(time.monotonic())
+        if process.poll() is not None:
+            reason = f"camera launch exited ({process.returncode})"
+        if reason:
+            break
+    return reason
+
+
+def main(argv=None):
+    args = _parse_args(argv)
+    import rclpy
+    from rclpy.executors import ExternalShutdownException
+    from rclpy.qos import qos_profile_sensor_data
+    from sensor_msgs.msg import Image
+
+    command, topic = _camera_command(args)
     rclpy.init(args=[])
     node = rclpy.create_node("zed_watchdog")
     process = None
@@ -178,14 +207,7 @@ def main(argv=None):
             )
             node.get_logger().info(f"Starting camera; watching {topic}")
             process = subprocess.Popen(command, start_new_session=True)
-            reason = None
-            while rclpy.ok():
-                rclpy.spin_once(node, timeout_sec=0.2)
-                reason = health.failure(time.monotonic())
-                if process.poll() is not None:
-                    reason = f"camera launch exited ({process.returncode})"
-                if reason:
-                    break
+            reason = _watch_camera(rclpy, node, process, health)
             stop_group(process)
             process = None
             node.destroy_subscription(subscription)

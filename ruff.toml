@@ -8,9 +8,31 @@ extend-exclude = [
     "src/catbot_supervisor",
 ]
 
+preview = true
+
 [lint]
-select = ["I", "UP", "RUF", "B", "BLE", "S", "TRY", "DTZ", "LOG", "G", "E", "W", "F", "SIM", "RET", "PIE", "C4", "ISC", "ICN", "PERF", "FURB", "A", "N", "PLC", "PLW", "SLF", "ERA", "TD", "FIX001", "FIX003", "FIX004", "T20", "PTH", "TC", "RSE", "PT"]
-ignore = ["RUF100"]
+select = ["I", "UP", "RUF", "B", "BLE", "S", "TRY", "DTZ", "LOG", "G", "E", "W", "F", "SIM", "RET", "PIE", "C4", "ISC", "ICN", "PERF", "FURB", "A", "N", "PLC", "PLW", "SLF", "ERA", "TD", "FIX001", "FIX003", "FIX004", "T20", "PTH", "TC", "RSE", "PT", "PLR2004", "PLR1702", "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917"]
+ignore = [
+    "RUF100",
+    "RUF201",
+    "RUF069",
+    "RUF065",
+    "RUF075",
+    "RUF045",
+    "RUF067",
+    "S404",
+    "S405",
+    "PLC1901",
+    "PLC2701",
+    "PLC2801",
+    "PLW0717",
+    "PLW1514",
+    "B909",
+    "FURB118",
+    "FURB189",
+    "E266",
+    "C419",
+]
 
 [lint.per-file-ignores]
 "tests/**" = ["S101", "T20", "ANN", "D", "PLR", "SLF"]
@@ -73,3 +95,9 @@ ignore = ["RUF100"]
 "tests/test_scenarios.py" = ["PLC0415"]
 
 "scripts/check_no_inline_suppressions.py" = ["T20"]
+
+[lint.pylint]
+max-nested-blocks = 4
+
+[format]
+preview = false

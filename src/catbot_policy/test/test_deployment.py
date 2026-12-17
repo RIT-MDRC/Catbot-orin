@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pytest
 from catbot_policy.deployment import (
     RUN_FILES,
+    PreparePolicyRequest,
     export_checkpoint,
     latest_checkpoint,
     main,
@@ -226,7 +227,7 @@ class DeploymentTests(unittest.TestCase):
         (self.source / "manifest.json").write_text(json.dumps(self.manifest))
 
     def prepare(self):
-        return prepare_policy(self.api, directory=self.cache)
+        return prepare_policy(self.api, PreparePolicyRequest(directory=self.cache))
 
     def test_download_export_runtime_parity_with_learned_normalization(self):
         from tensordict import TensorDict
@@ -378,7 +379,12 @@ class DeploymentTests(unittest.TestCase):
             ),
             pytest.raises(RuntimeError, match="sync failed"),
         ):
-            prepare_policy(self.api, directory=self.cache, rollout_repository=self.root)
+            prepare_policy(
+                self.api,
+                PreparePolicyRequest(
+                    directory=self.cache, rollout_repository=self.root
+                ),
+            )
         assert (self.cache / "selected").resolve() == first.parent
         assert (self.cache / "latest").resolve() == first
 

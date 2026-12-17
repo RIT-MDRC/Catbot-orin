@@ -10,6 +10,7 @@ import json
 import os
 import shlex
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 import torch
@@ -171,18 +172,26 @@ def export_checkpoint(checkpoint: Path, output: Path) -> Path:
     return output
 
 
-def prepare_policy(
-    api,
-    *,
-    run_path=None,
-    entity=None,
-    project="catbot",
-    checkpoint=None,
-    directory=None,
-    rollout_repository=None,
-) -> Path:
-    run_path, files, checkpoint = select_run(api, run_path, entity, project, checkpoint)
-    directory = (directory or policy_directory()).expanduser().resolve()
+@dataclass(frozen=True)
+class PreparePolicyRequest:
+    run_path: object = None
+    entity: object = None
+    project: str = "catbot"
+    checkpoint: object = None
+    directory: object = None
+    rollout_repository: object = None
+
+
+def prepare_policy(api, request=None) -> Path:
+    request = request or PreparePolicyRequest()
+    run_path, files, checkpoint = select_run(
+        api,
+        request.run_path,
+        request.entity,
+        request.project,
+        request.checkpoint,
+    )
+    directory = (request.directory or policy_directory()).expanduser().resolve()
     directory.mkdir(parents=True, exist_ok=True)
     print(f"Selected {run_path} / {checkpoint}", flush=True)
     with tempfile.TemporaryDirectory(dir=directory, prefix=".download-") as temporary:
@@ -213,8 +222,8 @@ def prepare_policy(
             destination.parent.mkdir(parents=True, exist_ok=True)
             staging.rename(destination)
 
-    if rollout_repository is not None:
-        prepare_rollout(Path(rollout_repository), bundle.parent)
+    if request.rollout_repository is not None:
+        prepare_rollout(Path(request.rollout_repository), bundle.parent)
 
     # A single selected-run link supplies both model files and the policy bundle.
     # This is a fixed local selection, not a W&B query at launch time.
@@ -229,6 +238,34 @@ def prepare_policy(
         link.symlink_to("selected/bundle", target_is_directory=True)
         link.replace(directory / "latest")
     return bundle
+
+
+def _resolve_args(parser, args):
+    if args.run_id:
+        if args.run:
+            parser.error("Use either positional run or --run-id")
+        args.run = args.run_id
+    if args.checkpoint_number is not None:
+        if args.checkpoint:
+            parser.error("Use either positional checkpoint or --checkpoint")
+        args.checkpoint = args.checkpoint_number
+    if not args.run and not args.latest:
+        parser.error("Specify RUN_ID for a fixed run, or explicitly use --latest")
+    if args.run and args.latest:
+        parser.error("Choose an explicit run or --latest, not both")
+    try:
+        if args.run:
+            args.run = normalize_run_path(args.run, args.entity, args.project)
+        if args.checkpoint:
+            args.checkpoint = checkpoint_name(args.checkpoint)
+    except ValueError as error:
+        parser.error(f"{error}\n{available_models(args.directory)}")
+    if not NAME_PATTERN.fullmatch(args.project):
+        parser.error("project must be a W&B project name")
+    if args.checkpoint and (
+        not args.run or not CHECKPOINT_PATTERN.fullmatch(args.checkpoint)
+    ):
+        parser.error("checkpoint must be model_N.pt and requires an explicit run")
 
 
 def main(argv=None) -> None:
@@ -276,31 +313,7 @@ def main(argv=None) -> None:
         help="Prepare only the policy bundle, without updating the simulator",
     )
     args = parser.parse_args(argv)
-    if args.run_id:
-        if args.run:
-            parser.error("Use either positional run or --run-id")
-        args.run = args.run_id
-    if args.checkpoint_number is not None:
-        if args.checkpoint:
-            parser.error("Use either positional checkpoint or --checkpoint")
-        args.checkpoint = args.checkpoint_number
-    if not args.run and not args.latest:
-        parser.error("Specify RUN_ID for a fixed run, or explicitly use --latest")
-    if args.run and args.latest:
-        parser.error("Choose an explicit run or --latest, not both")
-    try:
-        if args.run:
-            args.run = normalize_run_path(args.run, args.entity, args.project)
-        if args.checkpoint:
-            args.checkpoint = checkpoint_name(args.checkpoint)
-    except ValueError as error:
-        parser.error(f"{error}\n{available_models(args.directory)}")
-    if not NAME_PATTERN.fullmatch(args.project):
-        parser.error("project must be a W&B project name")
-    if args.checkpoint and (
-        not args.run or not CHECKPOINT_PATTERN.fullmatch(args.checkpoint)
-    ):
-        parser.error("checkpoint must be model_N.pt and requires an explicit run")
+    _resolve_args(parser, args)
 
     import wandb
 
@@ -309,15 +322,17 @@ def main(argv=None) -> None:
             wandb.login()
         bundle = prepare_policy(
             wandb.Api(),
-            run_path=args.run,
-            entity=args.entity,
-            project=args.project,
-            checkpoint=args.checkpoint,
-            directory=args.directory,
-            rollout_repository=(
-                None
-                if args.skip_rollout_setup
-                else args.rollout_repository or find_rollout_repository()
+            PreparePolicyRequest(
+                run_path=args.run,
+                entity=args.entity,
+                project=args.project,
+                checkpoint=args.checkpoint,
+                directory=args.directory,
+                rollout_repository=(
+                    None
+                    if args.skip_rollout_setup
+                    else args.rollout_repository or find_rollout_repository()
+                ),
             ),
         )
     except (

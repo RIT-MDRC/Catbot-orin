@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from catbot_sim.ground import ground_reference
+from catbot_sim.ground import GroundPose, ground_reference
 from catbot_sim.ground_fit import floor_plane
 
 
@@ -33,7 +33,7 @@ def depth_sample(distance):
 )
 def test_camera_motion_recovers_same_world_floor(camera_z, distance):
     height, quality = ground_reference(
-        *depth_sample(distance), [0, 1, 0, 0], [0.4, 0, camera_z], [0, 0, 0]
+        *depth_sample(distance), GroundPose([0, 1, 0, 0], [0.4, 0, camera_z], [0, 0, 0])
     )
     assert height == pytest.approx(0.6, abs=1e-6)
     assert quality["camera_height_m"] == pytest.approx(distance, abs=1e-6)
@@ -52,7 +52,9 @@ def test_absent_floor_cannot_supply_reference(distance, quaternion):
         match=r"Floor view obstructed|No reliable ground|Need aligned"
         r"|Not enough|plausible ground",
     ):
-        ground_reference(*depth_sample(distance), quaternion, [0, 0, 0], [0, 0, 0])
+        ground_reference(
+            *depth_sample(distance), GroundPose(quaternion, [0, 0, 0], [0, 0, 0])
+        )
 
 
 def test_visible_floor_survives_dominant_wall_and_people():
@@ -123,7 +125,9 @@ def test_distant_lower_surface_is_excluded():
     depth[:, 32:96] = 0.4  # Broad nearby floor.
     depth[:, 176:] = 0.6  # Lower floor, entirely more than 1 m from the body.
     image.data = depth.tobytes()
-    height, _ = ground_reference(image, info, [0, 1, 0, 0], [0, 0, 0], [0, 0, 0])
+    height, _ = ground_reference(
+        image, info, GroundPose([0, 1, 0, 0], [0, 0, 0], [0, 0, 0])
+    )
     assert height == pytest.approx(0.4)
 
 
@@ -145,7 +149,9 @@ def test_gravity_anchor_is_not_mutated():
     up = np.array([0.0, 0.0, 9.81])
     up.setflags(write=False)
     height, _ = ground_reference(
-        *depth_sample(0.4), [0, 1, 0, 0], [0, 0, 0], [0, 0, 0], gravity_up=up
+        *depth_sample(0.4),
+        GroundPose([0, 1, 0, 0], [0, 0, 0], [0, 0, 0]),
+        gravity_up=up,
     )
     assert height == pytest.approx(0.4)
     assert up[2] == 9.81

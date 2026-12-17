@@ -47,7 +47,7 @@ def _parse_rpi_arguments(text):
     return rpi_arguments
 
 
-def main():
+def _parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mapping-file", default="")
     parser.add_argument("--robot-profile", default="")
@@ -71,6 +71,10 @@ def main():
         default="/home/catbot/.config/catbot/ros_environment.bash",
     )
     args = parser.parse_args()
+    return parser, args
+
+
+def _resolve_description(args):
     from catbot_description import resolve_mapping
 
     description = None
@@ -90,17 +94,8 @@ def main():
         args.robot_description = json.dumps(description)
         args.robot_profile = args.robot_calibration = ""
 
-    try:
-        rpi_arguments = _parse_rpi_arguments(args.rpi_launch_arguments)
-    except (ValueError, TypeError) as error:
-        parser.error(str(error))
-    if (
-        args.host.startswith("-")
-        or args.user.startswith("-")
-        or any(c.isspace() for c in args.host + args.user)
-    ):
-        msg = "Invalid SSH destination"
-        raise ValueError(msg)
+
+def _remote_command(args, rpi_arguments):
     quote = shlex.quote
     setup = [
         "source " + quote(args.environment),
@@ -128,9 +123,10 @@ def main():
         ]
     )
     script = " && ".join([*setup, "exec " + command])
-    remote_command = shlex.join(
-        ["python3", "-u", "-c", REMOTE, json.dumps({"command": script})]
-    )
+    return shlex.join(["python3", "-u", "-c", REMOTE, json.dumps({"command": script})])
+
+
+def _run_lease(args, remote_command):
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
@@ -173,5 +169,23 @@ def main():
             except subprocess.TimeoutExpired:
                 child.kill()
                 child.wait()
+
     if not stop.is_set() and child.returncode:
         raise SystemExit(child.returncode)
+
+
+def main():
+    parser, args = _parse_args()
+    _resolve_description(args)
+    try:
+        rpi_arguments = _parse_rpi_arguments(args.rpi_launch_arguments)
+    except (ValueError, TypeError) as error:
+        parser.error(str(error))
+    if (
+        args.host.startswith("-")
+        or args.user.startswith("-")
+        or any(c.isspace() for c in args.host + args.user)
+    ):
+        msg = "Invalid SSH destination"
+        raise ValueError(msg)
+    _run_lease(args, _remote_command(args, rpi_arguments))

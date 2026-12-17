@@ -40,6 +40,20 @@ def transform_values(transform):
     return rotation([q.w, q.x, q.y, q.z]), np.array([t.x, t.y, t.z])
 
 
+SAMPLE_FRESHNESS_SECONDS = 0.5
+MAX_STAMP_FUTURE_SECONDS = 0.1
+MAX_STATIONARY_GYRO_RAD_S = 0.05
+MAX_POSE_CHANGE_DEGREES = 0.5
+COLLECTION_TIMEOUT_SECONDS = 15
+MAX_TIMESTAMP_SKEW_SECONDS = 0.1
+MAX_FLOOR_POINT_Z_M = -0.05
+MAX_FLOOR_POINT_LATERAL_M = 1.5
+MAX_ANGLE_STD_DEGREES = 0.5
+MAX_HEIGHT_STD_M = 0.005
+MIN_COLLECTION_RECORDS = 15
+MIN_COLLECTION_SECONDS = 3
+
+
 class CameraCalibration(Node):
     def __init__(self, **kwargs):
         super().__init__("camera_calibration", **kwargs)
@@ -153,7 +167,10 @@ class CameraCalibration(Node):
 
     def fresh(self, key):
         sample = self.samples.get(key)
-        if sample is None or not 0 <= time.monotonic() - sample[1] < 0.5:
+        if (
+            sample is None
+            or not 0 <= time.monotonic() - sample[1] < SAMPLE_FRESHNESS_SECONDS
+        ):
             msg = f"Waiting for fresh {key}"
             raise ValueError(msg)
         message = sample[0]
@@ -162,7 +179,10 @@ class CameraCalibration(Node):
         )
         if stamp is not None:
             age = self.get_clock().now().nanoseconds * 1e-9 - stamp_seconds(stamp)
-            if not -0.1 <= age < 0.5 or stamp_seconds(stamp) <= 0:
+            if (
+                not -MAX_STAMP_FUTURE_SECONDS <= age < SAMPLE_FRESHNESS_SECONDS
+                or stamp_seconds(stamp) <= 0
+            ):
                 msg = f"Invalid or stale {key} timestamp"
                 raise ValueError(msg)
         return message
@@ -222,7 +242,7 @@ class CameraCalibration(Node):
         if (
             imu.angular_velocity_covariance[0] < 0
             or not np.isfinite(gyro).all()
-            or np.linalg.norm(gyro) > 0.05
+            or np.linalg.norm(gyro) > MAX_STATIONARY_GYRO_RAD_S
         ):
             msg = "Robot moved or gyro is invalid"
             raise ValueError(msg)
@@ -239,10 +259,10 @@ class CameraCalibration(Node):
             raise ValueError(msg)
 
     def _check_collecting(self):
-        if np.max(np.abs(self.stationary() - self.baseline)) > 0.5:
+        if np.max(np.abs(self.stationary() - self.baseline)) > MAX_POSE_CHANGE_DEGREES:
             msg = "Robot pose changed; restart calibration with four planted feet"
             raise ValueError(msg)
-        if time.monotonic() - self.started > 15:
+        if time.monotonic() - self.started > COLLECTION_TIMEOUT_SECONDS:
             raise ValueError("Calibration timed out: " + self.detail)
 
     def start(self, request, response):
@@ -299,12 +319,12 @@ class CameraCalibration(Node):
         image, info = self.fresh("depth"), self.fresh("intrinsics")
         if (
             abs(stamp_seconds(image.header.stamp) - stamp_seconds(info.header.stamp))
-            > 0.1
+            > MAX_TIMESTAMP_SKEW_SECONDS
             or abs(
                 stamp_seconds(image.header.stamp)
                 - stamp_seconds(self.fresh("joints").stamp)
             )
-            > 0.1
+            > MAX_TIMESTAMP_SKEW_SECONDS
         ):
             msg = "Depth, intrinsics and joint timestamps must agree within 0.1 s"
             raise ValueError(msg)
@@ -328,7 +348,8 @@ class CameraCalibration(Node):
         points = depth_points(image, info) @ r.T + t
         predicted_body = points @ self.prior_rotation.T + self.prior_xyz
         points = points[
-            (predicted_body[:, 2] < -0.05) & (np.abs(predicted_body[:, 1]) < 1.5)
+            (predicted_body[:, 2] < MAX_FLOOR_POINT_Z_M)
+            & (np.abs(predicted_body[:, 1]) < MAX_FLOOR_POINT_LATERAL_M)
         ]
         normal, offset, quality = fit_ground(
             points, self.prior_rotation.T @ body_normal
@@ -380,7 +401,10 @@ class CameraCalibration(Node):
         records = self.records
         angles = np.array([r["roll_pitch_yaw_degrees"] for r in records])
         heights = np.array([r["body_to_camera_xyz"][2] for r in records])
-        if np.max(np.std(angles[:, :2], axis=0)) > 0.5 or np.std(heights) > 0.005:
+        if (
+            np.max(np.std(angles[:, :2], axis=0)) > MAX_ANGLE_STD_DEGREES
+            or np.std(heights) > MAX_HEIGHT_STD_M
+        ):
             msg = (
                 "Calibration is inconsistent; check floor view, camera mount and "
                 "joint zeros"
@@ -458,7 +482,10 @@ class CameraCalibration(Node):
             return
         try:
             self.collect()
-            if len(self.records) >= 15 and time.monotonic() - self.started >= 3:
+            if (
+                len(self.records) >= MIN_COLLECTION_RECORDS
+                and time.monotonic() - self.started >= MIN_COLLECTION_SECONDS
+            ):
                 self.finish()
         except (TransformException, ValueError, KeyError, TypeError) as error:
             self.detail = str(error)

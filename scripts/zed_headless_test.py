@@ -5,6 +5,8 @@ import argparse
 import time
 from datetime import UTC, datetime
 
+REPORT_INTERVAL_SECONDS = 10
+
 
 def report(message):
     print(f"{datetime.now(UTC).isoformat()} {message}", flush=True)
@@ -58,7 +60,7 @@ def main():
                 return 1
             frames += 1
             now = time.monotonic()
-            if now - last_report >= 10:
+            if now - last_report >= REPORT_INTERVAL_SECONDS:
                 report(
                     f"elapsed={now - started:.1f}s frames={frames} "
                     f"successful_grabs_per_second="
