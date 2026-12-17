@@ -14,9 +14,14 @@ from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
 from catbot_policy.configuration import POLICY_DEFAULTS, POLICY_PARAMETERS
-from catbot_supervisor_orin.pi_defaults import FOUNDATION_DEFAULTS, RPI_DEFAULTS
+from catbot_supervisor_orin.pi_launch_arguments import PI_LAUNCH_ARGUMENT_NAMES
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, Shutdown
+from launch.actions import (
+    DeclareLaunchArgument,
+    IncludeLaunchDescription,
+    OpaqueFunction,
+    Shutdown,
+)
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PythonExpression
@@ -31,6 +36,38 @@ POLICY_BUNDLE = str(
     Path(find_spec("catbot_policy").origin).resolve().parents[1]
     / "artifacts/selected/bundle"
 )
+
+
+def _pi_gateway(context):
+    """Include the Pi gateway with explicit overrides only.
+
+    Unset Pi launch arguments are omitted so the Pi launch applies
+    its own defaults (ros2 launch catbot_supervisor_pi
+    rpi.launch.py --show-args on the Pi).
+    """
+    if LaunchConfiguration("backend").perform(context) != "hardware":
+        return []
+    overrides = {
+        name: LaunchConfiguration(name).perform(context)
+        for name in PI_LAUNCH_ARGUMENT_NAMES
+        if LaunchConfiguration(name).perform(context) != ""
+    }
+    return [
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(
+                os.path.join(
+                    get_package_share_directory("catbot_supervisor_pi"),
+                    "launch",
+                    "rpi.launch.py",
+                )
+            ),
+            launch_arguments={
+                "mapping_file": LaunchConfiguration("mapping_file"),
+                "network_interface": LaunchConfiguration("network_interface"),
+                **overrides,
+            }.items(),
+        )
+    ]
 
 
 def generate_launch_description():
@@ -55,38 +92,18 @@ def generate_launch_description():
             ],
             DeclareLaunchArgument("network_interface", default_value="eth0"),
             *[
-                DeclareLaunchArgument(name, default_value=str(value))
-                for name, value in {**RPI_DEFAULTS, **FOUNDATION_DEFAULTS}.items()
+                DeclareLaunchArgument(
+                    name,
+                    default_value="",
+                    description=(
+                        "Pi launch override; unset uses the Pi default "
+                        "(ros2 launch catbot_supervisor_pi "
+                        "rpi.launch.py --show-args)"
+                    ),
+                )
+                for name in PI_LAUNCH_ARGUMENT_NAMES
             ],
-            DeclareLaunchArgument("hardware_config_file", default_value=""),
-            DeclareLaunchArgument("protocol_config_file", default_value=""),
-            IncludeLaunchDescription(
-                PythonLaunchDescriptionSource(
-                    os.path.join(
-                        get_package_share_directory("catbot_supervisor_pi"),
-                        "launch",
-                        "rpi.launch.py",
-                    )
-                ),
-                condition=IfCondition(
-                    PythonExpression(
-                        ["'", LaunchConfiguration("backend"), "' == 'hardware'"]
-                    )
-                ),
-                launch_arguments={
-                    "mapping_file": LaunchConfiguration("mapping_file"),
-                    "network_interface": LaunchConfiguration("network_interface"),
-                    **{
-                        name: LaunchConfiguration(name)
-                        for name in (
-                            *RPI_DEFAULTS,
-                            *FOUNDATION_DEFAULTS,
-                            "hardware_config_file",
-                            "protocol_config_file",
-                        )
-                    },
-                }.items(),
-            ),
+            OpaqueFunction(function=_pi_gateway),
             Node(
                 condition=IfCondition(
                     PythonExpression(

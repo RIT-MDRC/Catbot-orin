@@ -12,7 +12,10 @@ import subprocess
 import threading
 from pathlib import Path
 
-from catbot_supervisor_orin.pi_defaults import FOUNDATION_DEFAULTS, RPI_DEFAULTS
+from catbot_supervisor_orin.pi_launch_arguments import (
+    PI_LAUNCH_ARGUMENT_NAMES,
+    PI_LAUNCH_FILE_ARGUMENT_NAMES,
+)
 
 from catbot_description import validate_positive
 
@@ -33,7 +36,7 @@ def main():
     parser.add_argument(
         "--rpi-launch-arguments",
         default="{}",
-        help="JSON object of Pi launch operational settings",
+        help="JSON object of explicit Pi launch overrides; unset settings use Pi defaults",
     )
     parser.add_argument(
         "--environment",
@@ -61,23 +64,20 @@ def main():
 
     try:
         rpi_arguments = json.loads(args.rpi_launch_arguments)
-        if not isinstance(rpi_arguments, dict) or set(rpi_arguments) - {
-            *RPI_DEFAULTS,
-            *FOUNDATION_DEFAULTS,
-            "hardware_config_file",
-            "protocol_config_file",
-        }:
+        if not isinstance(rpi_arguments, dict) or set(rpi_arguments) - set(
+            PI_LAUNCH_ARGUMENT_NAMES
+        ):
             raise ValueError("Unknown Pi launch setting")
         validate_positive(
             {
                 key: value
                 for key, value in rpi_arguments.items()
-                if key not in ("hardware_config_file", "protocol_config_file")
+                if key not in PI_LAUNCH_FILE_ARGUMENT_NAMES
             }
         )
         if any(
             not isinstance(rpi_arguments.get(key, ""), str)
-            for key in ("hardware_config_file", "protocol_config_file")
+            for key in PI_LAUNCH_FILE_ARGUMENT_NAMES
         ):
             raise ValueError("Hardware configuration paths must be strings")
     except (ValueError, TypeError) as error:

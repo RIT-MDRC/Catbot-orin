@@ -234,6 +234,7 @@ def test_requested_stop_suppresses_ssh_signal_exit(ssh, monkeypatch):
     "settings",
     [
         {"unknown": 1},
+        {"gain_scale_step": 0.05},
         {"heartbeat_timeout_seconds": 0},
         {"encoder_timeout_seconds": float("nan")},
         {"hardware_config_file": 3},

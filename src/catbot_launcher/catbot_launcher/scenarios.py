@@ -12,7 +12,10 @@ from catbot_policy.artifacts import available_models, resolve_downloaded
 from catbot_policy.configuration import POLICY_DEFAULTS, POLICY_PARAMETERS
 from catbot_policy.worker_launch import WorkerLaunchSpec
 from catbot_sim.ground import GROUND_FILTER_DEFAULTS
-from catbot_supervisor_orin.pi_defaults import FOUNDATION_DEFAULTS, RPI_DEFAULTS
+from catbot_supervisor_orin.pi_launch_arguments import (
+    PI_LAUNCH_ARGUMENT_NAMES,
+    PI_LAUNCH_FILE_ARGUMENT_NAMES,
+)
 
 from catbot_description import resolve_mapping
 
@@ -119,6 +122,34 @@ class ExpandedSettings(dict):
 worker_environment_options = WorkerLaunchSpec.resolve
 
 
+def pi_launch_overrides(values):
+    """Explicit Pi launch overrides only; unset names keep Pi defaults."""
+    overrides = {}
+    for key, value in values.items():
+        if not key.startswith("rpi_"):
+            continue
+        name = key.removeprefix("rpi_")
+        if name not in PI_LAUNCH_ARGUMENT_NAMES:
+            raise ValueError(f"Unknown Pi launch setting: {name}")
+        if value == "" or value is None:
+            continue
+        if name in PI_LAUNCH_FILE_ARGUMENT_NAMES:
+            if not isinstance(value, str):
+                raise ValueError("Hardware configuration paths must be strings")
+            overrides[name] = value
+            continue
+        try:
+            number = float(value)
+        except (TypeError, ValueError) as error:
+            raise ValueError(
+                f"Pi launch setting {name} must be a finite number"
+            ) from error
+        if isinstance(value, bool) or not math.isfinite(number):
+            raise ValueError(f"Pi launch setting {name} must be a finite number")
+        overrides[name] = number
+    return overrides
+
+
 def build_launch(default_scenario="physical_orin"):
     from ament_index_python.packages import get_package_share_directory
     from launch import LaunchDescription
@@ -157,14 +188,16 @@ def build_launch(default_scenario="physical_orin"):
         "/home/{remote_user}/.local/share/catbot/ros/install/setup.bash",
     )
     defaults.setdefault("remote_network_interface", "eth0")
-    pi_defaults = {
-        **RPI_DEFAULTS,
-        **FOUNDATION_DEFAULTS,
-        "hardware_config_file": "",
-        "protocol_config_file": "",
-    }
-    for key, value in pi_defaults.items():
-        defaults.setdefault("rpi_" + key, value)
+    # Pi launch defaults live on the Pi. Declare every override name
+    # unset ("") so only explicit scenario/operator values forward;
+    # an explicit scenarios.yaml rpi_* value is such an override.
+    for key in defaults:
+        if key.startswith("rpi_") and (
+            key.removeprefix("rpi_") not in PI_LAUNCH_ARGUMENT_NAMES
+        ):
+            raise ValueError(f"Unknown Pi launch setting: {key.removeprefix('rpi_')}")
+    for name in PI_LAUNCH_ARGUMENT_NAMES:
+        defaults.setdefault("rpi_" + name, "")
     defaults.setdefault("imu_mount_from_tf", True)
     defaults.setdefault("world_frame", "map")
     defaults.setdefault("camera_ground_height", 0.0)
@@ -194,7 +227,18 @@ def build_launch(default_scenario="physical_orin"):
             if not isinstance(value, str)
             else value
         )
-        declarations.append(DeclareLaunchArgument(key, default_value=encoded))
+        declarations.append(
+            DeclareLaunchArgument(
+                key,
+                default_value=encoded,
+                description=(
+                    "Pi launch override; unset uses the Pi default "
+                    "(ros2 launch catbot_supervisor_pi rpi.launch.py --show-args)"
+                    if key.startswith("rpi_")
+                    else None
+                ),
+            )
+        )
 
     def start(context):
         name = LaunchConfiguration("scenario").perform(context)
@@ -452,7 +496,7 @@ def build_launch(default_scenario="physical_orin"):
                         "--robot-description",
                         values["robot_description"],
                         "--rpi-launch-arguments",
-                        json.dumps({key: values["rpi_" + key] for key in pi_defaults}),
+                        json.dumps(pi_launch_overrides(values)),
                     ],
                 )
             )
