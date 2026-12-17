@@ -31,7 +31,7 @@ OBSERVATION_FIELDS = (
 HARDWARE_DIMENSION = 34
 
 
-def observation_fields(contract: dict) -> list:
+def observation_fields(contract: dict) -> tuple:
     """Only the two explicitly supported training layouts are deployable."""
     version = contract["version"]
     if type(version) is not int or version not in (3, 6):
