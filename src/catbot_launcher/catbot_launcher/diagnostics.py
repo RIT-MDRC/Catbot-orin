@@ -30,11 +30,11 @@ from catbot_launcher.zed_watchdog import Health
 
 
 class Diagnostics:
-    def __init__(self, node):
+    def __init__(self, node: object) -> None:
         self.node = node
         self.hardware_id = socket.gethostname()
 
-        def param(name, default):
+        def param(name: str, default: object) -> object:
             return node.declare_parameter(name, default).value
 
         self.started = time.monotonic()
@@ -138,7 +138,7 @@ class Diagnostics:
         )
         self.publish()
 
-    def add_stream(self, name, message_type, topic):
+    def add_stream(self, name: str, message_type: object, topic: str) -> None:
         health = StreamHealth(self.started, self.stream_timeout, self.startup_timeout)
         self.streams[name] = (topic, health)
         self.subscriptions.append(
@@ -150,17 +150,17 @@ class Diagnostics:
             )
         )
 
-    def receive_backend(self, message):
+    def receive_backend(self, message: object) -> None:
         self.backend = message.data
 
-    def receive_supervisor(self, message):
+    def receive_supervisor(self, message: object) -> None:
         self.supervisor = message
         self.supervisor_at = time.monotonic()
 
-    def receive_errors(self, message):
+    def receive_errors(self, message: object) -> None:
         self.errors = message
 
-    def status(self, name, level, message, values):
+    def status(self, name: str, level: int, message: str, values: dict) -> object:
         return DiagnosticStatus(
             name=f"catbot/{name}",
             hardware_id=self.hardware_id,
@@ -171,7 +171,7 @@ class Diagnostics:
             ],
         )
 
-    def _stream_level(self, name, health, now):
+    def _stream_level(self, name: str, health: object, now: float) -> tuple:
         level, message = health.status(now)
         if name == "policy/output" and self.backend == "simulation":
             status = self.supervisor
@@ -199,7 +199,7 @@ class Diagnostics:
             level, message = ERROR, "Odometry pose or velocity unavailable"
         return level, message
 
-    def publish(self):
+    def publish(self) -> None:
         now = time.monotonic()
         statuses = []
         if self.image_health is not None:
@@ -263,7 +263,7 @@ class Diagnostics:
         self.publisher.publish(message)
 
 
-def main(args=None):
+def main(args: object = None) -> None:
     import rclpy
     from rclpy.executors import ExternalShutdownException
 

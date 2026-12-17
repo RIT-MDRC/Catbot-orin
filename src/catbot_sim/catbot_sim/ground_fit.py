@@ -17,7 +17,7 @@ MIN_PATCH_AREA_M2 = 0.04
 MAX_PATCH_RMS_M = 0.015
 
 
-def floor_plane(points, up):
+def floor_plane(points: list, up: list) -> tuple:
     """Search multiple planes so the largest wall cannot hide visible floor."""
     points = np.asarray(points, dtype=float)
     points = points[:: max(1, math.ceil(len(points) / 4000))]

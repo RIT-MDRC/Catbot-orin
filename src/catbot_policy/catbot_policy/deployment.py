@@ -44,8 +44,12 @@ def latest_checkpoint(files: dict) -> str | None:
 
 
 def select_run(
-    api, run_path: str | None, entity: str | None, project: str, checkpoint: str | None
-):
+    api: object,
+    run_path: str | None,
+    entity: str | None,
+    project: str,
+    checkpoint: str | None,
+) -> tuple:
     if run_path:
         run = api.run(run_path)
         files = {file.name: file for file in run.files()}
@@ -174,15 +178,15 @@ def export_checkpoint(checkpoint: Path, output: Path) -> Path:
 
 @dataclass(frozen=True)
 class PreparePolicyRequest:
-    run_path: object = None
-    entity: object = None
+    run_path: str | None = None
+    entity: str | None = None
     project: str = "catbot"
-    checkpoint: object = None
-    directory: object = None
-    rollout_repository: object = None
+    checkpoint: str | None = None
+    directory: Path | None = None
+    rollout_repository: Path | None = None
 
 
-def prepare_policy(api, request=None) -> Path:
+def prepare_policy(api: object, request: PreparePolicyRequest | None = None) -> Path:
     request = request or PreparePolicyRequest()
     run_path, files, checkpoint = select_run(
         api,
@@ -240,7 +244,7 @@ def prepare_policy(api, request=None) -> Path:
     return bundle
 
 
-def _resolve_args(parser, args):
+def _resolve_args(parser: object, args: object) -> None:
     if args.run_id:
         if args.run:
             parser.error("Use either positional run or --run-id")
@@ -268,7 +272,7 @@ def _resolve_args(parser, args):
         parser.error("checkpoint must be model_N.pt and requires an explicit run")
 
 
-def main(argv=None) -> None:
+def main(argv: list | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", nargs="?", help="RUN_ID or ENTITY/PROJECT/RUN_ID")
     parser.add_argument(

@@ -33,7 +33,7 @@ COMMAND_DEADBAND = 0.1
 
 
 def finite_tensor(
-    values, size: int, name: str, *, device="cpu", allow_bool=False
+    values: dict, size: int, name: str, *, device: str = "cpu", allow_bool: bool = False
 ) -> torch.Tensor:
     """Validate a flat numeric vector before it enters inference or mapping."""
     if (
@@ -64,7 +64,7 @@ def finite_tensor(
 class ActuatorMapping:
     """Map model angles to provisional, bounded hardware logical degrees."""
 
-    def __init__(self, path: Path | None = None, device="cpu"):
+    def __init__(self, path: Path | None = None, device: str = "cpu") -> None:
         if isinstance(path, dict):
             data = path
         else:
@@ -90,7 +90,7 @@ class ActuatorMapping:
 
 
 def validate_metadata(
-    metadata: dict, *, torch_compatibility="exact"
+    metadata: dict, *, torch_compatibility: str = "exact"
 ) -> tuple[dict, dict]:
     """Reject malformed or incompatible metadata with a consistent ValueError."""
     try:
@@ -100,7 +100,7 @@ def validate_metadata(
         raise ValueError(msg) from error
 
 
-def _validate_torch_version(metadata, torch_compatibility):
+def _validate_torch_version(metadata: dict, torch_compatibility: str) -> None:
     version = metadata["torch_version"]
     if not isinstance(version, str) or not version.strip():
         msg = "Invalid policy PyTorch version"
@@ -118,7 +118,7 @@ def _validate_torch_version(metadata, torch_compatibility):
         )
 
 
-def _validate_digests(metadata):
+def _validate_digests(metadata: dict) -> None:
     for key in ("model_sha256", "policy_sha256"):
         digest = metadata[key]
         if not isinstance(digest, str) or len(digest) != SHA256_HEX_LENGTH:
@@ -131,7 +131,7 @@ def _validate_digests(metadata):
             raise ValueError(msg) from error
 
 
-def _validate_settings(contract, settings):
+def _validate_settings(contract: dict, settings: dict) -> None:
     dt = contract["control_timestep"]
     for name in REQUIRED_SETTINGS:
         value = settings[name]
@@ -167,7 +167,7 @@ def _validate_settings(contract, settings):
 
 
 def _validate_metadata(
-    metadata: dict, *, torch_compatibility="exact"
+    metadata: dict, *, torch_compatibility: str = "exact"
 ) -> tuple[dict, dict]:
     """Reject incompatible interfaces before loading the trusted actor."""
     if type(metadata["schema_version"]) is not int or metadata["schema_version"] != 1:
@@ -216,7 +216,7 @@ def _validate_metadata(
     return contract, settings
 
 
-def validate_action(action):
+def validate_action(action: object) -> None:
     if (
         not isinstance(action, torch.Tensor)
         or action.shape != (1, 12)
@@ -229,7 +229,7 @@ def validate_action(action):
 class PolicyRuntime:
     """Assemble observations, publish one command, then advance local history."""
 
-    def _resolve_device(self, device):
+    def _resolve_device(self, device: str) -> object:
         resolved = torch.device(device)
         if resolved.type not in ("cpu", "cuda"):
             msg = "policy_device must be cpu or cuda[:index]"
@@ -245,7 +245,7 @@ class PolicyRuntime:
             raise ValueError(msg)
         return resolved
 
-    def _init_state(self, mapping, feedback_timeout):
+    def _init_state(self, mapping: object, feedback_timeout: float) -> None:
         self.mapping = ActuatorMapping(mapping, device=self.device)
         self.dt = self.contract["control_timestep"]
         ranges = torch.tensor(
@@ -296,7 +296,7 @@ class PolicyRuntime:
         feedback_timeout: float = 0.25,
         device: str = "cpu",
         torch_compatibility: str = "exact",
-    ):
+    ) -> None:
         if not math.isfinite(feedback_timeout) or feedback_timeout <= 0:
             msg = "feedback_timeout must be finite and positive"
             raise ValueError(msg)
@@ -330,7 +330,7 @@ class PolicyRuntime:
             raise ValueError(msg) from error
         self._init_state(mapping, feedback_timeout)
 
-    def set_command(self, values) -> None:
+    def set_command(self, values: object) -> None:
         command = finite_tensor(values, 3, "velocity command")
         self.command_values = tuple(command.tolist())
         self.command.copy_(command)
@@ -395,7 +395,7 @@ class PolicyRuntime:
         self.previous_action_delta = torch.zeros(12, device=self.device)
         self.startup_step = 0
 
-    def _begin_startup_blend(self, action) -> None:
+    def _begin_startup_blend(self, action: object) -> None:
         """Explicitly engage the cosine startup blend from a measured pose.
 
         Hiro's decision: keep training's startup blend (bundles
@@ -408,7 +408,7 @@ class PolicyRuntime:
         self.startup_action = action.clone()
         self.startup_step = 0 if self.startup_blend_steps > 0 else None
 
-    def require_startup_hold(self):
+    def require_startup_hold(self) -> None:
         """Require one forwarded measured-pose hold before policy targets."""
         self.startup_hold = True
         self.startup_hold_required = True
@@ -416,7 +416,7 @@ class PolicyRuntime:
         # this one if the runtime is ever reused across activations.
         self.startup_hold_published = False
 
-    def measured_startup(self):
+    def measured_startup(self) -> tuple:
         from catbot_policy.startup import joint_pose_reason
 
         positions = self.feedback["joint_positions"]
@@ -445,7 +445,7 @@ class PolicyRuntime:
         action = ((positions - self.center) / span) * (self.half_range > 0)
         return action, targets
 
-    def step(self, now: float, publish) -> bool:
+    def step(self, now: float, publish: object) -> bool:
         """Publish if feedback is fresh; commit history only after successful send."""
         if (
             self.feedback is None

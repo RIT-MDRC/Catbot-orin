@@ -8,11 +8,11 @@ import sys
 import time
 
 
-def main():
+def main() -> None:
     config = json.loads(sys.argv[1])
     stopping = False
 
-    def stop(*_):
+    def stop(*_: object) -> None:
         nonlocal stopping
         stopping = True
 

@@ -36,7 +36,9 @@ class SessionRecorder:
     session is minted, once per session.
     """
 
-    def __init__(self, root, metadata, options=None):
+    def __init__(
+        self, root: Path, metadata: dict, options: SessionOptions | None = None
+    ) -> None:
         options = options or SessionOptions()
         segment_bytes = options.segment_bytes
         min_free_bytes = options.min_free_bytes
@@ -95,7 +97,7 @@ class SessionRecorder:
             for old in completed[: max(0, len(completed) - retain + 1)]:
                 shutil.rmtree(old)
 
-    def update_metadata(self, metadata):
+    def update_metadata(self, metadata: dict) -> None:
         """Merge fields into the session metadata.json in place."""
         target = self.path / "metadata.json"
         merged = {}
@@ -109,10 +111,10 @@ class SessionRecorder:
         merged.update(metadata)
         target.write_text(json.dumps(merged, allow_nan=False, indent=2))
 
-    def append(self, kind, payload):
+    def append(self, kind: str, payload: dict) -> None:
         self.append_encoded(encode_event(kind, payload, self.sequence))
 
-    def append_encoded(self, data):
+    def append_encoded(self, data: bytes) -> None:
         """Write a frozen UTF-8 JSONL event without serializing it again."""
         if shutil.disk_usage(self.root).free < self.min_free_bytes:
             msg = "recording disk reserve reached"
@@ -125,19 +127,21 @@ class SessionRecorder:
         self.stream.flush()
         self.sequence += 1
 
-    def close_segment(self):
+    def close_segment(self) -> None:
         if self.stream is not None:
             self.stream.flush()
             os.fsync(self.stream.fileno())
             self.stream.close()
             self.stream = None
 
-    def close(self):
+    def close(self) -> None:
         self.close_segment()
         if self.complete_on_close:
             (self.path / "complete").touch()
 
-    def mcap_command(self, topics, *, duration=60, size=268435456):
+    def mcap_command(
+        self, topics: list, *, duration: int = 60, size: int = 268435456
+    ) -> list:
         if not topics or any(
             not isinstance(t, str) or not t.startswith("/") for t in topics
         ):
@@ -180,16 +184,16 @@ class SharedCapture:
     folder still being written.
     """
 
-    def __init__(self, root):
+    def __init__(self, root: Path) -> None:
         self.root = root
         self.recorder = None
         self.claims = set()
 
     @property
-    def path(self):
+    def path(self) -> Path | None:
         return self.recorder.path if self.recorder is not None else None
 
-    def claim(self, name, metadata):
+    def claim(self, name: str, metadata: dict) -> SessionRecorder:
         if self.recorder is None:
             self.recorder = SessionRecorder(self.root, metadata)
         else:
@@ -197,20 +201,20 @@ class SharedCapture:
         self.claims.add(name)
         return self.recorder
 
-    def release(self, name):
+    def release(self, name: str) -> None:
         self.claims.discard(name)
         if self.recorder is not None and not self.claims:
             self.recorder.close()
             self.recorder = None
 
-    def close(self):
+    def close(self) -> None:
         self.claims.clear()
         if self.recorder is not None:
             self.recorder.close()
             self.recorder = None
 
 
-def encode_event(kind, payload, sequence):
+def encode_event(kind: str, payload: dict, sequence: int) -> bytes:
     """Freeze source values and capture clocks before any writer queue delay."""
     return (
         json.dumps(
@@ -231,7 +235,13 @@ def encode_event(kind, payload, sequence):
 class SourceJournal:
     """Single-producer capture with bounded memory and bounded shutdown waiting."""
 
-    def __init__(self, root, metadata, capacity=1024, options=None):
+    def __init__(
+        self,
+        root: Path,
+        metadata: dict,
+        capacity: int = 1024,
+        options: SessionOptions | None = None,
+    ) -> None:
         if type(capacity) is not int or capacity < 1:
             msg = "journal capacity must be positive"
             raise ValueError(msg)
@@ -246,7 +256,7 @@ class SourceJournal:
         self.thread = threading.Thread(target=self._write, daemon=True)
         self.thread.start()
 
-    def submit(self, kind, payload):
+    def submit(self, kind: str, payload: dict) -> bool:
         if self.closed or self.error or self.queue.full():
             self.dropped += 1
             return False
@@ -259,7 +269,7 @@ class SourceJournal:
         self.high_watermark = max(self.high_watermark, self.queue.qsize())
         return True
 
-    def status(self):
+    def status(self) -> dict:
         return {
             "submitted": self.sequence,
             "written_records": self.recorder.sequence,
@@ -271,7 +281,7 @@ class SourceJournal:
             "high_watermark": self.high_watermark,
         }
 
-    def _write(self):
+    def _write(self) -> None:
         try:
             while not self.stopping.is_set() or not self.queue.empty():
                 try:
@@ -287,7 +297,7 @@ class SourceJournal:
             with contextlib.suppress(OSError, ValueError):
                 self.recorder.close_segment()
 
-    def close(self, timeout=5.0):
+    def close(self, timeout: float = 5.0) -> None:
         """A stalled filesystem can outlive this wait, but cannot block shutdown."""
         if not math.isfinite(timeout) or timeout < 0:
             msg = "journal close timeout must be finite and nonnegative"

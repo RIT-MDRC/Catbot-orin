@@ -5,7 +5,9 @@ import math
 from catbot_policy.mapping import actuator_to_joint_radians
 
 
-def apply_positions(mapping, indices, previous, names, values):
+def apply_positions(
+    mapping: dict, indices: dict, previous: list | None, names: list, values: list
+) -> list:
     targets = list(previous) if previous is not None else [0.0] * 12
     for name, value in zip(names, values, strict=True):
         if name not in indices:

@@ -14,7 +14,13 @@ POLICY_RANGE_TOLERANCE_RAD = 1e-6
 ACTUATOR_RANGE_TOLERANCE_DEG = 1e-5
 
 
-def joint_pose_reason(name, model_angle, degrees, control_range, actuator_range):
+def joint_pose_reason(
+    name: str,
+    model_angle: float,
+    degrees: object,
+    control_range: object,
+    actuator_range: object,
+) -> str:
     """Reason one measured joint pose is unusable at startup, or "" if fine.
 
     The single implementation of the startup range checks: the policy
@@ -38,7 +44,7 @@ def joint_pose_reason(name, model_angle, degrees, control_range, actuator_range)
     return ""
 
 
-def startup_pose_reason(contract, mapping, positions):
+def startup_pose_reason(contract: dict, mapping: dict, positions: dict) -> str:
     """Require a measured pose reproducible by both policy and hardware ranges."""
     names = mapping["actuator_names"]
     if set(positions) != set(names):

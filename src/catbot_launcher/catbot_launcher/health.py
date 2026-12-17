@@ -15,7 +15,7 @@ class StreamHealth:
     stamp_changed: float | None = None
     message: object = None
 
-    def observe(self, message, now):
+    def observe(self, message: object, now: float) -> None:
         self.last_received, self.message = now, message
         stamp = getattr(getattr(message, "header", message), "stamp", None)
         if stamp is not None:
@@ -23,7 +23,7 @@ class StreamHealth:
             if stamp != self.last_stamp:
                 self.last_stamp, self.stamp_changed = stamp, now
 
-    def status(self, now):
+    def status(self, now: float) -> tuple:
         if self.last_received is None:
             if now - self.started < self.startup_timeout:
                 return WARN, "Waiting for first message"
@@ -38,7 +38,7 @@ class StreamHealth:
         return OK, "Receiving messages"
 
 
-def image_status(health, now):
+def image_status(health: object, now: float) -> tuple:
     reason = health.failure(now)
     if reason:
         return ERROR, reason
@@ -49,7 +49,7 @@ def image_status(health, now):
     return OK, "Receiving images with advancing timestamps"
 
 
-def joint_status(message):
+def joint_status(message: object) -> tuple:
     if not message.actuators:
         return ERROR, "No actuator feedback"
     invalid = [a.actuator_name for a in message.actuators if not a.valid]
@@ -58,7 +58,7 @@ def joint_status(message):
     return OK, "Actuator feedback valid"
 
 
-def motor_status(message):
+def motor_status(message: object) -> tuple:
     """Fault reports are latched/change-only, so do not expire them by age."""
     faults, missing, idle, values = [], [], [], {}
     for actuator in message.actuators:

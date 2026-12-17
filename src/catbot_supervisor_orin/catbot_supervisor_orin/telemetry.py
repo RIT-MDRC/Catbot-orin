@@ -7,7 +7,7 @@ from pathlib import Path
 MAX_GPU_PERCENT = 100
 
 
-def _read_scaled(path, divisor):
+def _read_scaled(path: Path, divisor: object) -> object:
     """Read a numeric sysfs value scaled by divisor, or None if unreadable."""
     try:
         return float(path.read_text()) / divisor
@@ -16,11 +16,16 @@ def _read_scaled(path, divisor):
 
 
 class Resources:
-    def __init__(self, disk_path="/", proc=Path("/proc"), sys=Path("/sys")):
+    def __init__(
+        self,
+        disk_path: str = "/",
+        proc: object = Path("/proc"),
+        sys: object = Path("/sys"),
+    ) -> None:
         self.proc, self.sys, self.disk_path = proc, sys, disk_path
         self.previous = None
 
-    def sample(self):
+    def sample(self) -> object:
         result = {
             "cpu_percent": None,
             "gpu_percent": None,

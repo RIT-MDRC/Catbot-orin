@@ -31,11 +31,11 @@ from catbot_sim.camera_calibration import (
 )
 
 
-def stamp_seconds(stamp):
+def stamp_seconds(stamp: object) -> float:
     return stamp.sec + stamp.nanosec * 1e-9
 
 
-def transform_values(transform):
+def transform_values(transform: object) -> tuple:
     q, t = transform.rotation, transform.translation
     return rotation([q.w, q.x, q.y, q.z]), np.array([t.x, t.y, t.z])
 
@@ -55,10 +55,10 @@ MIN_COLLECTION_SECONDS = 3
 
 
 class CameraCalibration(Node):
-    def __init__(self, **kwargs):
+    def __init__(self, **kwargs: object) -> None:
         super().__init__("camera_calibration", **kwargs)
 
-        def param(name, default):
+        def param(name: str, default: object) -> object:
             return self.declare_parameter(name, default).value
 
         self.model_xml = (
@@ -155,17 +155,17 @@ class CameraCalibration(Node):
         self.create_timer(0.1, self.tick)
         self.create_timer(0.5, self.publish_status)
 
-    def receive(self, key, message):
+    def receive(self, key: str, message: object) -> None:
         self.samples[key] = (message, time.monotonic())
 
-    def stop_capture(self):
+    def stop_capture(self) -> None:
         for subscription in self.capture_subscriptions:
             self.destroy_subscription(subscription)
         self.capture_subscriptions.clear()
         for key in ("depth", "intrinsics"):
             self.samples.pop(key, None)
 
-    def fresh(self, key):
+    def fresh(self, key: str) -> object:
         sample = self.samples.get(key)
         if (
             sample is None
@@ -187,7 +187,7 @@ class CameraCalibration(Node):
                 raise ValueError(msg)
         return message
 
-    def policy_stopped(self):
+    def policy_stopped(self) -> None:
         status = self.fresh("supervisor")
         if (
             status.orin_policy_active is not False
@@ -197,7 +197,7 @@ class CameraCalibration(Node):
             msg = "Stop policy and finish motor scripts before camera calibration"
             raise ValueError(msg)
 
-    def stationary(self):
+    def stationary(self) -> object:
         self.policy_stopped()
         joints, errors, imu = (
             self.fresh("joints"),
@@ -248,24 +248,24 @@ class CameraCalibration(Node):
             raise ValueError(msg)
         return np.array([states[n].position_degrees for n in self.names])
 
-    def _require_not_collecting(self):
+    def _require_not_collecting(self) -> None:
         if self.active:
             msg = "Calibration is already collecting"
             raise ValueError(msg)
 
-    def _require_reviewed_result(self):
+    def _require_reviewed_result(self) -> None:
         if self.active or self.result is None:
             msg = "Collect and review a successful calibration first"
             raise ValueError(msg)
 
-    def _check_collecting(self):
+    def _check_collecting(self) -> None:
         if np.max(np.abs(self.stationary() - self.baseline)) > MAX_POSE_CHANGE_DEGREES:
             msg = "Robot pose changed; restart calibration with four planted feet"
             raise ValueError(msg)
         if time.monotonic() - self.started > COLLECTION_TIMEOUT_SECONDS:
             raise ValueError("Calibration timed out: " + self.detail)
 
-    def start(self, request, response):
+    def start(self, request: object, response: object) -> object:
         try:
             self.stationary()
             self._require_not_collecting()
@@ -291,7 +291,7 @@ class CameraCalibration(Node):
         self.publish_status()
         return response
 
-    def cancel(self, request, response):
+    def cancel(self, request: object, response: object) -> object:
         self.active, self.result, self.records = False, None, []
         self.stop_capture()
         self.state, self.detail = "idle", "Calibration cancelled; no mount changed."
@@ -299,7 +299,7 @@ class CameraCalibration(Node):
         self.publish_status()
         return response
 
-    def save(self, request, response):
+    def save(self, request: object, response: object) -> object:
         try:
             self.policy_stopped()
             self._require_reviewed_result()
@@ -315,7 +315,7 @@ class CameraCalibration(Node):
         self.publish_status()
         return response
 
-    def collect(self):
+    def collect(self) -> None:
         image, info = self.fresh("depth"), self.fresh("intrinsics")
         if (
             abs(stamp_seconds(image.header.stamp) - stamp_seconds(info.header.stamp))
@@ -397,7 +397,7 @@ class CameraCalibration(Node):
         self.records.append(result)
         self.last_depth = image_time
 
-    def finish(self):
+    def finish(self) -> None:
         records = self.records
         angles = np.array([r["roll_pitch_yaw_degrees"] for r in records])
         heights = np.array([r["body_to_camera_xyz"][2] for r in records])
@@ -469,7 +469,7 @@ class CameraCalibration(Node):
         )
         self.heights.publish(heights_msg)
 
-    def tick(self):
+    def tick(self) -> None:
         if not self.active:
             return
         try:
@@ -490,7 +490,7 @@ class CameraCalibration(Node):
         except (TransformException, ValueError, KeyError, TypeError) as error:
             self.detail = str(error)
 
-    def publish_status(self):
+    def publish_status(self) -> None:
         self.status.publish(
             String(
                 data=json.dumps(
@@ -506,7 +506,7 @@ class CameraCalibration(Node):
         )
 
 
-def main(args=None):
+def main(args: object = None) -> None:
     rclpy.init(args=args)
     node = None
     try:

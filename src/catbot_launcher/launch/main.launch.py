@@ -8,7 +8,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
 
-def generate_launch_description():
+def generate_launch_description() -> LaunchDescription:
     camera_model = LaunchConfiguration("camera_model")
     camera_name = LaunchConfiguration("camera_name")
     serial_number = LaunchConfiguration("serial_number")

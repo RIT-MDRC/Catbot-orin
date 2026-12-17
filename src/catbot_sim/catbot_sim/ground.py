@@ -45,7 +45,13 @@ class GroundPose:
     body_position: object
 
 
-def ground_reference(image, info, pose, gravity_up=None, fit=None):
+def ground_reference(
+    image: object,
+    info: object,
+    pose: GroundPose,
+    gravity_up: list | None = None,
+    fit: object = None,
+) -> tuple:
     world_quaternion = pose.world_quaternion
     world_position = pose.world_position
     body_position = pose.body_position
@@ -116,7 +122,9 @@ class GroundFilterSettings:
 class GroundFilter:
     """Keep usable output while verifying startup/replacement fits separately."""
 
-    def __init__(self, settings=None, **overrides):
+    def __init__(
+        self, settings: GroundFilterSettings | None = None, **overrides: object
+    ) -> None:
         settings = replace(settings or GroundFilterSettings(), **overrides)
         window = settings.window
         alpha = settings.alpha
@@ -171,18 +179,18 @@ class GroundFilter:
         self.contradictions = 0
 
     @property
-    def override(self):
+    def override(self) -> bool:
         return (
             self.height is None
             or self.resetting
             or len(self.candidates) >= MIN_PENDING_CANDIDATES
         )
 
-    def clear_pending(self):
+    def clear_pending(self) -> None:
         self.candidates.clear()
         self.candidate_started = self.candidate_anchor = None
 
-    def reset(self):
+    def reset(self) -> None:
         """Forget evidence, retain the correction feeding the Policy worker."""
         self.clear_pending()
         self.values.clear()
@@ -190,12 +198,12 @@ class GroundFilter:
         self.resetting = True
         self.reacquired = False
 
-    def missing(self):
+    def missing(self) -> None:
         self.clear_pending()
         self.confidence = 0.0
         self.contradictions = 0
 
-    def pending_status(self):
+    def pending_status(self) -> dict:
         elapsed = (
             self.candidates[-1][0] - self.candidate_started if self.candidates else 0.0
         )
@@ -209,7 +217,9 @@ class GroundFilter:
             else None,
         }
 
-    def update(self, height, quality, *, now=None):
+    def update(
+        self, height: float, quality: dict, *, now: float | None = None
+    ) -> object:
         now = time.monotonic() if now is None else now
         self.reacquired = False
         score = quality.get("confidence", quality["inlier_fraction"])
@@ -298,7 +308,7 @@ class GroundFilter:
             self.confidence = score
         return self.height
 
-    def consensus(self, samples):
+    def consensus(self, samples: list) -> tuple:
         """Median pairwise slope tolerates ongoing drift without extrapolation."""
         if len(samples) == 1:
             return True, samples[0][1]
@@ -321,7 +331,7 @@ class GroundFilter:
 class GroundTracker:
     """Tracking status and obstruction episodes, separate from feedback validity."""
 
-    def __init__(self, *, grace_seconds=5.0, **settings):
+    def __init__(self, *, grace_seconds: float = 5.0, **settings: object) -> None:
         if not math.isfinite(grace_seconds) or grace_seconds <= 0:
             msg = "Invalid ground obstruction grace period"
             raise ValueError(msg)
@@ -333,7 +343,7 @@ class GroundTracker:
         self.detail = "Acquiring first floor"
         self.events = []
 
-    def reset(self):
+    def reset(self) -> None:
         self.filter.reset()
         self.failure_started = None
         self.error_reported = False
@@ -341,7 +351,7 @@ class GroundTracker:
         self.error = ""
         self.events.append(("info", self.detail))
 
-    def unavailable(self, reason, now):
+    def unavailable(self, reason: str, now: float) -> None:
         self.filter.missing()
         self.error = reason
         self.detail = reason + (
@@ -359,7 +369,7 @@ class GroundTracker:
                 ("error", "Ground tracker obstruction grace period expired: " + reason)
             )
 
-    def observe(self, height, quality, now):
+    def observe(self, height: float, quality: dict, now: float) -> None:
         try:
             self.filter.update(height, quality, now=now)
         except GroundReacquiringError as error:
@@ -379,7 +389,7 @@ class GroundTracker:
         self.error_reported = False
         self.error = ""
 
-    def status(self, now):
+    def status(self, now: float) -> dict:
         pending = self.filter.resetting or bool(self.filter.candidates)
         return {
             "state": "error"

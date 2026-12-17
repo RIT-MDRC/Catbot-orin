@@ -8,11 +8,11 @@ from datetime import UTC, datetime
 REPORT_INTERVAL_SECONDS = 10
 
 
-def report(message):
+def report(message: object) -> None:
     print(f"{datetime.now(UTC).isoformat()} {message}", flush=True)
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fps", type=int, choices=(15, 30), default=30)
     parser.add_argument("--seconds", type=int, default=900)

@@ -12,7 +12,7 @@ GREEN_MINIMUM = 80
 GREEN_DOMINANCE_MARGIN = 50
 
 
-def green_fraction(msg):
+def green_fraction(msg: object) -> float:
     """Sample a bounded grid, respecting channel order and padded rows.
 
     Return None for unsupported encodings or malformed images. Treat these as
@@ -60,7 +60,7 @@ class Health:
     stamp_changed: float | None = None
     bad_since: float | None = None
 
-    def observe(self, msg, now):
+    def observe(self, msg: object, now: float) -> None:
         self.last_frame = now
         stamp = (msg.header.stamp.sec, msg.header.stamp.nanosec)
         if stamp != self.last_stamp:
@@ -72,7 +72,7 @@ class Health:
         else:
             self.bad_since = None
 
-    def failure(self, now):
+    def failure(self, now: float) -> str | None:
         if self.last_frame is None:
             return (
                 "no first image" if now - self.started >= self.startup_timeout else None
@@ -89,7 +89,7 @@ class Health:
         return None
 
 
-def stop_group(process, timeout=10.0):
+def stop_group(process: object, timeout: float = 10.0) -> None:
     """Close the SDK gracefully, then clear surviving children before reopening."""
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGKILL):
         try:
@@ -116,7 +116,7 @@ def stop_group(process, timeout=10.0):
     raise RuntimeError(msg)
 
 
-def _parse_args(argv):
+def _parse_args(argv: list | None) -> object:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--camera-model", default="zed2i")
     parser.add_argument("--camera-name", default="zed")
@@ -141,7 +141,7 @@ def _parse_args(argv):
     return args
 
 
-def _camera_command(args):
+def _camera_command(args: object) -> tuple:
     command = [
         "ros2",
         "launch",
@@ -159,7 +159,9 @@ def _camera_command(args):
     return command, topic
 
 
-def _watch_camera(rclpy, node, process, health):
+def _watch_camera(
+    rclpy: object, node: object, process: object, health: object
+) -> object:
     reason = None
     while rclpy.ok():
         rclpy.spin_once(node, timeout_sec=0.2)
@@ -171,7 +173,7 @@ def _watch_camera(rclpy, node, process, health):
     return reason
 
 
-def main(argv=None):
+def main(argv: list | None = None) -> int:
     args = _parse_args(argv)
     import rclpy
     from rclpy.executors import ExternalShutdownException
@@ -185,7 +187,7 @@ def main(argv=None):
     subscription = None
     restarts = 0
 
-    def terminate(signum, frame):
+    def terminate(signum: int, frame: object) -> None:
         raise KeyboardInterrupt
 
     previous_sigterm = signal.signal(signal.SIGTERM, terminate)

@@ -5,7 +5,7 @@ import os
 import resource
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(__doc__)
     parser.add_argument("--cpu-seconds", type=int, default=600)
     parser.add_argument("--memory-mib", type=int, default=2048)
