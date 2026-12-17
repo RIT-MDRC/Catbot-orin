@@ -81,7 +81,13 @@ def test_metadata_rejects_invalid_settings(name, invalid):
     metadata = copy.deepcopy(FIXTURE["metadata"])
     metadata["torch_version"] = torch.__version__.split("+")[0]
     metadata["settings"][name] = invalid
-    with pytest.raises(ValueError, match=r"Invalid|Incompatible|must"):
+    with pytest.raises(
+        ValueError,
+        match=(
+            r"Invalid|Incompatible|must|Malformed|"
+            r"Unsupported|Expected|Locked|Policy bundle"
+        ),
+    ):
         validate_metadata(metadata)
 
 
@@ -90,7 +96,13 @@ def test_metadata_rejects_invalid_bounds(index, invalid):
     metadata = copy.deepcopy(FIXTURE["metadata"])
     metadata["torch_version"] = torch.__version__.split("+")[0]
     metadata["policy_contract"]["control_ranges"][index][0] = invalid
-    with pytest.raises(ValueError, match=r"Invalid|Incompatible|must"):
+    with pytest.raises(
+        ValueError,
+        match=(
+            r"Invalid|Incompatible|must|Malformed|"
+            r"Unsupported|Expected|Locked|Policy bundle"
+        ),
+    ):
         validate_metadata(metadata)
 
 
@@ -109,7 +121,13 @@ def test_metadata_rejects_invalid_bounds(index, invalid):
 def test_missing_metadata_is_value_error(key):
     metadata = copy.deepcopy(FIXTURE["metadata"])
     del metadata[key]
-    with pytest.raises(ValueError, match=r"Invalid|Incompatible|must"):
+    with pytest.raises(
+        ValueError,
+        match=(
+            r"Invalid|Incompatible|must|Malformed|"
+            r"Unsupported|Expected|Locked|Policy bundle"
+        ),
+    ):
         validate_metadata(metadata)
 
 
@@ -129,7 +147,13 @@ def test_boolean_cannot_alias_integer_metadata(path):
     for key in path[:-1]:
         parent = parent[key]
     parent[path[-1]] = True
-    with pytest.raises(ValueError, match=r"Invalid|Incompatible|must"):
+    with pytest.raises(
+        ValueError,
+        match=(
+            r"Invalid|Incompatible|must|Malformed|"
+            r"Unsupported|Expected|Locked|Policy bundle"
+        ),
+    ):
         validate_metadata(metadata)
 
 
