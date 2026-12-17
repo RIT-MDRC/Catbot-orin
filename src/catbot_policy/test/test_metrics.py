@@ -73,17 +73,17 @@ def test_typed_metrics_window_and_reset(adapter):
     report(node)
     message = node.metrics.publish.call_args.args[0]
     assert message.stamp == "publication stamp"
-    assert message.window_seconds == 5.0
-    assert message.control_interval_ms == 20.0
-    assert message.published_hz == 0.4
+    assert message.window_seconds == pytest.approx(5.0, rel=0, abs=0)
+    assert message.control_interval_ms == pytest.approx(20.0, rel=0, abs=0)
+    assert message.published_hz == pytest.approx(0.4, rel=0, abs=0)
     assert message.sample_count == 2
-    assert message.inference_p50_ms == 1.0
-    assert message.round_trip_p95_ms == 3.0
-    assert message.feedback_age_p99_ms == 5.0
-    assert message.gate_p50_ms == 7.0
-    assert message.adapter_cpu_percent_one_core == 40.0
-    assert message.worker_cpu_percent_one_core == 100.0
-    assert message.worker_peak_rss_kib == 260000.0
+    assert message.inference_p50_ms == pytest.approx(1.0, rel=0, abs=0)
+    assert message.round_trip_p95_ms == pytest.approx(3.0, rel=0, abs=0)
+    assert message.feedback_age_p99_ms == pytest.approx(5.0, rel=0, abs=0)
+    assert message.gate_p50_ms == pytest.approx(7.0, rel=0, abs=0)
+    assert message.adapter_cpu_percent_one_core == pytest.approx(40.0, rel=0, abs=0)
+    assert message.worker_cpu_percent_one_core == pytest.approx(100.0, rel=0, abs=0)
+    assert message.worker_peak_rss_kib == pytest.approx(260000.0, rel=0, abs=0)
     assert (
         message.missed_timer_intervals,
         message.busy_ticks,
@@ -96,8 +96,8 @@ def test_typed_metrics_window_and_reset(adapter):
         0,
         0,
     )
-    assert node.worker_cpu_previous == 12.0
-    assert node.metrics_started == 15.0
+    assert node.worker_cpu_previous == pytest.approx(12.0, rel=0, abs=0)
+    assert node.metrics_started == pytest.approx(15.0, rel=0, abs=0)
 
 
 def test_metrics_window_is_journaled(adapter):
@@ -107,9 +107,9 @@ def test_metrics_window_is_journaled(adapter):
     kind, payload = node.journal.submit.call_args.args
     assert kind == "metrics"
     assert "stamp" not in payload
-    assert payload["published_hz"] == 0.4
-    assert payload["feedback_age_p99_ms"] == 5.0
-    assert payload["gate_p95_ms"] == 7.0
+    assert payload["published_hz"] == pytest.approx(0.4, rel=0, abs=0)
+    assert payload["feedback_age_p99_ms"] == pytest.approx(5.0, rel=0, abs=0)
+    assert payload["gate_p95_ms"] == pytest.approx(7.0, rel=0, abs=0)
     assert payload["discarded_results"] == 5
     json.dumps(payload, allow_nan=False)
 
@@ -134,7 +134,7 @@ def test_empty_window_and_unavailable_worker_stats(adapter):
     report(node)
     message = node.metrics.publish.call_args.args[0]
     assert message.sample_count == 0
-    assert message.published_hz == 0.0
+    assert message.published_hz == pytest.approx(0.0, rel=0, abs=0)
     for prefix in ("inference", "round_trip", "feedback_age", "gate"):
         for percentile in ("p50", "p95", "p99"):
             assert math.isnan(getattr(message, f"{prefix}_{percentile}_ms"))
@@ -277,6 +277,7 @@ def test_conditioned_provider_hardware_reaches_the_inference_feedback(adapter):
         hardware=[i / 34 for i in range(34)],
     )
     node._publish_ready = Mock()
+    node._accept_feedback = lambda message: methods._accept_feedback(node, message)
     methods.contract_callback(node, SimpleNamespace(data=json.dumps(provider)))
     node.pending = object()
     node.get_logger = Mock()

@@ -103,7 +103,7 @@ def test_fresh_command_reaches_the_worker(adapter):
     policy_node, node, clock = adapter
     clock["now"] = 100.0
     policy_node.command_callback(node, twist(0.5, 0.1, -0.2))
-    assert node.command_received == 100.0
+    assert node.command_received == pytest.approx(100.0, rel=0, abs=0)
     assert step(policy_node, node, clock, 100.4) == [0.5, 0.1, -0.2]
     # Exactly at the timeout the command is still fresh.
     assert step(policy_node, node, clock, 100.5) == [0.5, 0.1, -0.2]
@@ -136,5 +136,5 @@ def test_rejected_command_does_not_refresh_the_timestamp(adapter):
     clock["now"] = 100.4
     policy_node.command_callback(node, twist(float("nan"), 0.0, 0.0))
     assert node.command == [0.5, 0.0, 0.0]
-    assert node.command_received == 100.0
+    assert node.command_received == pytest.approx(100.0, rel=0, abs=0)
     assert step(policy_node, node, clock, 100.6) == [0.0, 0.0, 0.0]

@@ -49,7 +49,7 @@ def _pi_gateway(context):
     overrides = {
         name: LaunchConfiguration(name).perform(context)
         for name in PI_LAUNCH_ARGUMENT_NAMES
-        if LaunchConfiguration(name).perform(context) != ""
+        if LaunchConfiguration(name).perform(context)
     }
     return [
         IncludeLaunchDescription(

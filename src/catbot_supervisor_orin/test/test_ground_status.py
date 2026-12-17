@@ -27,16 +27,16 @@ def test_fresh_report_recovers_after_source_timeout():
     )
     recovered = status.status(5.0)
     assert recovered["state"] == "resetting"
-    assert recovered["confidence_percent"] == 22.0
-    assert recovered["correction_cm"] == 0.8
-    assert recovered["error"] == ""
+    assert recovered["confidence_percent"] == pytest.approx(22.0, rel=0, abs=0)
+    assert recovered["correction_cm"] == pytest.approx(0.8, rel=0, abs=0)
+    assert len(recovered["error"]) == 0
 
 
 def test_enabled_tracker_waits_for_first_source_report():
     waiting = GroundStatus(enabled=True).status(1.0)
     assert waiting["enabled"] is True
     assert waiting["state"] == "starting"
-    assert waiting["confidence_percent"] == 0.0
+    assert waiting["confidence_percent"] == pytest.approx(0.0, rel=0, abs=0)
     assert waiting["correction_cm"] is None
 
 
@@ -62,8 +62,8 @@ def test_only_current_source_status_is_presented_as_current(now, state):
     assert result["enabled"] is True
     assert result["state"] == state
     if state == "active":
-        assert result["confidence_percent"] == 96.2
-        assert result["correction_cm"] == -3.1
+        assert result["confidence_percent"] == pytest.approx(96.2, rel=0, abs=0)
+        assert result["correction_cm"] == pytest.approx(-3.1, rel=0, abs=0)
     else:
         assert result["confidence_percent"] == 0
         assert result["correction_cm"] is None
@@ -111,4 +111,4 @@ def test_disabled_tracker_does_not_claim_an_incoming_source_error():
     assert disabled["enabled"] is False
     assert disabled["confidence_percent"] is None
     assert disabled["correction_cm"] is None
-    assert disabled["error"] == ""
+    assert len(disabled["error"]) == 0

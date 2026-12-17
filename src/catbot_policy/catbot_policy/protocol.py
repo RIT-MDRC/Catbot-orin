@@ -5,6 +5,9 @@ from catbot_description import finite_values, profile_hash
 
 VERSION = 1
 MAX_LINE_BYTES = 131072
+HARDWARE_CONTRACT_VERSION = 6
+LEGACY_CONTRACT_VERSION = 2
+SHA256_HEX_LENGTH = 64
 
 # Deliberately checked against the exported contract; changes require a new version.
 OBSERVATION_FIELDS = (
@@ -36,7 +39,9 @@ def observation_fields(contract):
             "Incompatible policy observation/action contract: expected version 3 or 6"
         )
     return OBSERVATION_FIELDS + (
-        (("hardware", HARDWARE_DIMENSION),) if version == 6 else ()
+        (("hardware", HARDWARE_DIMENSION),)
+        if version == HARDWARE_CONTRACT_VERSION
+        else ()
     )
 
 
@@ -92,17 +97,17 @@ def validate_provider_contract(value, metadata, mapping, description=None):
     version = value.get("version")
     if type(version) is not int or version not in (1, 2):
         raise ValueError(error)
-    if metadata["policy_contract"].get("version") == 6:
+    if metadata["policy_contract"].get("version") == HARDWARE_CONTRACT_VERSION:
         hardware_values(value.get("hardware"))
     configured = bool(
         description and (description.get("geometry") or description.get("model"))
     )
-    if version == 2:
+    if version == LEGACY_CONTRACT_VERSION:
         effective_hash = value.get("model_sha256")
         if (
             not configured
             or not isinstance(effective_hash, str)
-            or len(effective_hash) != 64
+            or len(effective_hash) != SHA256_HEX_LENGTH
             or any(c not in "0123456789abcdef" for c in effective_hash)
         ):
             raise ValueError(error)

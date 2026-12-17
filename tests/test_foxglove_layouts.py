@@ -28,7 +28,10 @@ def test_layout_import_uses_exported_mosaic_and_registered_panel_ids(filename):
     } <= data.keys()
     ids = leaves(data["layout"])
     visited = set()
-    for panel_id in ids:
+    index = 0
+    while index < len(ids):
+        panel_id = ids[index]
+        index += 1
         assert panel_id not in visited
         visited.add(panel_id)
         if panel_id.startswith("Tab!"):

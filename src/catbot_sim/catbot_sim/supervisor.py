@@ -30,6 +30,8 @@ from catbot_interfaces.msg import (
 from catbot_interfaces.srv import GetSupervisorStatus, SupervisorJob
 from catbot_sim.mapping import apply_positions
 
+SHA256_HEX_LENGTH = 64
+
 
 class SimulationSupervisor(Node):
     def __init__(self):
@@ -150,7 +152,7 @@ class SimulationSupervisor(Node):
             return
         self.verified = bool(
             message.verified
-            and len(message.bundle_id) == 64
+            and len(message.bundle_id) == SHA256_HEX_LENGTH
             and all(c in "0123456789abcdef" for c in message.bundle_id)
         )
         self.ready = bool(message.ready and self.verified)
@@ -208,6 +210,16 @@ class SimulationSupervisor(Node):
             )
         )
 
+    def _job_checked(self, operation, response):
+        if operation == "clear_errors":
+            self.recover(Trigger.Request(), response)
+            return
+        if operation == "stop":
+            self.stop_policy()
+        else:  # start or restart; clear_errors returned above
+            self.start_policy(restart=operation == "restart")
+        response.success, response.message = True, self.reason
+
     def job(self, request, response):
         # Request validation is not a fault: a wrong job name or operation
         # is refused without latching fault_reason, matching the physical
@@ -226,14 +238,7 @@ class SimulationSupervisor(Node):
             )
             return response
         try:
-            if operation == "clear_errors":
-                self.recover(Trigger.Request(), response)
-                return response
-            if operation == "stop":
-                self.stop_policy()
-            else:  # start or restart; clear_errors returned above
-                self.start_policy(restart=operation == "restart")
-            response.success, response.message = True, self.reason
+            self._job_checked(operation, response)
         except (ValueError, OSError) as error:
             self.fault(str(error))
             response.success, response.message = False, str(error)

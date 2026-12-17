@@ -117,7 +117,7 @@ def test_readiness_checks_policy_and_hardware_ranges_without_clamping():
     mapping = mapping_values()
     contract = {"control_ranges": [[-0.7, 0.7], [-0.7, 0.7], [-math.pi, 0]] * 4}
     positions = dict.fromkeys(mapping["actuator_names"], 0.0)
-    assert startup_pose_reason(contract, mapping, positions) == ""
+    assert len(startup_pose_reason(contract, mapping, positions)) == 0
     name = mapping["actuator_names"][0]
     positions[name] = 50
     assert name in startup_pose_reason(contract, mapping, positions)

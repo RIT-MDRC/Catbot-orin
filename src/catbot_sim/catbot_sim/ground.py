@@ -4,41 +4,40 @@ import importlib
 import math
 import time
 from collections import deque
+from dataclasses import dataclass, replace
 from statistics import median
 
 import numpy as np
 
 from catbot_sim.camera_calibration import depth_points, rotation
 
-GROUND_FILTER_DEFAULTS = {
-    "ground_filter_window": 5,
-    "ground_filter_alpha": 0.2,
-    "ground_max_jump": 0.05,
-    "ground_reacquire_samples": 5,
-    "ground_reacquire_seconds": 2.0,
-    "ground_reacquire_tolerance_m": 0.01,
-    "ground_reacquire_max_gap_seconds": 1.5,
-    "ground_repeat_window_seconds": 10.0,
-    "ground_repeat_verification_seconds": 4.0,
-    "ground_obstruction_grace_seconds": 5.0,
-    "ground_max_drift_rate_m_s": 0.05,
-}
+MIN_GRAVITY_NORM = 1e-6
+MIN_CAMERA_HEIGHT_M = 0.08
+MAX_CAMERA_HEIGHT_M = 1.5
+MIN_REACQUIRE_SAMPLES = 2
+MIN_PENDING_CANDIDATES = 2
+MAX_CONTRADICTIONS_BEFORE_RESET = 2
+MIN_FIT_CONFIDENCE = 0.5
+MAX_FIT_RMS_M = 0.015
+DEFAULT_OBSTRUCTION_GRACE_SECONDS = 5.0
 
 
 class GroundReacquiringError(ValueError):
     """A valid plane needs more independent observations before adoption."""
 
 
-def ground_reference(
-    image,
-    info,
-    world_quaternion,
-    world_position,
-    body_position,
-    gravity_up=None,
-    fit=None,
-):
+@dataclass(frozen=True)
+class GroundPose:
+    world_quaternion: object
+    world_position: object
+    body_position: object
+
+
+def ground_reference(image, info, pose, gravity_up=None, fit=None):
     """Find nearby level floor even when foreground objects dominate depth."""
+    world_quaternion = pose.world_quaternion
+    world_position = pose.world_position
+    body_position = pose.body_position
     if fit is None:
         floor_plane = importlib.import_module("catbot_sim.ground_fit").floor_plane
 
@@ -57,21 +56,25 @@ def ground_reference(
     up = np.array(
         [0.0, 0.0, 1.0] if gravity_up is None else gravity_up, dtype=float, copy=True
     )
-    if up.shape != (3,) or not np.isfinite(up).all() or np.linalg.norm(up) < 1e-6:
+    if (
+        up.shape != (3,)
+        or not np.isfinite(up).all()
+        or np.linalg.norm(up) < MIN_GRAVITY_NORM
+    ):
         raise ValueError("Invalid gravity anchor")
     up /= np.linalg.norm(up)
     if up[2] < math.cos(math.radians(10)):
         raise ValueError("Ground tracker requires a gravity-aligned world frame")
     points = depth_points(image, info) @ world_rotation.T + world_position
     points = points[
-        (points[:, 2] < world_position[2] - 0.08)
-        & (points[:, 2] > world_position[2] - 1.5)
+        (points[:, 2] < world_position[2] - MIN_CAMERA_HEIGHT_M)
+        & (points[:, 2] > world_position[2] - MAX_CAMERA_HEIGHT_M)
         & (np.max(np.abs(points[:, :2] - body_position[:2]), axis=1) < 1.0)
     ]
     points = points[:: max(1, math.ceil(len(points) / 4000))]
     normal, offset, quality = fit(points, up)
     camera_height = float(normal @ world_position + offset)
-    if not 0.08 < camera_height < 1.5:
+    if not MIN_CAMERA_HEIGHT_M < camera_height < MAX_CAMERA_HEIGHT_M:
         raise ValueError("Detected plane is not plausible ground below the camera")
     quality.update(
         camera_height_m=camera_height,
@@ -80,27 +83,56 @@ def ground_reference(
     return float((offset + normal[:2] @ body_position[:2]) / normal[2]), quality
 
 
+@dataclass(frozen=True)
+class GroundFilterSettings:
+    window: int = 5
+    alpha: float = 0.2
+    max_jump: float = 0.05
+    reacquire_samples: int = 5
+    reacquire_seconds: float = 2.0
+    reacquire_tolerance_m: float = 0.01
+    reacquire_max_gap_seconds: float = 1.5
+    repeat_window_seconds: float = 10.0
+    repeat_verification_seconds: float = 4.0
+    max_drift_rate_m_s: float = 0.05
+
+
+_DEFAULT_SETTINGS = GroundFilterSettings()
+GROUND_FILTER_DEFAULTS = {
+    "ground_filter_window": _DEFAULT_SETTINGS.window,
+    "ground_filter_alpha": _DEFAULT_SETTINGS.alpha,
+    "ground_max_jump": _DEFAULT_SETTINGS.max_jump,
+    "ground_reacquire_samples": _DEFAULT_SETTINGS.reacquire_samples,
+    "ground_reacquire_seconds": _DEFAULT_SETTINGS.reacquire_seconds,
+    "ground_reacquire_tolerance_m": _DEFAULT_SETTINGS.reacquire_tolerance_m,
+    "ground_reacquire_max_gap_seconds": _DEFAULT_SETTINGS.reacquire_max_gap_seconds,
+    "ground_repeat_window_seconds": _DEFAULT_SETTINGS.repeat_window_seconds,
+    "ground_repeat_verification_seconds": _DEFAULT_SETTINGS.repeat_verification_seconds,
+    "ground_obstruction_grace_seconds": DEFAULT_OBSTRUCTION_GRACE_SECONDS,
+    "ground_max_drift_rate_m_s": _DEFAULT_SETTINGS.max_drift_rate_m_s,
+}
+
+
 class GroundFilter:
     """Keep usable output while verifying startup/replacement fits separately."""
 
-    def __init__(
-        self,
-        window=5,
-        alpha=0.2,
-        max_jump=0.05,
-        reacquire_samples=5,
-        reacquire_seconds=2.0,
-        reacquire_tolerance_m=0.01,
-        reacquire_max_gap_seconds=1.5,
-        repeat_window_seconds=10.0,
-        repeat_verification_seconds=4.0,
-        max_drift_rate_m_s=0.05,
-    ):
+    def __init__(self, settings=None, **overrides):
+        settings = replace(settings or GroundFilterSettings(), **overrides)
+        window = settings.window
+        alpha = settings.alpha
+        max_jump = settings.max_jump
+        reacquire_samples = settings.reacquire_samples
+        reacquire_seconds = settings.reacquire_seconds
+        reacquire_tolerance_m = settings.reacquire_tolerance_m
+        reacquire_max_gap_seconds = settings.reacquire_max_gap_seconds
+        repeat_window_seconds = settings.repeat_window_seconds
+        repeat_verification_seconds = settings.repeat_verification_seconds
+        max_drift_rate_m_s = settings.max_drift_rate_m_s
         if (
             type(window) is not int
             or window < 1
             or type(reacquire_samples) is not int
-            or reacquire_samples < 2
+            or reacquire_samples < MIN_REACQUIRE_SAMPLES
             or not 0 < alpha <= 1
             or not all(
                 not isinstance(v, bool) and math.isfinite(v) and v > 0
@@ -139,7 +171,11 @@ class GroundFilter:
 
     @property
     def override(self):
-        return self.height is None or self.resetting or len(self.candidates) >= 2
+        return (
+            self.height is None
+            or self.resetting
+            or len(self.candidates) >= MIN_PENDING_CANDIDATES
+        )
 
     def clear_pending(self):
         self.candidates.clear()
@@ -180,9 +216,9 @@ class GroundFilter:
             not math.isfinite(now)
             or not math.isfinite(height)
             or not math.isfinite(score)
-            or not 0.5 <= score <= 1
+            or not MIN_FIT_CONFIDENCE <= score <= 1
             or not math.isfinite(quality["rms_m"])
-            or not 0 <= quality["rms_m"] <= 0.015
+            or not 0 <= quality["rms_m"] <= MAX_FIT_RMS_M
         ):
             self.missing()
             raise ValueError("Low confidence ground fit")
@@ -194,7 +230,7 @@ class GroundFilter:
             or abs(height - self.anchor) > self.max_jump
         )
         self.contradictions = self.contradictions + 1 if shifted else 0
-        if self.contradictions >= 2:
+        if self.contradictions >= MAX_CONTRADICTIONS_BEFORE_RESET:
             self.resetting = True
         if self.height is None or self.resetting or shifted:
             consistent, _ = self.consensus([*self.candidates, (now, height)])
@@ -212,7 +248,10 @@ class GroundFilter:
                     else self.reacquire_seconds
                 )
             self.candidates.append((now, height))
-            if self.height is not None and len(self.candidates) >= 2:
+            if (
+                self.height is not None
+                and len(self.candidates) >= MIN_PENDING_CANDIDATES
+            ):
                 self.resetting = True
             elapsed = now - self.candidate_started
             progress = min(
@@ -279,7 +318,7 @@ class GroundFilter:
 class GroundTracker:
     """Tracking status and obstruction episodes, separate from feedback validity."""
 
-    def __init__(self, *, grace_seconds=5.0, **settings):
+    def __init__(self, *, grace_seconds=DEFAULT_OBSTRUCTION_GRACE_SECONDS, **settings):
         if not math.isfinite(grace_seconds) or grace_seconds <= 0:
             raise ValueError("Invalid ground obstruction grace period")
         self.filter = GroundFilter(**settings)

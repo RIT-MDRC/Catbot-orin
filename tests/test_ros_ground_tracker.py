@@ -234,7 +234,7 @@ def test_reset_and_obstruction_gate_cmd_without_interrupting_feedback(tmp_path):
         distance = 0.4
         until(active)
         assert effective[-1] == 0
-        assert reports[-1]["error"] == ""
+        assert len(reports[-1]["error"]) == 0
         send_cmd(-0.2)
         until(lambda: effective[-1] == pytest.approx(-0.2))
         assert references[-1] == pytest.approx(-0.4, abs=1e-6)

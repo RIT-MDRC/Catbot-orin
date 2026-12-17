@@ -3,6 +3,8 @@
 import json
 import math
 
+MAX_STATUS_AGE_SECONDS = 2.0
+
 
 def _validate_ground_value(value):
     """Raise ValueError unless value is a well-formed tracker report."""
@@ -73,7 +75,7 @@ class GroundStatus:
                 "detail": "Depth Ground tracker disabled",
             }
         age = now - self.received if self.received is not None else None
-        if age is None or not 0 <= age <= 2.0:
+        if age is None or not 0 <= age <= MAX_STATUS_AGE_SECONDS:
             return {
                 "enabled": True,
                 "state": "starting" if age is None else "error",

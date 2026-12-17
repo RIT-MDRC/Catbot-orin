@@ -59,7 +59,12 @@ sys.path.insert(0, str(ROOT / "external/Catbot/src/catbot_supervisor_pi"))
 import bench_supervisor_freshness as base
 from catbot_supervisor.health import compute_warning, health_reason
 from catbot_supervisor.script_errors import ERROR_FIELDS
-from catbot_supervisor_orin.preflight import ClockMonitor, verdict
+from catbot_supervisor_orin.preflight import (
+    ClockExchange,
+    ClockMonitor,
+    PreflightLimits,
+    verdict,
+)
 from catbot_supervisor_pi.homing import fault_reason, readiness_reason
 
 logger = logging.getLogger(__name__)
@@ -176,7 +181,7 @@ def healthy_resources():
 def primed_clock():
     monitor = ClockMonitor()
     monitor.sent(1, 100.0, 10.0)
-    monitor.reply(1, 100.0, 100.01, 100.02, 100.03, 10.01)
+    monitor.reply(ClockExchange(1, 100.0, 100.01, 100.02, 100.03, 10.01))
     return monitor
 
 
@@ -186,7 +191,10 @@ def orin_section():
     clock = primed_clock()
     compute = SimpleNamespace(available=True, reason="")
     values, note = sample_latencies(
-        lambda: verdict(resources, clock, compute, 10.02, 80.0, 1 << 30), SAMPLES
+        lambda: verdict(
+            resources, clock, compute, 10.02, PreflightLimits(80.0, 1 << 30)
+        ),
+        SAMPLES,
     )
     describe("preflight verdict() composition", values, note)
     try:

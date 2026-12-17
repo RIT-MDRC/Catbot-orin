@@ -6,24 +6,33 @@ import os
 import threading
 
 
+def _load_floor_plane(connection):
+    try:
+        return importlib.import_module("catbot_sim.ground_fit").floor_plane
+    except (ImportError, OSError, RuntimeError) as error:
+        connection.send(("startup_error", str(error)))
+        return None
+
+
+def _serve_requests(connection, floor_plane):
+    while True:
+        request = connection.recv()
+        if request is None:
+            return
+        try:
+            connection.send((True, floor_plane(*request)))
+        except (ValueError, RuntimeError) as error:
+            connection.send((False, str(error)))
+
+
 def _serve(connection):
     try:
         os.environ.setdefault("OMP_NUM_THREADS", "1")
-        try:
-            floor_plane = importlib.import_module("catbot_sim.ground_fit").floor_plane
-        except (ImportError, OSError, RuntimeError) as error:
-            connection.send(("startup_error", str(error)))
+        floor_plane = _load_floor_plane(connection)
+        if floor_plane is None:
             return
-
         connection.send("ready")
-        while True:
-            request = connection.recv()
-            if request is None:
-                return
-            try:
-                connection.send((True, floor_plane(*request)))
-            except (ValueError, RuntimeError) as error:
-                connection.send((False, str(error)))
+        _serve_requests(connection, floor_plane)
     except (EOFError, OSError):
         return
     finally:

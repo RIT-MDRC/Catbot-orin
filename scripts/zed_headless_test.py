@@ -7,6 +7,8 @@ import sys
 import time
 from datetime import UTC, datetime
 
+REPORT_INTERVAL_SECONDS = 10
+
 
 def report(message):
     sys.stdout.write(f"{datetime.now(UTC).isoformat()} {message}\n")
@@ -37,8 +39,9 @@ def main():
         f"depth={args.depth} serial={args.serial} duration={args.seconds}s"
     )
     frames = 0
-    started = None
-    try:
+
+    def _capture():
+        nonlocal frames
         status = camera.open(init)
         if status != sl.ERROR_CODE.SUCCESS:
             report(f"OPEN FAILED: {status}")
@@ -61,7 +64,7 @@ def main():
                 return 1
             frames += 1
             now = time.monotonic()
-            if now - last_report >= 10:
+            if now - last_report >= REPORT_INTERVAL_SECONDS:
                 report(
                     f"elapsed={now - started:.1f}s frames={frames} "
                     f"successful_grabs_per_second="
@@ -72,11 +75,13 @@ def main():
             f"PASS: {frames} successful grabs over "
             f"{time.monotonic() - started:.1f}s; no grab errors"
         )
+        return None
+
+    try:
+        return _capture() or 0
     except KeyboardInterrupt:
         report(f"INTERRUPTED: {frames} successful grabs; test incomplete")
         return 130
-    else:
-        return 0
     finally:
         camera.close()
         report("Camera closed")

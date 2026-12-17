@@ -19,7 +19,7 @@ class DiscardedError(Exception):
     """The host did not publish this result; leave action history unchanged."""
 
 
-def main():
+def _parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path)
     parser.add_argument("--preflight", action="store_true")
@@ -36,17 +36,21 @@ def main():
         parser.error("Use --mapping or --mapping-json, not both")
     if not math.isfinite(args.ack_timeout) or args.ack_timeout <= 0:
         parser.error("--ack-timeout must be finite and positive")
-    output = os.fdopen(os.dup(sys.stdout.fileno()), "w", buffering=1)
-    os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
+    return parser, args
 
-    def send(message):
+
+class _ProtocolChannel:
+    def __init__(self, output):
+        self.output = output
+
+    def send(self, message):
         line = json.dumps({"version": VERSION, **message}, allow_nan=False) + "\n"
         if len(line.encode()) > MAX_LINE_BYTES:
             raise ValueError("Policy response exceeds protocol limit")
-        output.write(line)
-        output.flush()
+        self.output.write(line)
+        self.output.flush()
 
-    def read():
+    def read(self):
         line = sys.stdin.buffer.readline(MAX_LINE_BYTES + 1)
         if not line:
             raise EOFError("ROS host disconnected")
@@ -57,112 +61,131 @@ def main():
             raise ValueError("Unsupported policy protocol")
         return value
 
-    with contextlib.redirect_stdout(sys.stderr):
-        # Import PyTorch only after diagnostics are isolated from protocol stdout.
-        policy_runtime = importlib.import_module("catbot_policy.runtime").PolicyRuntime
 
-        if args.preflight:
-            torch = importlib.import_module("torch")
+def _preflight(args, channel):
+    torch = importlib.import_module("torch")
 
-            device = torch.device(args.device)
-            if device.type not in ("cpu", "cuda"):
-                raise ValueError("policy_device must be cpu or cuda[:index]")
-            tensor = torch.zeros(1, device=device)
-            if not torch.isfinite(tensor).all().item():
-                raise ValueError("compute allocation was non-finite")
-            send({"type": "preflight", "available": True, "device": args.device})
+    device = torch.device(args.device)
+    if device.type not in ("cpu", "cuda"):
+        raise ValueError("policy_device must be cpu or cuda[:index]")
+    tensor = torch.zeros(1, device=device)
+    if not torch.isfinite(tensor).all().item():
+        raise ValueError("compute allocation was non-finite")
+    channel.send({"type": "preflight", "available": True, "device": args.device})
+    return
+
+
+def _start_runtime(args, channel, parser):
+    policy_runtime = importlib.import_module("catbot_policy.runtime").PolicyRuntime
+
+    if args.bundle is None:
+        parser.error("--bundle is required unless --preflight is selected")
+    runtime = policy_runtime(
+        args.bundle.expanduser(),
+        json.loads(args.mapping_json)
+        if args.mapping_json
+        else (args.mapping.expanduser() if args.mapping else None),
+        args.feedback_timeout,
+        device=args.device,
+        torch_compatibility=("load" if args.device.startswith("cuda") else "exact")
+        if args.torch_compatibility == "auto"
+        else args.torch_compatibility,
+    )
+    channel.send(
+        {
+            "type": "ready",
+            "hardware_startup_version": 3,
+            "verified": True,
+            "bundle_id": runtime.metadata["policy_sha256"],
+            "dt": runtime.dt,
+            "device": str(runtime.device),
+            "metadata": runtime.metadata,
+            "mapping": runtime.mapping.metadata,
+            "python_version": sys.version.split()[0],
+        }
+    )
+    return runtime
+
+
+def _serve(runtime, args, channel):
+    while True:
+        try:
+            request = channel.read()
+        except EOFError:
             return
-        if args.bundle is None:
-            parser.error("--bundle is required unless --preflight is selected")
-        runtime = policy_runtime(
-            args.bundle.expanduser(),
-            json.loads(args.mapping_json)
-            if args.mapping_json
-            else (args.mapping.expanduser() if args.mapping else None),
-            args.feedback_timeout,
-            device=args.device,
-            torch_compatibility=("load" if args.device.startswith("cuda") else "exact")
-            if args.torch_compatibility == "auto"
-            else args.torch_compatibility,
-        )
-        send(
-            {
-                "type": "ready",
-                "hardware_startup_version": 3,
-                "verified": True,
-                "bundle_id": runtime.metadata["policy_sha256"],
-                "dt": runtime.dt,
-                "device": str(runtime.device),
-                "metadata": runtime.metadata,
-                "mapping": runtime.mapping.metadata,
-                "python_version": sys.version.split()[0],
-            }
-        )
-        while True:
-            try:
-                request = read()
-            except EOFError:
-                return
-            if request.get("type") != "step":
-                raise ValueError("Expected a step request")
-            identity = request["id"]
-            received = float(request["feedback_received"])
-            now = time.monotonic()
-            if (
-                not math.isfinite(received)
-                or not 0 <= now - received <= runtime.feedback_timeout
-            ):
-                send({"type": "done", "id": identity, "published": False})
-                continue
-            runtime.update_feedback(validate_feedback(request["feedback"]), received)
-            if request.get("startup_hold"):
-                runtime.require_startup_hold()
-            else:
-                runtime.startup_hold = False
-            runtime.set_command(request["command"])
-            started = time.monotonic()
+        if request.get("type") != "step":
+            raise ValueError("Expected a step request")
+        identity = request["id"]
+        received = float(request["feedback_received"])
+        now = time.monotonic()
+        if (
+            not math.isfinite(received)
+            or not 0 <= now - received <= runtime.feedback_timeout
+        ):
+            channel.send({"type": "done", "id": identity, "published": False})
+            continue
+        runtime.update_feedback(validate_feedback(request["feedback"]), received)
+        if request.get("startup_hold"):
+            runtime.require_startup_hold()
+        else:
+            runtime.startup_hold = False
+        runtime.set_command(request["command"])
+        started = time.monotonic()
 
-            def propose(names, targets, identity=identity):
-                send(
-                    {
-                        "type": "action",
-                        "id": identity,
-                        "actuator_names": names,
-                        "positions_degrees": targets,
-                        "inference_seconds": runtime.last_inference_seconds,
-                    }
-                )
-                readable, _, _ = select.select(
-                    [sys.stdin.buffer], [], [], args.ack_timeout
-                )
-                if not readable:
-                    raise TimeoutError("ROS publication acknowledgement timed out")
-                acknowledgement = read()
-                if (
-                    acknowledgement.get("type") != "ack"
-                    or acknowledgement.get("id") != identity
-                ):
-                    raise ValueError("Invalid publication acknowledgement")
-                if acknowledgement.get("published") is not True:
-                    raise DiscardedError
-
-            try:
-                published = runtime.step(time.monotonic(), propose)
-            except DiscardedError:
-                published = False
-            except (ValueError, RuntimeError) as error:
-                send({"type": "error", "error": str(error)})
-                return
-            send(
+        def propose(names, targets, identity=identity):
+            channel.send(
                 {
-                    "type": "done",
+                    "type": "action",
                     "id": identity,
-                    "published": published,
-                    "worker_seconds": time.monotonic() - started,
-                    "cpu_seconds": time.process_time(),
-                    "peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+                    "actuator_names": names,
+                    "positions_degrees": targets,
+                    "inference_seconds": runtime.last_inference_seconds,
                 }
             )
+            readable, _, _ = select.select([sys.stdin.buffer], [], [], args.ack_timeout)
+            if not readable:
+                raise TimeoutError("ROS publication acknowledgement timed out")
+            acknowledgement = channel.read()
+            if (
+                acknowledgement.get("type") != "ack"
+                or acknowledgement.get("id") != identity
+            ):
+                raise ValueError("Invalid publication acknowledgement")
+            if acknowledgement.get("published") is not True:
+                raise DiscardedError
+
+        try:
+            published = runtime.step(time.monotonic(), propose)
+        except DiscardedError:
+            published = False
+        except (ValueError, RuntimeError) as error:
+            channel.send({"type": "error", "error": str(error)})
+            return
+        channel.send(
+            {
+                "type": "done",
+                "id": identity,
+                "published": published,
+                "worker_seconds": time.monotonic() - started,
+                "cpu_seconds": time.process_time(),
+                "peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+            }
+        )
+
+
+def main():
+    parser, args = _parse_args()
+    output = os.fdopen(os.dup(sys.stdout.fileno()), "w", buffering=1)
+    os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
+    channel = _ProtocolChannel(output)
+
+    with contextlib.redirect_stdout(sys.stderr):
+        # Import PyTorch only after diagnostics are isolated from protocol stdout.
+        if args.preflight:
+            _preflight(args, channel)
+            return
+        runtime = _start_runtime(args, channel, parser)
+        _serve(runtime, args, channel)
 
 
 if __name__ == "__main__":
