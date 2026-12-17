@@ -105,7 +105,8 @@ def stop_group(process, timeout=10.0):
         os.killpg(process.pid, 0)
     except ProcessLookupError:
         return
-    raise RuntimeError("Camera process group still exists; refusing overlapping launch")
+    msg = "Camera process group still exists; refusing overlapping launch"
+    raise RuntimeError(msg)
 
 
 def main(argv=None):

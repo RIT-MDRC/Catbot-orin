@@ -133,7 +133,7 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
         positions = {
             name: offset if index % 3 == 2 else 0.0
             for index, (name, offset) in enumerate(
-                zip(names, fixture["mapping"]["offsets_degrees"])
+                zip(names, fixture["mapping"]["offsets_degrees"], strict=False)
             )
         }
         faults = dict.fromkeys(names, 0)
@@ -179,7 +179,9 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
 
         def position_command(message):
             received.append(message)
-            positions.update(zip(message.actuator_names, message.positions_degrees))
+            positions.update(
+                zip(message.actuator_names, message.positions_degrees, strict=False)
+            )
 
         body.create_subscription(
             ActuatorPositionCommand, "/body/control/position", position_command, 1
@@ -256,6 +258,7 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
                         names,
                         fixture["mapping"]["signs"],
                         fixture["mapping"]["offsets_degrees"],
+                        strict=False,
                     )
                 ]
                 for key in ("previous_contact", "has_stance"):
@@ -377,7 +380,7 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
         assert orin.session != previous_session
         until(lambda: received)
         assert dict(
-            zip(received[0].actuator_names, received[0].positions_degrees)
+            zip(received[0].actuator_names, received[0].positions_degrees, strict=False)
         ) == pytest.approx(held)
 
         until(lambda: len(received) >= 5)
@@ -396,7 +399,7 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
         assert orin.session != previous_session
         until(lambda: received)
         assert dict(
-            zip(received[0].actuator_names, received[0].positions_degrees)
+            zip(received[0].actuator_names, received[0].positions_degrees, strict=False)
         ) == pytest.approx(held)
         faults["bra"] = 256
         until(lambda: pi.gate.mode == Mode.EMERGENCY and not pi.runner.active)
@@ -587,7 +590,7 @@ def test_local_homing_without_orin_or_policy():
         body.create_service(MotorCommand, "/body/control/motor", motor)
 
         def explicit_move(msg):
-            targets = dict(zip(msg.actuator_names, msg.positions_degrees))
+            targets = dict(zip(msg.actuator_names, msg.positions_degrees, strict=False))
             if targets == dict.fromkeys(names, 0.0):
                 assert all(state == 8 for state in states.values())
                 assert [
@@ -1345,7 +1348,8 @@ def test_orin_system_actions_require_disarmed_or_operator_emergency():
                 if predicate():
                     return
                 executor.spin_once(timeout_sec=0.01)
-            raise AssertionError("condition not met")
+            msg = "condition not met"
+            raise AssertionError(msg)
 
         def call(client):
             future = client.call_async(Trigger.Request())

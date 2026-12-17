@@ -47,9 +47,8 @@ class PolicyNode(Node):
         }
         self.action_session = str(self.declare_parameter("action_session", "").value)
         if not self.policy_parameters["simulation_mode"] and not self.action_session:
-            raise ValueError(
-                "Hardware policy must be started through Orin Supervisor (action_session required)"
-            )
+            msg = "Hardware policy must be started through Orin Supervisor (action_session required)"
+            raise ValueError(msg)
 
         self.supervised = bool(
             self.declare_parameter(
@@ -111,9 +110,8 @@ class PolicyNode(Node):
             bundle = str(selected / "bundle")
         mapping = str(param("mapping_file"))
         if not (Path(bundle).expanduser() / "policy.json").is_file():
-            raise ValueError(
-                f"Missing policy bundle: {bundle}\n{available_models(param('policy_artifacts_directory'))}"
-            )
+            msg = f"Missing policy bundle: {bundle}\n{available_models(param('policy_artifacts_directory'))}"
+            raise ValueError(msg)
         self.hardware_startup = self.supervised and not bool(param("simulation_mode"))
         self.startup_hold = self.hardware_startup
         self.startup_sequences = set()
@@ -137,7 +135,8 @@ class PolicyNode(Node):
                 startup_timeout,
             )
         ):
-            raise ValueError("Policy timeouts must be positive and finite")
+            msg = "Policy timeouts must be positive and finite"
+            raise ValueError(msg)
         self.worker = WorkerClient(
             str(param("policy_worker_project")),
             str(param("policy_python")),
@@ -156,17 +155,19 @@ class PolicyNode(Node):
             else "",
         )
         try:
-            if (
-                self.hardware_startup
-                and self.worker.ready.get("hardware_startup_version") != 3
-            ):
-                raise ValueError(
-                    "Policy worker lacks measured-pose cosine startup support"
-                )
+            self._require_hardware_startup_support()
             self.initialize()
         except BaseException:
             self.worker.close()
             raise
+
+    def _require_hardware_startup_support(self):
+        if (
+            self.hardware_startup
+            and self.worker.ready.get("hardware_startup_version") != 3
+        ):
+            msg = "Policy worker lacks measured-pose cosine startup support"
+            raise ValueError(msg)
 
     def initialize(self):
         directory = str(self.declare_parameter("recording_directory", "").value)
@@ -202,7 +203,8 @@ class PolicyNode(Node):
         self.metadata, self.mapping = ready["metadata"], ready["mapping"]
         self.dt = float(ready["dt"])
         if not math.isfinite(self.dt) or self.dt <= 0:
-            raise ValueError("Invalid policy control interval")
+            msg = "Invalid policy control interval"
+            raise ValueError(msg)
         self.feedback = None
         self.received = float("-inf")
         self.epoch = 0
@@ -219,9 +221,8 @@ class PolicyNode(Node):
             self.metadata["policy_contract"]["version"] == 6
             and not self.requires_contract
         ):
-            raise ValueError(
-                "Hardware-conditioned policies require a provider contract"
-            )
+            msg = "Hardware-conditioned policies require a provider contract"
+            raise ValueError(msg)
         self.contract_ready = not self.requires_contract
         self.action_sequence = 0
         reliable = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
@@ -281,7 +282,7 @@ class PolicyNode(Node):
             validate_provider_contract(
                 value, self.metadata, self.mapping, getattr(self, "description", None)
             )
-        except ValueError:
+        except (TypeError, ValueError):
             self.contract_ready = False
             self._publish_ready(False, "provider contract mismatch")
             raise
@@ -388,9 +389,8 @@ class PolicyNode(Node):
             self.pending is not None
             and now - self.pending["started"] > self.worker_timeout
         ):
-            raise RuntimeError(
-                "Policy worker stalled; restart the full session to reset history"
-            )
+            msg = "Policy worker stalled; restart the full session to reset history"
+            raise RuntimeError(msg)
         # Gate acknowledgements are bookkeeping now, but an entry whose ack
         # never arrives (Pi unreachable) must not linger: count it as not
         # forwarded once it is older than the worker timeout.
@@ -413,10 +413,12 @@ class PolicyNode(Node):
                 raise RuntimeError(result["error"])
             pending = self.pending
             if pending is None or result.get("id") != pending["id"]:
-                raise RuntimeError("Unexpected policy worker response")
+                msg = "Unexpected policy worker response"
+                raise RuntimeError(msg)
             if result["type"] == "action":
                 if pending["action_seen"]:
-                    raise RuntimeError("Duplicate policy action")
+                    msg = "Duplicate policy action"
+                    raise RuntimeError(msg)
                 pending["action_seen"] = True
                 names = result["actuator_names"]
                 targets = finite_values(result["positions_degrees"], 12, "targets")
@@ -429,7 +431,8 @@ class PolicyNode(Node):
                         strict=True,
                     )
                 ):
-                    raise ValueError("Worker returned an invalid actuator command")
+                    msg = "Worker returned an invalid actuator command"
+                    raise ValueError(msg)
                 # Float32 tensor limits may round slightly past JSON decimal bounds.
                 targets = [
                     float(min(hi, max(lo, value)))
@@ -442,7 +445,8 @@ class PolicyNode(Node):
                 ]
                 inference = float(result["inference_seconds"])
                 if not math.isfinite(inference) or inference < 0:
-                    raise ValueError("Invalid inference timing")
+                    msg = "Invalid inference timing"
+                    raise ValueError(msg)
                 now = time.monotonic()
                 accepted = (
                     self.contract_ready
@@ -508,7 +512,8 @@ class PolicyNode(Node):
                 )
             elif result["type"] == "done":
                 if result["published"] != pending["accepted"]:
-                    raise RuntimeError("Policy action-history acknowledgement mismatch")
+                    msg = "Policy action-history acknowledgement mismatch"
+                    raise RuntimeError(msg)
                 if not pending["action_seen"] and not result["published"]:
                     self.discarded += 1
                 self.worker_cpu = result.get("cpu_seconds", self.worker_cpu)
@@ -520,7 +525,8 @@ class PolicyNode(Node):
                 # dead time between steps.
                 self.tick()
             else:
-                raise RuntimeError("Unknown policy worker response")
+                msg = "Unknown policy worker response"
+                raise RuntimeError(msg)
 
     def action_ack(self, message):
         # Ordinary acknowledgements update metrics without serializing inference.

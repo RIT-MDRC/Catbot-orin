@@ -69,10 +69,11 @@ def main():
             f"PASS: {frames} successful grabs over "
             f"{time.monotonic() - started:.1f}s; no grab errors"
         )
-        return 0
     except KeyboardInterrupt:
         report(f"INTERRUPTED: {frames} successful grabs; test incomplete")
         return 130
+    else:
+        return 0
     finally:
         camera.close()
         report("Camera closed")

@@ -52,15 +52,18 @@ def ground_reference(
         or not np.isfinite(world_position).all()
         or not np.isfinite(body_position).all()
     ):
-        raise ValueError("Invalid floor reference position")
+        msg = "Invalid floor reference position"
+        raise ValueError(msg)
     up = np.array(
         [0.0, 0.0, 1.0] if gravity_up is None else gravity_up, dtype=float, copy=True
     )
     if up.shape != (3,) or not np.isfinite(up).all() or np.linalg.norm(up) < 1e-6:
-        raise ValueError("Invalid gravity anchor")
+        msg = "Invalid gravity anchor"
+        raise ValueError(msg)
     up /= np.linalg.norm(up)
     if up[2] < math.cos(math.radians(10)):
-        raise ValueError("Ground tracker requires a gravity-aligned world frame")
+        msg = "Ground tracker requires a gravity-aligned world frame"
+        raise ValueError(msg)
     points = depth_points(image, info) @ world_rotation.T + world_position
     points = points[
         (points[:, 2] < world_position[2] - 0.08)
@@ -71,7 +74,8 @@ def ground_reference(
     normal, offset, quality = fit(points, up)
     camera_height = float(normal @ world_position + offset)
     if not 0.08 < camera_height < 1.5:
-        raise ValueError("Detected plane is not plausible ground below the camera")
+        msg = "Detected plane is not plausible ground below the camera"
+        raise ValueError(msg)
     quality.update(
         camera_height_m=camera_height,
         tilt_degrees=math.degrees(math.acos(float(np.clip(normal[2], -1, 1)))),
@@ -115,7 +119,8 @@ class GroundFilter:
             )
             or repeat_verification_seconds < reacquire_seconds
         ):
-            raise ValueError("Invalid ground filter settings")
+            msg = "Invalid ground filter settings"
+            raise ValueError(msg)
         self.values = deque(maxlen=window)
         self.alpha, self.max_jump = alpha, max_jump
         self.height = self.anchor = None
@@ -184,9 +189,11 @@ class GroundFilter:
             or not 0 <= quality["rms_m"] <= 0.015
         ):
             self.missing()
-            raise ValueError("Low confidence ground fit")
+            msg = "Low confidence ground fit"
+            raise ValueError(msg)
         if self.last_observation is not None and now <= self.last_observation:
-            raise GroundReacquiring("Awaiting a distinct, newer depth frame")
+            msg = "Awaiting a distinct, newer depth frame"
+            raise GroundReacquiring(msg)
         self.last_observation = now
         shifted = self.height is not None and (
             abs(height - self.height) > self.max_jump
@@ -280,7 +287,8 @@ class GroundTracker:
 
     def __init__(self, *, grace_seconds=5.0, **settings):
         if not math.isfinite(grace_seconds) or grace_seconds <= 0:
-            raise ValueError("Invalid ground obstruction grace period")
+            msg = "Invalid ground obstruction grace period"
+            raise ValueError(msg)
         self.filter = GroundFilter(**settings)
         self.grace_seconds = grace_seconds
         self.failure_started = None

@@ -37,7 +37,8 @@ class BridgeConfig:
         self = cls()
         self.backend = str(param("backend", "simulation"))
         if self.backend not in ("simulation", "hardware"):
-            raise ValueError("backend must be simulation or hardware")
+            msg = "backend must be simulation or hardware"
+            raise ValueError(msg)
         self.repository = (
             Path(str(param("rollout_repository", ""))).expanduser().resolve()
         )
@@ -45,10 +46,11 @@ class BridgeConfig:
             not (self.repository / "pyproject.toml").is_file()
             or not (self.repository / "src/catbot_rollout/worker.py").is_file()
         ):
-            raise ValueError(
+            msg = (
                 "rollout_repository must point to the initialized "
                 "external/catbot_sim_rollout submodule"
             )
+            raise ValueError(msg)
         self.run = Path(str(param("run_directory", ""))).expanduser().resolve()
         self.mapping, self.description = resolve_mapping(
             str(param("mapping_file", "")),
@@ -77,7 +79,8 @@ class BridgeConfig:
                 self.visualization_rate,
             )
         ):
-            raise ValueError("Timeouts must be positive and finite")
+            msg = "Timeouts must be positive and finite"
+            raise ValueError(msg)
         self.device = str(param("device", "cpu"))
         self.environment = str(param("worker_environment", ""))
         self.sync = param("worker_sync", True)

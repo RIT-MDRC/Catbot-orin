@@ -20,13 +20,13 @@ def find_rollout_repository():
 def prepare_rollout(repository: Path, run: Path):
     repository = repository.expanduser().resolve()
     if not (repository / "src/catbot_rollout/worker.py").is_file():
-        raise ValueError(f"Not a rollout repository: {repository}")
+        msg = f"Not a rollout repository: {repository}"
+        raise ValueError(msg)
     manifest = json.loads((run / "manifest.json").read_text())
     revision = manifest.get("git_revision")
     if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", revision):
-        raise ValueError(
-            "Training manifest needs a full git_revision for rollout setup"
-        )
+        msg = "Training manifest needs a full git_revision for rollout setup"
+        raise ValueError(msg)
     if manifest.get("git_dirty"):
         print(
             "Warning: training used uncommitted changes; its revision may not fully reproduce it",
@@ -43,15 +43,15 @@ def prepare_rollout(repository: Path, run: Path):
         pattern, lambda m: m[1] + revision + m[2], original_project.decode()
     )
     if count != 1:
-        raise ValueError(f"Expected one catbot-mujoco Git revision in {project}")
+        msg = f"Expected one catbot-mujoco Git revision in {project}"
+        raise ValueError(msg)
     env = os.environ.copy()
     for name in ("VIRTUAL_ENV", "PYTHONPATH", "PYTHONHOME", "UV_PROJECT_ENVIRONMENT"):
         env.pop(name, None)
     environment = repository / ".venv"
     if environment.is_symlink():
-        raise ValueError(
-            f"Refusing to sync a symlinked simulator environment: {environment}"
-        )
+        msg = f"Refusing to sync a symlinked simulator environment: {environment}"
+        raise ValueError(msg)
     env["UV_PROJECT_ENVIRONMENT"] = str(environment)
     print(
         f"Preparing simulator {environment} at training revision {revision}", flush=True
@@ -82,8 +82,9 @@ def prepare_rollout(repository: Path, run: Path):
             lock.unlink(missing_ok=True)
         else:
             lock.write_bytes(original_lock)
-        raise RuntimeError(
+        msg = (
             "Simulator preparation failed; dependency files restored and policy selection unchanged. "
             "Simulator .venv may have changed; rerun preparation before launching. "
             f"GPU .venv-cuda was not modified: {error}"
-        ) from error
+        )
+        raise RuntimeError(msg) from error

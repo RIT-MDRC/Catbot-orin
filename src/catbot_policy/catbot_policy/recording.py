@@ -45,9 +45,11 @@ class SessionRecorder:
             or min_free_bytes < 0
             or retain < 1
         ):
-            raise ValueError("invalid recording limits")
+            msg = "invalid recording limits"
+            raise ValueError(msg)
         if Path(metadata_name).name != metadata_name or not metadata_name:
-            raise ValueError("metadata_name must be a plain file name")
+            msg = "metadata_name must be a plain file name"
+            raise ValueError(msg)
         encoded_metadata = json.dumps(metadata, allow_nan=False, indent=2)
         self.root = Path(root).expanduser()
         self.root.mkdir(parents=True, exist_ok=True)
@@ -105,7 +107,8 @@ class SessionRecorder:
     def append_encoded(self, data):
         """Write a frozen UTF-8 JSONL event without serializing it again."""
         if shutil.disk_usage(self.root).free < self.min_free_bytes:
-            raise OSError("recording disk reserve reached")
+            msg = "recording disk reserve reached"
+            raise OSError(msg)
         if self.stream is None or self.stream.tell() + len(data) > self.segment_bytes:
             self._close_segment()
             self.stream = (self.path / f"source-{self.index:06d}.jsonl").open("ab")
@@ -130,9 +133,11 @@ class SessionRecorder:
         if not topics or any(
             not isinstance(t, str) or not t.startswith("/") for t in topics
         ):
-            raise ValueError("explicit absolute recording topics required")
+            msg = "explicit absolute recording topics required"
+            raise ValueError(msg)
         if duration <= 0 or size <= 0:
-            raise ValueError("positive split limits required")
+            msg = "positive split limits required"
+            raise ValueError(msg)
         # rosbag2 refuses an existing output directory, so a recording
         # restarted inside a shared session takes the next free name.
         output = self.path / "mcap"
@@ -229,7 +234,8 @@ class SourceJournal:
         complete_on_close=True,
     ):
         if type(capacity) is not int or capacity < 1:
-            raise ValueError("journal capacity must be positive")
+            msg = "journal capacity must be positive"
+            raise ValueError(msg)
         self.queue = queue.Queue(maxsize=capacity)
         self.recorder = SessionRecorder(
             root,
@@ -292,7 +298,8 @@ class SourceJournal:
     def close(self, timeout=5.0):
         """A stalled filesystem can outlive this wait, but cannot block shutdown."""
         if not math.isfinite(timeout) or timeout < 0:
-            raise ValueError("journal close timeout must be finite and nonnegative")
+            msg = "journal close timeout must be finite and nonnegative"
+            raise ValueError(msg)
         self.closed = True
         self.stopping.set()
         self.thread.join(timeout=timeout)

@@ -154,3 +154,15 @@ def test_conditioned_provider_hardware_survives_feedback_validation(provider):
     )
     feedback = {**fixture["feedback"], "hardware": value["hardware"]}
     assert validate_feedback(feedback)["hardware"] == value["hardware"]
+
+
+def test_non_mapping_provider_contract_is_type_error():
+    with pytest.raises(TypeError, match="Provider model"):
+        validate_provider_contract([], {}, {})
+
+
+def test_non_mapping_feedback_is_type_error():
+    from catbot_policy.protocol import validate_feedback
+
+    with pytest.raises(TypeError, match="named snapshot"):
+        validate_feedback([])

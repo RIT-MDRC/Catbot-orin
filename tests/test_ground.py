@@ -251,7 +251,7 @@ def test_drift_verification_requires_rate_within_configured_limit(
 ):
     tracker = GroundTracker(max_drift_rate_m_s=0.125)
     observe(tracker, 0.4, (0.0, 0.5, 1.0, 1.5, 2.0))
-    for stamp, height in zip((3.0, 3.5, 4.0, 4.5, 5.0), heights):
+    for stamp, height in zip((3.0, 3.5, 4.0, 4.5, 5.0), heights, strict=False):
         tracker.observe(height, QUALITY, stamp)
     result = tracker.status(5.0)
     assert result["state"] == expected_state
@@ -268,7 +268,7 @@ def test_verification_tolerates_bounded_noise_but_rejects_inconsistent_planes(
     tracker = GroundTracker(reacquire_tolerance_m=0.03125)
     observe(tracker, 0.4, (0.0, 0.5, 1.0, 1.5, 2.0))
     for stamp, height in zip(
-        (3.0, 3.5, 4.0, 4.5, 5.0), (0.75, 0.75, middle, 0.75, 0.75)
+        (3.0, 3.5, 4.0, 4.5, 5.0), (0.75, 0.75, middle, 0.75, 0.75), strict=False
     ):
         tracker.observe(height, QUALITY, stamp)
     result = tracker.status(5.0)

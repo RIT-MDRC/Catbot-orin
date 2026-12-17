@@ -407,7 +407,11 @@ def jitter_section():
         gate.action_at = now
         gate.check(now)
         work.append((time.perf_counter() - work_start) * 1e6)
-    misses = sum(1 for late, busy in zip(lateness, work) if late + busy > period * 1e6)
+    misses = sum(
+        1
+        for late, busy in zip(lateness, work, strict=False)
+        if late + busy > period * 1e6
+    )
     print(f"ticks={len(lateness)} deadline_misses(lateness+work>period)={misses}")
     describe("tick lateness vs schedule", lateness)
     describe("tick work (heartbeat+check)", work)

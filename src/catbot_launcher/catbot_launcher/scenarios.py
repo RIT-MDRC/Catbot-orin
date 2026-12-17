@@ -72,7 +72,8 @@ def decode_setting(original: Any, value: str) -> Any:
     parsed = yaml.safe_load(value)
     if isinstance(original, bool):
         if not isinstance(parsed, bool):
-            raise ValueError("Boolean launch options must be true or false")
+            msg = "Boolean launch options must be true or false"
+            raise TypeError(msg)
         return parsed
     if isinstance(original, (list, float, int)):
         items = parsed if isinstance(original, list) else [parsed]
@@ -82,17 +83,21 @@ def decode_setting(original: Any, value: str) -> Any:
             or not math.isfinite(v)
             for v in items
         ):
-            raise ValueError("Numeric launch options must contain finite numbers")
+            msg = "Numeric launch options must contain finite numbers"
+            raise ValueError(msg)
         if isinstance(original, list):
             if len(items) != len(original):
-                raise ValueError("Array launch options must preserve their length")
+                msg = "Array launch options must preserve their length"
+                raise ValueError(msg)
             return [float(v) for v in items]
         if isinstance(original, int):
             if parsed != int(parsed):
-                raise ValueError("Integer launch options must be integral")
+                msg = "Integer launch options must be integral"
+                raise ValueError(msg)
             return int(parsed)
         return float(parsed)
-    raise ValueError("Unsupported launch default type")
+    msg = "Unsupported launch default type"
+    raise ValueError(msg)
 
 
 class ExpandedSettings(dict):
@@ -105,7 +110,8 @@ class ExpandedSettings(dict):
 
     def __missing__(self, key):
         if key not in self.raw or key in self.active:
-            raise ValueError(f"Unknown or cyclic launch template: {key}")
+            msg = f"Unknown or cyclic launch template: {key}"
+            raise ValueError(msg)
         self.active.add(key)
         try:
             value = (
@@ -130,22 +136,24 @@ def pi_launch_overrides(values):
             continue
         name = key.removeprefix("rpi_")
         if name not in PI_LAUNCH_ARGUMENT_NAMES:
-            raise ValueError(f"Unknown Pi launch setting: {name}")
+            msg = f"Unknown Pi launch setting: {name}"
+            raise ValueError(msg)
         if value == "" or value is None:
             continue
         if name in PI_LAUNCH_FILE_ARGUMENT_NAMES:
             if not isinstance(value, str):
-                raise ValueError("Hardware configuration paths must be strings")
+                msg = "Hardware configuration paths must be strings"
+                raise ValueError(msg)
             overrides[name] = value
             continue
         try:
             number = float(value)
         except (TypeError, ValueError) as error:
-            raise ValueError(
-                f"Pi launch setting {name} must be a finite number"
-            ) from error
+            msg = f"Pi launch setting {name} must be a finite number"
+            raise ValueError(msg) from error
         if isinstance(value, bool) or not math.isfinite(number):
-            raise ValueError(f"Pi launch setting {name} must be a finite number")
+            msg = f"Pi launch setting {name} must be a finite number"
+            raise ValueError(msg)
         overrides[name] = number
     return overrides
 
@@ -192,7 +200,8 @@ def build_launch(default_scenario="physical_orin"):
         if key.startswith("rpi_") and (
             key.removeprefix("rpi_") not in PI_LAUNCH_ARGUMENT_NAMES
         ):
-            raise ValueError(f"Unknown Pi launch setting: {key.removeprefix('rpi_')}")
+            msg = f"Unknown Pi launch setting: {key.removeprefix('rpi_')}"
+            raise ValueError(msg)
     for name in PI_LAUNCH_ARGUMENT_NAMES:
         defaults.setdefault("rpi_" + name, "")
     defaults.setdefault("imu_mount_from_tf", True)
@@ -329,7 +338,8 @@ def build_launch(default_scenario="physical_orin"):
         elif isinstance(camera, str) and camera.lower() in ("true", "false"):
             camera = camera.lower() == "true"
         else:
-            raise ValueError("enable_camera must be auto, true or false")
+            msg = "enable_camera must be auto, true or false"
+            raise ValueError(msg)
         actions = [
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(str(share / "launch/main.launch.py")),
@@ -466,9 +476,8 @@ def build_launch(default_scenario="physical_orin"):
         )
         if values["start_pi"] and name == "physical_orin":
             if not description and not values["remote_mapping_file"]:
-                raise ValueError(
-                    "Legacy mapping_file with start_pi requires remote_mapping_file on the Pi"
-                )
+                msg = "Legacy mapping_file with start_pi requires remote_mapping_file on the Pi"
+                raise ValueError(msg)
             actions.append(
                 ExecuteProcess(
                     output="screen",

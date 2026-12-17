@@ -15,7 +15,8 @@ def floor_plane(points, up):
     points = np.asarray(points, dtype=float)
     points = points[:: max(1, math.ceil(len(points) / 4000))]
     if len(points) < 100:
-        raise ValueError("Floor view obstructed or insufficient valid floor depth")
+        msg = "Floor view obstructed or insufficient valid floor depth"
+        raise ValueError(msg)
     remaining = points
     candidates = []
     for _ in range(8):
@@ -82,7 +83,8 @@ def floor_plane(points, up):
             )
         )
     if not candidates:
-        raise ValueError("Floor view obstructed: no broad gravity-aligned floor patch")
+        msg = "Floor view obstructed: no broad gravity-aligned floor patch"
+        raise ValueError(msg)
     # Shoes/furniture cannot replace a visible lower floor.
     offset, quality = max(candidates, key=lambda candidate: candidate[0])
     return np.array(up, copy=True), offset, quality

@@ -67,9 +67,8 @@ class CameraCalibration(Node):
             or self.measured_height < 0
             or (self.measured_height > 0 and not self.height_frame)
         ):
-            raise ValueError(
-                "Measured camera height needs a finite nonnegative value and a reference frame"
-            )
+            msg = "Measured camera height needs a finite nonnegative value and a reference frame"
+            raise ValueError(msg)
         self.output = str(
             param(
                 "camera_calibration_output", "~/.config/catbot/camera_calibration.json"
@@ -149,7 +148,8 @@ class CameraCalibration(Node):
     def fresh(self, key):
         sample = self.samples.get(key)
         if sample is None or not 0 <= time.monotonic() - sample[1] < 0.5:
-            raise ValueError(f"Waiting for fresh {key}")
+            msg = f"Waiting for fresh {key}"
+            raise ValueError(msg)
         message = sample[0]
         stamp = getattr(message, "stamp", None) or getattr(
             getattr(message, "header", None), "stamp", None
@@ -157,7 +157,8 @@ class CameraCalibration(Node):
         if stamp is not None:
             age = self.get_clock().now().nanoseconds * 1e-9 - stamp_seconds(stamp)
             if not -0.1 <= age < 0.5 or stamp_seconds(stamp) <= 0:
-                raise ValueError(f"Invalid or stale {key} timestamp")
+                msg = f"Invalid or stale {key} timestamp"
+                raise ValueError(msg)
         return message
 
     def policy_stopped(self):
@@ -167,9 +168,8 @@ class CameraCalibration(Node):
             or status.mode in ("running", "ready")
             or status.script
         ):
-            raise ValueError(
-                "Stop policy and finish motor scripts before camera calibration"
-            )
+            msg = "Stop policy and finish motor scripts before camera calibration"
+            raise ValueError(msg)
 
     def stationary(self):
         self.policy_stopped()
@@ -185,14 +185,16 @@ class CameraCalibration(Node):
             or set(states) != set(self.names)
             or set(faults) != set(self.names)
         ):
-            raise ValueError("Need the complete unique actuator roster")
+            msg = "Need the complete unique actuator roster"
+            raise ValueError(msg)
         for name in self.names:
             a, e = states[name], faults[name]
             if not a.valid or not all(
                 math.isfinite(v)
                 for v in (a.position_degrees, a.velocity_degrees_per_second)
             ):
-                raise ValueError(f"Invalid encoder for {name}")
+                msg = f"Invalid encoder for {name}"
+                raise ValueError(msg)
             if not e.heartbeat_available or any(
                 getattr(e, field)
                 for field in (
@@ -203,9 +205,11 @@ class CameraCalibration(Node):
                     "controller_error_flags",
                 )
             ):
-                raise ValueError(f"Clear actuator fault on {name} before calibrating")
+                msg = f"Clear actuator fault on {name} before calibrating"
+                raise ValueError(msg)
             if abs(a.velocity_degrees_per_second) > 1:
-                raise ValueError("Robot moved; keep all four feet stationary")
+                msg = "Robot moved; keep all four feet stationary"
+                raise ValueError(msg)
         gyro = np.array(
             [imu.angular_velocity.x, imu.angular_velocity.y, imu.angular_velocity.z]
         )
@@ -214,14 +218,31 @@ class CameraCalibration(Node):
             or not np.isfinite(gyro).all()
             or np.linalg.norm(gyro) > 0.05
         ):
-            raise ValueError("Robot moved or gyro is invalid")
+            msg = "Robot moved or gyro is invalid"
+            raise ValueError(msg)
         return np.array([states[n].position_degrees for n in self.names])
+
+    def _require_not_collecting(self):
+        if self.active:
+            msg = "Calibration is already collecting"
+            raise ValueError(msg)
+
+    def _require_reviewed_result(self):
+        if self.active or self.result is None:
+            msg = "Collect and review a successful calibration first"
+            raise ValueError(msg)
+
+    def _check_collecting(self):
+        if np.max(np.abs(self.stationary() - self.baseline)) > 0.5:
+            msg = "Robot pose changed; restart calibration with four planted feet"
+            raise ValueError(msg)
+        if time.monotonic() - self.started > 15:
+            raise ValueError("Calibration timed out: " + self.detail)
 
     def start(self, request, response):
         try:
             self.stationary()
-            if self.active:
-                raise ValueError("Calibration is already collecting")
+            self._require_not_collecting()
             self.baseline = self.stationary()
             self.active, self.result, self.records = True, None, []
             self.started, self.last_depth = time.monotonic(), None
@@ -252,8 +273,7 @@ class CameraCalibration(Node):
     def save(self, request, response):
         try:
             self.policy_stopped()
-            if self.active or self.result is None:
-                raise ValueError("Collect and review a successful calibration first")
+            self._require_reviewed_result()
             save_calibration(self.output, self.result, self.model_xml)
             self.state = "saved"
             self.detail = f"Saved mount to {Path(self.output).expanduser()}; load with camera_calibration_file on the next launch."
@@ -274,9 +294,8 @@ class CameraCalibration(Node):
             )
             > 0.1
         ):
-            raise ValueError(
-                "Depth, intrinsics and joint timestamps must agree within 0.1 s"
-            )
+            msg = "Depth, intrinsics and joint timestamps must agree within 0.1 s"
+            raise ValueError(msg)
         image_time = stamp_seconds(image.header.stamp)
         if image_time == self.last_depth:
             return
@@ -309,9 +328,10 @@ class CameraCalibration(Node):
         )
         world_normal = world_rotation @ normal
         if world_normal[2] < math.cos(math.radians(10)):
-            raise ValueError(
+            msg = (
                 "Calibration requires a level floor in the gravity-aligned world frame"
             )
+            raise ValueError(msg)
         depth_height = float(offset / world_normal[2])
         if self.measured_height > 0:
             _, measured_point = transform_values(
@@ -349,9 +369,8 @@ class CameraCalibration(Node):
         angles = np.array([r["roll_pitch_yaw_degrees"] for r in records])
         heights = np.array([r["body_to_camera_xyz"][2] for r in records])
         if np.max(np.std(angles[:, :2], axis=0)) > 0.5 or np.std(heights) > 0.005:
-            raise ValueError(
-                "Calibration is inconsistent; check floor view, camera mount and joint zeros"
-            )
+            msg = "Calibration is inconsistent; check floor view, camera mount and joint zeros"
+            raise ValueError(msg)
         result = dict(records[-1])
         from catbot_sim.camera_calibration import quaternion
 
@@ -409,12 +428,7 @@ class CameraCalibration(Node):
         if not self.active:
             return
         try:
-            if np.max(np.abs(self.stationary() - self.baseline)) > 0.5:
-                raise ValueError(
-                    "Robot pose changed; restart calibration with four planted feet"
-                )
-            if time.monotonic() - self.started > 15:
-                raise ValueError("Calibration timed out: " + self.detail)
+            self._check_collecting()
         except (ValueError, KeyError, TypeError) as error:
             self.active, self.result = False, None
             self.stop_capture()
