@@ -9,10 +9,11 @@ from types import SimpleNamespace
 import pytest
 import rclpy
 from catbot_supervisor.core import Mode
-from catbot_supervisor_pi.node import RpiSupervisor
 from catbot_supervisor_orin.orin import OrinSupervisor
+from catbot_supervisor_pi.node import RpiSupervisor
 from catbot_supervisor_pi.rpi_configuration import OperationalSettings
-from catbot_supervisor_pi.scripts import Step
+from catbot_supervisor_pi.scripts import ScriptFactory
+from catbot_supervisor_pi.step import OperatorStep, PositionStep, WaitPositionStep
 from rclpy.executors import MultiThreadedExecutor, SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
@@ -39,6 +40,14 @@ from catbot_interfaces.srv import (
 )
 
 FIXTURES = Path(__file__).resolve().parents[1] / "external/Catbot/tests/fixtures"
+
+
+class StepsFactory(ScriptFactory):
+    def __init__(self, steps):
+        self.steps = steps
+
+    def build(self, names):
+        return list(self.steps)
 
 
 @pytest.mark.ros
@@ -652,11 +661,13 @@ def test_local_homing_without_orin_or_policy():
         reason = pi.local_reason()
         assert reason.startswith("Foundation actuator not ready: ")
         assert "brk (IDLE/disarmed (state 1), no controller faults" in reason
-        pi.scripts["move_check"] = lambda names: [
-            Step("position", names=("flf",), positions=(12.0,)),
-            Step("wait_position", names=("flf",), positions=(12.0,)),
-            Step("wait_operator", "Move complete; keep the remaining axes idle"),
-        ]
+        pi.scripts["move_check"] = StepsFactory(
+            [
+                PositionStep(names=("flf",), positions=(12.0,)),
+                WaitPositionStep(names=("flf",), positions=(12.0,)),
+                OperatorStep("Move complete; keep the remaining axes idle"),
+            ]
+        )
         assert pi.run_script(
             RunScript.Request(name="move_check"), RunScript.Response()
         ).success
@@ -688,9 +699,9 @@ def test_local_homing_without_orin_or_policy():
             ),
             1,
         )
-        pi.scripts["future_check"] = lambda names: [
-            Step("wait_operator", "Future script prompt")
-        ]
+        pi.scripts["future_check"] = StepsFactory(
+            [OperatorStep("Future script prompt")]
+        )
         until(lambda: statuses and "future_check" in statuses[-1]["available_scripts"])
         assert not pi.runner.active
         result = pi.run_script(
@@ -910,9 +921,6 @@ def test_zero_dispatch_publishes_only_to_non_arming_position_path(monkeypatch):
     from types import SimpleNamespace
     from unittest.mock import Mock
 
-    import catbot_supervisor_pi.node as supervisor_node
-
-    monkeypatch.setattr(supervisor_node, "health_reason", lambda *_: "")
     axis = SimpleNamespace(
         heartbeat_available=True, axis_error_flags=0, axis_state=8, ready=True
     )
@@ -920,23 +928,20 @@ def test_zero_dispatch_publishes_only_to_non_arming_position_path(monkeypatch):
     output.get_subscription_count.return_value = 1
     moves = Mock()
     moves.get_subscription_count.return_value = 1
-    pi = SimpleNamespace(
-        settings=OperationalSettings(),
-        axis_ids=tuple(range(12)),
-        controller_boards={axis: axis & ~1 for axis in range(12)},
-        script_name="zero_flk",
-        state_cycle=None,
+    pi = SimpleNamespace(output=output, moves=moves, script_position_at=0.0)
+    context = SimpleNamespace(
         script_link_required=False,
-        health_sample={},
-        min_headroom=0,
-        max_temperature=80,
-        body_fresh=lambda: True,
-        body={"flk": axis},
-        output=output,
-        moves=moves,
+        gate_reason="",
+        gate_check=lambda require_action, now: True,
+        health_reason=lambda now: "",
+        body_axes=lambda: {"flk": axis},
+        body_fresh=lambda now: True,
+        publish_position=lambda names, positions, armed, now: (
+            RpiSupervisor.publish_position(pi, names, positions, armed, now)
+        ),
     )
-    step = Step("position_armed", names=("flk",), positions=(0.0,))
-    result = RpiSupervisor.dispatch(pi, step)
+    step = PositionStep(names=("flk",), positions=(0.0,), armed=True)
+    result = step.dispatch(context, time.monotonic())
     assert result.result().success
     msg = output.publish.call_args.args[0]
     assert list(msg.actuator_names) == ["flk"]
@@ -944,7 +949,7 @@ def test_zero_dispatch_publishes_only_to_non_arming_position_path(monkeypatch):
     moves.publish.assert_not_called()
     axis.axis_state = 1
     with pytest.raises(RuntimeError, match="closed loop"):
-        RpiSupervisor.dispatch(pi, step)
+        step.dispatch(context, time.monotonic())
     assert output.publish.call_count == 1
 
 
