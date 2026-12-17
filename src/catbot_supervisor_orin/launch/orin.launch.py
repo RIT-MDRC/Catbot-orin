@@ -11,7 +11,7 @@ from launch import LaunchDescription
 from launch_ros.actions import Node
 
 
-def generate_launch_description():
+def generate_launch_description() -> LaunchDescription:
     defaults = {
         name: value
         for name, value in POLICY_DEFAULTS.items()

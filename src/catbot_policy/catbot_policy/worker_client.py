@@ -27,12 +27,12 @@ class WorkerClientConfig:
     startup_timeout: float
     device: str = "cpu"
     environment: str = "auto"
-    sync: object = "auto"
+    sync: bool | str = "auto"
     torch_compatibility: str = "auto"
     mapping_json: str = ""
 
 
-def _worker_arguments(config, project, runner):
+def _worker_arguments(config: WorkerClientConfig, project: Path, runner: Path) -> tuple:
     """Build worker argv and resolve the launch environment and project."""
     arguments = [
         str(runner),
@@ -68,7 +68,7 @@ def _worker_arguments(config, project, runner):
 
 
 class WorkerClient:
-    def __init__(self, config):
+    def __init__(self, config: WorkerClientConfig) -> None:
         project = config.project
         python = config.python
         uv = config.uv
@@ -121,11 +121,11 @@ class WorkerClient:
             self.close()
             raise
 
-    def _require_ready(self):
+    def _require_ready(self) -> None:
         if self.ready.get("type") != "ready":
             raise RuntimeError(self.ready.get("error", "Worker failed to initialize"))
 
-    def _read_loop(self):
+    def _read_loop(self) -> None:
         if self.stdout is None:
             msg = "No worker stdout"
             raise RuntimeError(msg)
@@ -143,14 +143,14 @@ class WorkerClient:
                 raise ValueError(msg)
             self.events.put_nowait(value)
 
-    def _read(self):
+    def _read(self) -> None:
         try:
             self._read_loop()
         except (OSError, ValueError, RuntimeError, queue.Full) as error:
             with contextlib.suppress(queue.Full):
                 self.events.put_nowait({"type": "error", "error": str(error)})
 
-    def send(self, message):
+    def send(self, message: dict) -> None:
         line = json.dumps({"version": VERSION, **message}, allow_nan=False) + "\n"
         if len(line.encode()) > MAX_LINE_BYTES:
             msg = "Policy request exceeds protocol limit"
@@ -161,7 +161,7 @@ class WorkerClient:
         self.stdin.write(line)
         self.stdin.flush()
 
-    def close(self):
+    def close(self) -> None:
         if self.closed:
             return
         self.closed = True

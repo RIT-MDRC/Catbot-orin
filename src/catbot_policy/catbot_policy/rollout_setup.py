@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 
-def find_rollout_repository():
+def find_rollout_repository() -> Path:
     """Prefer the active workspace over a nested Catbot checkout's submodule."""
     for start in (Path.cwd(), Path(__file__).resolve().parent):
         for root in (start, *start.parents):
@@ -17,7 +17,7 @@ def find_rollout_repository():
     return None
 
 
-def prepare_rollout(repository: Path, run: Path):
+def prepare_rollout(repository: Path, run: Path) -> None:
     repository = repository.expanduser().resolve()
     if not (repository / "src/catbot_rollout/worker.py").is_file():
         msg = f"Not a rollout repository: {repository}"

@@ -41,7 +41,7 @@ HARDWARE_STARTUP_VERSION = 3
 
 
 class PolicyNode(Node):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__("catbot_policy")
 
         self.policy_parameters = {
@@ -85,7 +85,7 @@ class PolicyNode(Node):
             self._publish_ready(False, str(error))
             raise
 
-    def _publish_ready(self, ready, detail):
+    def _publish_ready(self, ready: bool, detail: str) -> None:
         worker = getattr(self, "worker", None)
         report = worker.ready if worker is not None else {}
         verified = report.get("verified") is True
@@ -100,8 +100,8 @@ class PolicyNode(Node):
             )
         )
 
-    def _load(self):
-        def param(name):
+    def _load(self) -> None:
+        def param(name: str) -> object:
             return self.policy_parameters[name]
 
         bundle = str(param("policy_bundle"))
@@ -172,7 +172,7 @@ class PolicyNode(Node):
             self.worker.close()
             raise
 
-    def _require_hardware_startup_support(self):
+    def _require_hardware_startup_support(self) -> None:
         if (
             self.hardware_startup
             and self.worker.ready.get("hardware_startup_version")
@@ -181,7 +181,7 @@ class PolicyNode(Node):
             msg = "Policy worker lacks measured-pose cosine startup support"
             raise ValueError(msg)
 
-    def initialize(self):
+    def initialize(self) -> None:
         directory = str(self.declare_parameter("recording_directory", "").value)
         # The supervisor mints one capture session folder per run and
         # passes it here so the journal and the MCAP bag share it; the
@@ -292,7 +292,7 @@ class PolicyNode(Node):
             "ROS stays on its own interpreter"
         )
 
-    def contract_callback(self, message):
+    def contract_callback(self, message: object) -> None:
         if not self.requires_contract:
             return
         value = json.loads(message.data)
@@ -308,7 +308,7 @@ class PolicyNode(Node):
         self.contract_ready = True
         self._publish_ready(True, "ready")
 
-    def feedback_callback(self, message):
+    def feedback_callback(self, message: object) -> None:
         if not self.contract_ready:
             return
         try:
@@ -347,7 +347,7 @@ class PolicyNode(Node):
             self.epoch += 1
             self.get_logger().error(f"Rejected feedback: {error}")
 
-    def command_callback(self, message):
+    def command_callback(self, message: object) -> None:
         try:
             self.command = finite_values(
                 [message.linear.x, message.linear.y, message.angular.z], 3, "command"
@@ -356,7 +356,7 @@ class PolicyNode(Node):
         except ValueError as error:
             self.get_logger().error(str(error))
 
-    def tick(self):
+    def tick(self) -> None:
         now = time.monotonic()
         if self.last_tick is not None:
             self.missed += max(0, int((now - self.last_tick) / self.dt + 0.1) - 1)
@@ -401,7 +401,7 @@ class PolicyNode(Node):
             }
         )
 
-    def _expire_gate_pending(self, now):
+    def _expire_gate_pending(self, now: float) -> None:
         for sequence, (_, published_at) in list(self.gate_pending.items()):
             if now - published_at > self.worker_timeout:
                 del self.gate_pending[sequence]
@@ -412,7 +412,7 @@ class PolicyNode(Node):
                     "counted as not forwarded"
                 )
 
-    def _publish_action(self, names, targets, sample):
+    def _publish_action(self, names: list, targets: list, sample: tuple) -> None:
         message = ActuatorPositionCommand()
         message.actuator_names, message.positions_degrees = names, targets
         if self.supervised:
@@ -441,7 +441,7 @@ class PolicyNode(Node):
             self.published += 1
             self.samples.append((*sample, math.nan))
 
-    def _handle_action(self, result, pending):
+    def _handle_action(self, result: dict, pending: dict) -> None:
         if pending["action_seen"]:
             msg = "Duplicate policy action"
             raise RuntimeError(msg)
@@ -509,7 +509,7 @@ class PolicyNode(Node):
         # action_ack, and no longer blocks the policy.
         self.worker.send({"type": "ack", "id": pending["id"], "published": accepted})
 
-    def _handle_done(self, result, pending):
+    def _handle_done(self, result: dict, pending: dict) -> None:
         if result["published"] != pending["accepted"]:
             msg = "Policy action-history acknowledgement mismatch"
             raise RuntimeError(msg)
@@ -524,7 +524,7 @@ class PolicyNode(Node):
         # dead time between steps.
         self.tick()
 
-    def poll(self):
+    def poll(self) -> None:
         now = time.monotonic()
         if (
             self.pending is not None
@@ -556,7 +556,7 @@ class PolicyNode(Node):
                 msg = "Unknown policy worker response"
                 raise RuntimeError(msg)
 
-    def action_ack(self, message):
+    def action_ack(self, message: object) -> None:
         # Ordinary acknowledgements update metrics without serializing inference.
         # The first forwarded measured-pose target also releases the startup hold;
         # episode timing stays at zero until that one-time activation barrier.
@@ -582,10 +582,10 @@ class PolicyNode(Node):
         else:
             self.discarded += 1
 
-    def report_metrics(self):
+    def report_metrics(self) -> None:
         elapsed = time.monotonic() - self.metrics_started
 
-        def percentiles(values):
+        def percentiles(values: list) -> dict:
             values = sorted(values)
             return {
                 label: values[int((len(values) - 1) * q)] if values else math.nan
@@ -663,14 +663,14 @@ class PolicyNode(Node):
         self.metrics_started = time.monotonic()
         self.adapter_cpu_started = time.process_time()
 
-    def destroy_node(self):
+    def destroy_node(self) -> object:
         self.worker.close()
         if getattr(self, "journal", None) is not None:
             self.journal.close()
         return super().destroy_node()
 
 
-def main(args=None):
+def main(args: object = None) -> None:
     rclpy.init(args=args)
     node = None
     try:

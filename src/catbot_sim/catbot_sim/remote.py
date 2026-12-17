@@ -23,7 +23,7 @@ from catbot_description import validate_positive
 REMOTE = Path(__file__).with_name("remote_supervisor.py").read_text()
 
 
-def _parse_rpi_arguments(text):
+def _parse_rpi_arguments(text: str) -> dict:
     """Parse and validate Pi launch arguments JSON."""
     rpi_arguments = json.loads(text)
     if not isinstance(rpi_arguments, dict) or set(rpi_arguments) - set(
@@ -47,7 +47,7 @@ def _parse_rpi_arguments(text):
     return rpi_arguments
 
 
-def _parse_args():
+def _parse_args() -> tuple:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mapping-file", default="")
     parser.add_argument("--robot-profile", default="")
@@ -74,7 +74,7 @@ def _parse_args():
     return parser, args
 
 
-def _resolve_description(args):
+def _resolve_description(args: object) -> None:
     from catbot_description import resolve_mapping
 
     description = None
@@ -95,7 +95,7 @@ def _resolve_description(args):
         args.robot_profile = args.robot_calibration = ""
 
 
-def _remote_command(args, rpi_arguments):
+def _remote_command(args: object, rpi_arguments: dict) -> str:
     quote = shlex.quote
     setup = [
         "source " + quote(args.environment),
@@ -126,7 +126,7 @@ def _remote_command(args, rpi_arguments):
     return shlex.join(["python3", "-u", "-c", REMOTE, json.dumps({"command": script})])
 
 
-def _run_lease(args, remote_command):
+def _run_lease(args: object, remote_command: str) -> None:
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
@@ -174,7 +174,7 @@ def _run_lease(args, remote_command):
         raise SystemExit(child.returncode)
 
 
-def main():
+def main() -> None:
     parser, args = _parse_args()
     _resolve_description(args)
     try:

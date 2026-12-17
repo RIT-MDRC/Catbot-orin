@@ -5,7 +5,7 @@ import os
 import threading
 
 
-def _serve(connection):
+def _serve(connection: object) -> None:
     try:
         os.environ.setdefault("OMP_NUM_THREADS", "1")
         try:
@@ -32,13 +32,13 @@ def _serve(connection):
 class GroundEstimator:
     """One persistent fit process, one outstanding request, bounded waits."""
 
-    def __init__(self, timeout=2.0, startup_timeout=15.0):
+    def __init__(self, timeout: float = 2.0, startup_timeout: float = 15.0) -> None:
         self.timeout, self.startup_timeout = timeout, startup_timeout
         self.process = self.connection = None
         self.closed = False
         self.lock = threading.Lock()
 
-    def _stop(self):
+    def _stop(self) -> None:
         if self.connection is not None:
             self.connection.close()
             self.connection = None
@@ -51,7 +51,7 @@ class GroundEstimator:
             self.process.close()
             self.process = None
 
-    def _exchange(self, points, up):
+    def _exchange(self, points: list, up: list) -> tuple:
         if self.process is None:
             context = multiprocessing.get_context("spawn")
             self.connection, child = context.Pipe()
@@ -70,7 +70,7 @@ class GroundEstimator:
             raise TimeoutError(msg)
         return self.connection.recv()
 
-    def fit(self, points, up):
+    def fit(self, points: list, up: list) -> tuple:
         with self.lock:
             if self.closed:
                 msg = "Ground estimator closed"
@@ -86,7 +86,7 @@ class GroundEstimator:
                 raise ValueError(value)
             return value
 
-    def close(self):
+    def close(self) -> None:
         with self.lock:
             self.closed = True
             self._stop()

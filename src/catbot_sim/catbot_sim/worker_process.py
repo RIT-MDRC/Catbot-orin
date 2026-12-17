@@ -10,12 +10,12 @@ from catbot_policy.protocol import MAX_LINE_BYTES, VERSION
 
 
 class WorkerProcess:
-    def check_startup(self, now):
+    def check_startup(self, now: float) -> None:
         if not hasattr(self, "contract") and now - self.started > self.startup_timeout:
             msg = "Worker initialization timed out"
             raise RuntimeError(msg)
 
-    def read_worker(self):
+    def read_worker(self) -> dict:
         line = self.process.stdout.readline(MAX_LINE_BYTES + 1)
         if not line:
             msg = "Simulation worker exited"
@@ -32,7 +32,7 @@ class WorkerProcess:
             raise ValueError(msg)
         return value
 
-    def close(self):
+    def close(self) -> None:
         self.stopping.set()
         with contextlib.suppress(ProcessLookupError):
             os.killpg(self.process.pid, signal.SIGTERM)

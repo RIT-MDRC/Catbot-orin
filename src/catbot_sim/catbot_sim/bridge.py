@@ -30,7 +30,7 @@ from catbot_sim.worker_process import WorkerProcess
 
 
 class Bridge(WorkerProcess, Node):
-    def _apply_config(self, config, param):
+    def _apply_config(self, config: BridgeConfig, param: object) -> None:
         self.backend = config.backend
         self.managed_policy = bool(param("managed_policy", False))
         self.mapping = config.mapping
@@ -53,7 +53,7 @@ class Bridge(WorkerProcess, Node):
         )
         self.hardware_profile_ready = not self.robot_profile_sha256
 
-    def _worker_spec(self, config):
+    def _worker_spec(self, config: BridgeConfig) -> WorkerLaunchSpec:
         profile_arguments = (
             ["--robot-description", json.dumps(config.description)]
             if config.description
@@ -80,7 +80,7 @@ class Bridge(WorkerProcess, Node):
             ),
         )
 
-    def _init_state(self):
+    def _init_state(self) -> None:
         self.command = [0.0] * 3
         self.command_received = None
         self.operator_cmd_overridden = False
@@ -98,7 +98,7 @@ class Bridge(WorkerProcess, Node):
         self.stopping = threading.Event()
         self.lock = threading.Lock()
 
-    def _init_ros_interfaces(self, config):
+    def _init_ros_interfaces(self, config: BridgeConfig) -> None:
         self.feedback_pub = self.create_publisher(
             PolicyFeedback,
             "/policy/feedback",
@@ -170,10 +170,10 @@ class Bridge(WorkerProcess, Node):
         self.last_visual_sample = None
         self.create_timer(1 / self.visualization_rate, self.publish_visualization)
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__("catbot_sim")
 
-        def param(name, default):
+        def param(name: str, default: object) -> object:
             return self.declare_parameter(name, default).value
 
         config = BridgeConfig.from_parameters(param)
@@ -202,7 +202,7 @@ class Bridge(WorkerProcess, Node):
         self.create_timer(0.002, self.publish)
         self.thread.start()
 
-    def position(self, message):
+    def position(self, message: object) -> None:
         names, values = list(message.actuator_names), list(message.positions_degrees)
         if not names or len(names) != len(values) or len(set(names)) != len(names):
             msg = "Malformed actuator command"
@@ -216,14 +216,14 @@ class Bridge(WorkerProcess, Node):
             )
             self.targets, self.received = targets, time.monotonic()
 
-    def hardware_description(self, message):
+    def hardware_description(self, message: object) -> None:
         self.hardware_profile_ready = message.data == self.robot_profile_sha256
         if not self.hardware_profile_ready:
             self.get_logger().error(
                 "Pi and Orin robot profiles differ; feedback is blocked"
             )
 
-    def velocity(self, message):
+    def velocity(self, message: object) -> None:
         values = [message.linear.x, message.linear.y, message.angular.z]
         if not all(math.isfinite(v) for v in values):
             msg = "Non-finite velocity command"
@@ -232,7 +232,7 @@ class Bridge(WorkerProcess, Node):
             self.command = [0.0] * 3 if self.operator_cmd_overridden else values
             self.command_received = time.monotonic()
 
-    def set_ground_override(self, enabled):
+    def set_ground_override(self, enabled: bool) -> None:
         with self.lock:
             if self.operator_cmd_overridden != enabled:
                 self.operator_cmd_overridden = enabled
@@ -241,12 +241,12 @@ class Bridge(WorkerProcess, Node):
                 self.command = [0.0] * 3
                 self.publish_operator_cmd_locked()
 
-    def publish_operator_cmd_locked(self):
+    def publish_operator_cmd_locked(self) -> None:
         message = Twist()
         message.linear.x, message.linear.y, message.angular.z = self.command
         self.effective_command_pub.publish(message)
 
-    def publish_operator_cmd(self):
+    def publish_operator_cmd(self) -> None:
         with self.lock:
             if any(self.command) and (
                 self.command_received is None
@@ -259,7 +259,7 @@ class Bridge(WorkerProcess, Node):
                 self.command = [0.0] * 3
             self.publish_operator_cmd_locked()
 
-    def latest(self, payload):
+    def latest(self, payload: dict) -> None:
         # Keep visualization independently: physics feedback uses a latest-only queue.
         with self.lock:
             if "scene" in payload:
@@ -275,7 +275,7 @@ class Bridge(WorkerProcess, Node):
             pass
         self.messages.put_nowait(payload)
 
-    def publish_visualization(self):
+    def publish_visualization(self) -> None:
         if self.backend == "hardware" and (
             self.last_visual_sample is None
             or time.monotonic() - self.last_visual_sample > self.physical.timeout
@@ -286,7 +286,7 @@ class Bridge(WorkerProcess, Node):
         if scene is not None and poses is not None:
             self.visualization.publish(scene, poses)
 
-    def _validate_worker_contract(self, first):
+    def _validate_worker_contract(self, first: dict) -> float:
         if "scene" not in first or "poses" not in first:
             msg = "Update the rollout submodule: worker lacks visualization data"
             raise ValueError(msg)
@@ -317,12 +317,12 @@ class Bridge(WorkerProcess, Node):
             raise ValueError(msg)
         return dt
 
-    def _require_fresh_commands(self, received):
+    def _require_fresh_commands(self, received: float) -> None:
         if not self.managed_policy and time.monotonic() - received > self.timeout:
             msg = "Policy commands timed out; restart the entire launch"
             raise RuntimeError(msg)
 
-    def _hardware_step(self, command):
+    def _hardware_step(self, command: list) -> None:
         request = (
             self.physical.snapshot(command) if self.hardware_profile_ready else None
         )
@@ -348,7 +348,9 @@ class Bridge(WorkerProcess, Node):
                 self.latest(response)
             self.request_started = None
 
-    def _simulation_step(self, targets, received, command, dt):
+    def _simulation_step(
+        self, targets: list, received: float, command: object, dt: float
+    ) -> None:
         self._require_fresh_commands(received)
         request = {"version": 1, "targets": targets, "command": command}
         self.request_started = time.monotonic()
@@ -362,7 +364,7 @@ class Bridge(WorkerProcess, Node):
             self.sim_steps += 1
             self.sim_elapsed += dt
 
-    def run_worker(self):
+    def run_worker(self) -> None:
         try:
             first = self.read_worker()
             dt = self._validate_worker_contract(first)
@@ -391,7 +393,7 @@ class Bridge(WorkerProcess, Node):
         except (OSError, TypeError, ValueError, KeyError, RuntimeError) as error:
             self.errors.put(error)
 
-    def report_metrics(self):
+    def report_metrics(self) -> None:
         now = time.monotonic()
         elapsed = now - self.metrics_started
         with self.lock:
@@ -434,7 +436,7 @@ class Bridge(WorkerProcess, Node):
         )
         self.metrics_started = now
 
-    def publish(self):
+    def publish(self) -> None:
         if not self.errors.empty():
             raise RuntimeError(str(self.errors.get_nowait()))
         now = time.monotonic()
@@ -516,7 +518,7 @@ class Bridge(WorkerProcess, Node):
                 self.physics_ready_pub.publish(String(data="ready"))
             self.simulation_started = True
 
-    def close(self):
+    def close(self) -> None:
         try:
             super().close()
         finally:
@@ -524,7 +526,7 @@ class Bridge(WorkerProcess, Node):
                 self.physical.close()
 
 
-def main(args=None):
+def main(args: object = None) -> None:
     rclpy.init(args=args)
     node = None
     try:
