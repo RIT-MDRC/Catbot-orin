@@ -6,6 +6,7 @@ import threading
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 
 from catbot_policy.mapping import actuator_to_joint_radians
 from geometry_msgs.msg import PoseStamped, TransformStamped, Vector3Stamped
@@ -25,9 +26,21 @@ from tf2_ros import (
 )
 
 from catbot_interfaces.msg import BodyKinematicState
-from catbot_sim.ground import GROUND_FILTER_DEFAULTS, GroundTracker, ground_reference
+from catbot_sim.ground import (
+    GROUND_FILTER_DEFAULTS,
+    GroundPose,
+    GroundTracker,
+    ground_reference,
+)
 from catbot_sim.ground_worker import GroundEstimator
 from catbot_sim.sensor_timing import align_samples
+
+QUATERNION_COMPONENTS = 4
+MIN_QUATERNION_NORM = 1e-6
+COORDINATE_COUNT = 3
+GROUND_REPORT_INTERVAL_SECONDS = 0.2
+GROUND_ATTEMPT_INTERVAL_SECONDS = 0.5
+FOOT_COUNT = 4
 
 
 def multiply(a, b):
@@ -50,11 +63,13 @@ def rotate(q, vector):
 
 
 def normalized(values):
-    if len(values) != 4 or not all(math.isfinite(v) for v in values):
+    if len(values) != QUATERNION_COMPONENTS or not all(
+        math.isfinite(v) for v in values
+    ):
         msg = "Expected finite quaternion w,x,y,z"
         raise ValueError(msg)
     norm = math.sqrt(sum(v * v for v in values))
-    if norm < 1e-6:
+    if norm < MIN_QUATERNION_NORM:
         msg = "Zero orientation quaternion"
         raise ValueError(msg)
     return [v / norm for v in values]
@@ -64,7 +79,89 @@ def xyz(value):
     return [value.x, value.y, value.z]
 
 
+@dataclass(frozen=True)
+class _SnapshotInputs:
+    imu: object
+    odom: object
+    joints: object
+    by_name: dict
+    times: list
+    camera_times: list
+    ros_now: float
+    joint_synchronized: bool
+
+
+@dataclass(frozen=True)
+class _BodyKinematics:
+    position: list
+    angular: list
+    qpos: list
+    qvel: list
+
+
 class PhysicalInputs:
+    def _validate_sensor_settings(self):
+        if (
+            not all(
+                math.isfinite(v)
+                for v in [
+                    self.timeout,
+                    self.skew,
+                    self.ground_depth_timeout,
+                    self.height,
+                    self.camera_ground_height,
+                    self.threshold,
+                    *self.camera_offset,
+                ]
+            )
+            or self.timeout <= 0
+            or self.ground_depth_timeout <= 0
+            or self.skew < 0
+            or self.camera_ground_height < 0
+            or (self.camera_ground_height > 0 and not self.camera_height_frame)
+            or (self.estimate_ground and self.camera_ground_height > 0)
+            or len(self.camera_offset) != COORDINATE_COUNT
+        ):
+            msg = "Invalid physical sensor settings"
+            raise ValueError(msg)
+
+    def _init_ground_interfaces(self, node, param):
+        if self.estimate_ground:
+            self.ground_estimator = GroundEstimator()
+            self.ground_executor = ThreadPoolExecutor(
+                max_workers=1, thread_name_prefix="ground-depth"
+            )
+            self.ground_status = node.create_publisher(
+                String,
+                "/camera/ground/status",
+                QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
+            )
+            self.ground_pose = node.create_publisher(
+                PoseStamped, "/camera/ground/reference", 1
+            )
+            node.create_service(Trigger, "/camera/ground/reset", self.reset_ground)
+            node.create_timer(0.1, self.track_ground)
+            for key, message, topic, qos in (
+                (
+                    "depth",
+                    Image,
+                    param("depth_topic", "/zed/zed_node/depth/depth_registered"),
+                    QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT),
+                ),
+                (
+                    "intrinsics",
+                    CameraInfo,
+                    param("camera_info_topic", "/zed/zed_node/depth/camera_info"),
+                    QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT),
+                ),
+            ):
+                node.create_subscription(
+                    message,
+                    str(topic),
+                    lambda msg, name=key: self.receive(name, msg),
+                    qos,
+                )
+
     def __init__(self, node, mapping, sensors=None, command_override=None):
         self.node, self.mapping = node, mapping
         self.samples = {}
@@ -129,67 +226,11 @@ class PhysicalInputs:
             self.tf_listener = TransformListener(self.tf_buffer, node)
         self.camera_offset = list(param("body_to_camera_xyz", [0.0, 0.0, 0.0]))
         self.remove_gravity = bool(param("imu_includes_gravity", True))
-        if (
-            not all(
-                math.isfinite(v)
-                for v in [
-                    self.timeout,
-                    self.skew,
-                    self.ground_depth_timeout,
-                    self.height,
-                    self.camera_ground_height,
-                    self.threshold,
-                    *self.camera_offset,
-                ]
-            )
-            or self.timeout <= 0
-            or self.ground_depth_timeout <= 0
-            or self.skew < 0
-            or self.camera_ground_height < 0
-            or (self.camera_ground_height > 0 and not self.camera_height_frame)
-            or (self.estimate_ground and self.camera_ground_height > 0)
-            or len(self.camera_offset) != 3
-        ):
-            msg = "Invalid physical sensor settings"
-            raise ValueError(msg)
+        self._validate_sensor_settings()
         self.acceleration = node.create_publisher(
             Vector3Stamped, "/body/state/linear_acceleration", 1
         )
-        if self.estimate_ground:
-            self.ground_estimator = GroundEstimator()
-            self.ground_executor = ThreadPoolExecutor(
-                max_workers=1, thread_name_prefix="ground-depth"
-            )
-            self.ground_status = node.create_publisher(
-                String,
-                "/camera/ground/status",
-                QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
-            )
-            self.ground_pose = node.create_publisher(
-                PoseStamped, "/camera/ground/reference", 1
-            )
-            node.create_service(Trigger, "/camera/ground/reset", self.reset_ground)
-            node.create_timer(0.1, self.track_ground)
-            for key, message, topic, qos in (
-                (
-                    "depth",
-                    Image,
-                    param("depth_topic", "/zed/zed_node/depth/depth_registered"),
-                    QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT),
-                ),
-                (
-                    "intrinsics",
-                    CameraInfo,
-                    param("camera_info_topic", "/zed/zed_node/depth/camera_info"),
-                    QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT),
-                ),
-            ):
-                node.create_subscription(
-                    message,
-                    str(topic),
-                    lambda msg, name=key: self.receive(name, msg),
-                    qos,
-                )
+        self._init_ground_interfaces(node, param)
         for key, message, topic in (
             ("imu", Imu, param("imu_topic", "/zed/zed_node/imu/data")),
             ("odom", Odometry, param("odom_topic", "/zed/zed_node/odom")),
@@ -292,9 +333,7 @@ class PhysicalInputs:
         height, quality = ground_reference(
             image,
             info,
-            [q.w, q.x, q.y, q.z],
-            xyz(transform.translation),
-            body_position,
+            GroundPose([q.w, q.x, q.y, q.z], xyz(transform.translation), body_position),
             gravity_up=[0.0, 0.0, 1.0],
             fit=self.ground_estimator.fit,
         )
@@ -315,7 +354,7 @@ class PhysicalInputs:
             else:
                 logger.info(message)
         self.ground_tracker.events.clear()
-        if force or now - self.last_ground_report >= 0.2:
+        if force or now - self.last_ground_report >= GROUND_REPORT_INTERVAL_SECONDS:
             self.ground_status.publish(String(data=json.dumps(report, allow_nan=False)))
             self.last_ground_report = now
 
@@ -366,7 +405,7 @@ class PhysicalInputs:
         if (
             self.ground_future is None
             and captured > self.last_ground_stamp
-            and now - self.last_ground_attempt >= 0.5
+            and now - self.last_ground_attempt >= GROUND_ATTEMPT_INTERVAL_SECONDS
         ):
             self.last_ground_attempt = now
             self.last_ground_stamp = captured
@@ -376,37 +415,40 @@ class PhysicalInputs:
                 self.fit_ground_sample, samples
             )
 
+    def _collect_ground_future(self, now):
+        if self.ground_future is not None and self.ground_future.done():
+            future, generation, observed = (
+                self.ground_future,
+                self.future_generation,
+                self.future_observed,
+            )
+            self.ground_future = None
+            if generation == self.ground_generation:
+                try:
+                    self._apply_ground_result(future, now, observed)
+                except ExtrapolationException as error:
+                    # The matching TF had still not arrived after the
+                    # bounded wait. Skip this depth frame only: the next
+                    # frame is attempted once TF catches up, so do not
+                    # wipe verification progress or start an obstruction
+                    # episode the way a real floor loss does. Any other
+                    # extrapolation (e.g. into the past) still reports.
+                    if "extrapolation into the future" not in str(error):
+                        self.ground_tracker.unavailable(str(error), now)
+                except (
+                    TransformException,
+                    ValueError,
+                    KeyError,
+                    TypeError,
+                    RuntimeError,
+                    ImportError,
+                ) as error:
+                    self.ground_tracker.unavailable(str(error), now)
+
     def update_ground(self, samples, now):
         """Always observe; fitting/reacquisition never depend on Policy worker state."""
         with self.ground_lock:
-            if self.ground_future is not None and self.ground_future.done():
-                future, generation, observed = (
-                    self.ground_future,
-                    self.future_generation,
-                    self.future_observed,
-                )
-                self.ground_future = None
-                if generation == self.ground_generation:
-                    try:
-                        self._apply_ground_result(future, now, observed)
-                    except ExtrapolationException as error:
-                        # The matching TF had still not arrived after the
-                        # bounded wait. Skip this depth frame only: the next
-                        # frame is attempted once TF catches up, so do not
-                        # wipe verification progress or start an obstruction
-                        # episode the way a real floor loss does. Any other
-                        # extrapolation (e.g. into the past) still reports.
-                        if "extrapolation into the future" not in str(error):
-                            self.ground_tracker.unavailable(str(error), now)
-                    except (
-                        TransformException,
-                        ValueError,
-                        KeyError,
-                        TypeError,
-                        RuntimeError,
-                        ImportError,
-                    ) as error:
-                        self.ground_tracker.unavailable(str(error), now)
+            self._collect_ground_future(now)
             if (
                 self.ground_future is not None
                 and now - self.future_observed > self.ground_depth_timeout
@@ -423,23 +465,14 @@ class PhysicalInputs:
     def blocked(self, reason):
         self.blocked_reason = reason
 
-    def snapshot(self, command):
-        with self.node.lock:
-            samples = dict(self.samples)
-            history = {
-                name: tuple(values) for name, values in self.sample_history.items()
-            }
-        now = time.monotonic()
-        samples = align_samples(samples, history, now, self.timeout)
-        if self.estimate_ground:
-            self.update_ground(samples, now)
+    def _validate_inputs(self, samples, now):
         unavailable = [
             k
             for k in ("imu", "odom", "joints")
             if k not in samples or not 0 <= now - samples[k][1] <= self.timeout
         ]
         if unavailable:
-            return self.blocked("Missing or stale inputs: " + ", ".join(unavailable))
+            return "Missing or stale inputs: " + ", ".join(unavailable)
         imu, odom, joints = [samples[k][0] for k in ("imu", "odom", "joints")]
         stamps = [imu.header.stamp, odom.header.stamp, joints.stamp]
         times = [s.sec + s.nanosec * 1e-9 for s in stamps]
@@ -452,7 +485,7 @@ class PhysicalInputs:
             )
             or max(camera_times) - min(camera_times) > self.skew
         ):
-            return self.blocked("IMU or odometry timestamps are stale or disagree")
+            return "IMU or odometry timestamps are stale or disagree"
         joint_time = times[2]
         joint_synchronized = (
             joint_time > 0
@@ -464,21 +497,22 @@ class PhysicalInputs:
             or odom.pose.covariance[0] < 0
             or odom.twist.covariance[0] < 0
         ):
-            return self.blocked(
-                "IMU or odometry covariance marks the measurement invalid"
-            )
+            return "IMU or odometry covariance marks the measurement invalid"
         by_name = {a.actuator_name: a for a in joints.actuators}
         if len(by_name) != len(joints.actuators) or any(
             n not in by_name or not by_name[n].valid
             for n in self.mapping["actuator_names"]
         ):
-            return self.blocked(
-                "Joint state roster is incomplete, duplicated or invalid"
-            )
+            return "Joint state roster is incomplete, duplicated or invalid"
         if not odom.header.frame_id or (
             self.odom_frame and odom.header.frame_id != self.odom_frame
         ):
-            return self.blocked("Odometry frame is missing or changed")
+            return "Odometry frame is missing or changed"
+        return _SnapshotInputs(
+            imu, odom, joints, by_name, times, camera_times, ros_now, joint_synchronized
+        )
+
+    def _camera_pose(self, odom):
         orientation = odom.pose.pose.orientation
         try:
             camera_q = normalized(
@@ -505,7 +539,10 @@ class PhysicalInputs:
                     )
                 ]
         except (TransformException, ValueError):
-            return self.blocked("Waiting for world-to-odometry TF")
+            return "Waiting for world-to-odometry TF"
+        return camera_q, camera_position
+
+    def _anchor_camera_height(self, odom, camera_q, camera_position):
         if (
             self.odom_frame is None
             and not self.estimate_ground
@@ -520,22 +557,24 @@ class PhysicalInputs:
                     Time.from_msg(odom.header.stamp),
                 ).transform.translation
             except TransformException:
-                return self.blocked("Waiting for measured camera mounting TF")
+                return "Waiting for measured camera mounting TF"
             measured_offset = rotate(camera_q, xyz(camera_to_measured))
             measured_world_z = camera_position[2] + measured_offset[2]
             if not math.isfinite(measured_world_z):
-                return self.blocked("Measured camera height is not finite")
+                return "Measured camera height is not finite"
             self.height = self.camera_ground_height - measured_world_z
             self.node.get_logger().info(
                 f"Anchored ground from {self.camera_height_frame}: "
                 f"camera height {self.camera_ground_height:.3f} m, "
                 f"world height offset {self.height:.3f} m"
             )
-        body_q = multiply(camera_q, inverse(self.camera_rotation))
+        return None
+
+    def _resolve_imu_rotation(self, odom, imu):
         imu_rotation = self.imu_rotation
         if self.imu_mount_from_tf:
             if not odom.child_frame_id or not imu.header.frame_id:
-                return self.blocked("Camera or IMU frame is missing")
+                return "Camera or IMU frame is missing"
             try:
                 camera_from_imu = self.tf_buffer.lookup_transform(
                     odom.child_frame_id, imu.header.frame_id, Time()
@@ -552,15 +591,18 @@ class PhysicalInputs:
                     ),
                 )
             except (TransformException, ValueError):
-                return self.blocked("Waiting for camera-to-IMU mounting TF")
+                return "Waiting for camera-to-IMU mounting TF"
+        return imu_rotation
+
+    def _body_kinematics(self, inputs, body_q, camera_position, imu_rotation):
         offset_world = rotate(body_q, self.camera_offset)
         position = [p - o for p, o in zip(camera_position, offset_world, strict=True)]
         position[2] += self.height
-        angular = rotate(imu_rotation, xyz(imu.angular_velocity))
+        angular = rotate(imu_rotation, xyz(inputs.imu.angular_velocity))
         # Odometry twist is in child_frame_id. Remove velocity due to the
         # camera lever arm.
         camera_velocity_body = rotate(
-            self.camera_rotation, xyz(odom.twist.twist.linear)
+            self.camera_rotation, xyz(inputs.odom.twist.twist.linear)
         )
         x, y, z = angular
         a, b, c = self.camera_offset
@@ -570,7 +612,7 @@ class PhysicalInputs:
         )
         positions, velocities = [], []
         for i, name in enumerate(self.mapping["actuator_names"]):
-            state = by_name[name]
+            state = inputs.by_name[name]
             sign = self.mapping["signs"][i]
             positions.append(
                 actuator_to_joint_radians(
@@ -585,15 +627,21 @@ class PhysicalInputs:
             [*velocity_world, *angular, *velocities],
         )
         if not all(math.isfinite(v) for v in [*qpos, *qvel]):
-            return self.blocked("Body pose or velocity is not finite")
+            return "Body pose or velocity is not finite"
+        return _BodyKinematics(position, angular, qpos, qvel)
+
+    def _resolve_contacts(self, samples, now):
         contacts = None
         if "contacts" in samples and now - samples["contacts"][1] <= self.timeout:
             values = list(samples["contacts"][0].data)
-            if len(values) != 4 or any(v not in (0, 1) for v in values):
-                return self.blocked("Foot contacts must contain four binary values")
+            if len(values) != FOOT_COUNT or any(v not in (0, 1) for v in values):
+                return "Foot contacts must contain four binary values"
             contacts = [bool(v) for v in values]
         elif not self.estimate_contacts:
-            return self.blocked("Waiting for fresh foot contacts")
+            return "Waiting for fresh foot contacts"
+        return contacts
+
+    def _publish_ground_transform(self, odom):
         if self.published_ground_height != self.height:
             transform = TransformStamped()
             transform.header.stamp = odom.header.stamp
@@ -603,6 +651,8 @@ class PhysicalInputs:
             transform.transform.rotation.w = 1.0
             self.world_tf.sendTransform(transform)
             self.published_ground_height = self.height
+
+    def _publish_acceleration(self, odom, imu, imu_rotation, body_q):
         self.odom_frame = odom.header.frame_id
         if imu.linear_acceleration_covariance[0] >= 0:
             accel = rotate(imu_rotation, xyz(imu.linear_acceleration))
@@ -615,6 +665,52 @@ class PhysicalInputs:
                 msg.header.frame_id = "robot/body_1_quadruped"
                 msg.vector.x, msg.vector.y, msg.vector.z = accel
                 self.acceleration.publish(msg)
+
+    def _resolve_pose(self, odom, imu):
+        pose = self._camera_pose(odom)
+        if isinstance(pose, str):
+            return pose
+        camera_q, camera_position = pose
+        reason = self._anchor_camera_height(odom, camera_q, camera_position)
+        if reason:
+            return reason
+        imu_rotation = self._resolve_imu_rotation(odom, imu)
+        if isinstance(imu_rotation, str):
+            return imu_rotation
+        return camera_q, camera_position, imu_rotation
+
+    def snapshot(self, command):
+        with self.node.lock:
+            samples = dict(self.samples)
+            history = {
+                name: tuple(values) for name, values in self.sample_history.items()
+            }
+        now = time.monotonic()
+        samples = align_samples(samples, history, now, self.timeout)
+        if self.estimate_ground:
+            self.update_ground(samples, now)
+        inputs = self._validate_inputs(samples, now)
+        if isinstance(inputs, str):
+            return self.blocked(inputs)
+        imu, odom = inputs.imu, inputs.odom
+        times, camera_times = inputs.times, inputs.camera_times
+        ros_now, joint_synchronized = inputs.ros_now, inputs.joint_synchronized
+        pose = self._resolve_pose(odom, imu)
+        if isinstance(pose, str):
+            return self.blocked(pose)
+        camera_q, camera_position, imu_rotation = pose
+        body_q = multiply(camera_q, inverse(self.camera_rotation))
+        kinematics = self._body_kinematics(
+            inputs, body_q, camera_position, imu_rotation
+        )
+        if isinstance(kinematics, str):
+            return self.blocked(kinematics)
+        qpos, qvel = kinematics.qpos, kinematics.qvel
+        contacts = self._resolve_contacts(samples, now)
+        if isinstance(contacts, str):
+            return self.blocked(contacts)
+        self._publish_ground_transform(odom)
+        self._publish_acceleration(odom, imu, imu_rotation, body_q)
         elapsed = (
             min(now - self.last_snapshot, self.timeout) if self.last_snapshot else 0.001
         )

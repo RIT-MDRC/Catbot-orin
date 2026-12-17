@@ -7,6 +7,7 @@ import os
 import signal
 import subprocess
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 # Bounded boot grace shared by the Orin supervisor's Pi lease decisions:
@@ -15,6 +16,11 @@ from pathlib import Path
 # throughout by the waiting readiness/preflight reasons; only the loss
 # declaration waits for the grace to expire.
 BOOT_GRACE_SECONDS = 15.0
+
+
+MAX_CLOCK_AGE_SECONDS = 2.0
+MAX_CLOCK_STEP_SECONDS = 0.005
+CLOCK_WARNING_BOUND_SECONDS = 0.02
 
 
 def pi_lease_lost(received, now, timeout, started_at, grace=BOOT_GRACE_SECONDS):
@@ -59,7 +65,7 @@ def name_ground_acquisition(lifecycle, ground):
     if not ground or not ground.get("enabled") or ground.get("state") != "starting":
         return lifecycle
     age = ground.get("source_age_seconds")
-    if age is None or not 0 <= age <= 2.0:
+    if age is None or not 0 <= age <= MAX_CLOCK_AGE_SECONDS:
         return lifecycle
     detail = ground.get("detail") or "waiting for depth ground reference"
     reason = f"policy action stream unavailable: ground acquiring ({detail})"
@@ -104,21 +110,35 @@ POLICY_READY_TIMEOUT = 30.0
 POLICY_FIRST_ACTION_TIMEOUT = 5.0
 
 
-def policy_lifecycle(
-    *,
-    present,
-    stopping,
-    pending,
-    error,
-    ready,
-    action_at,
-    started_at,
-    ready_at,
-    now,
-    timeout,
-    ready_timeout=POLICY_READY_TIMEOUT,
-    first_action_timeout=POLICY_FIRST_ACTION_TIMEOUT,
-):
+@dataclass(frozen=True)
+class PolicyLifecycleFacts:
+    present: bool
+    stopping: bool
+    pending: bool
+    error: str
+    ready: bool
+    action_at: object
+    started_at: object
+    ready_at: object
+    now: float
+    timeout: float
+    ready_timeout: float = POLICY_READY_TIMEOUT
+    first_action_timeout: float = POLICY_FIRST_ACTION_TIMEOUT
+
+
+def policy_lifecycle(facts):
+    present = facts.present
+    stopping = facts.stopping
+    pending = facts.pending
+    error = facts.error
+    ready = facts.ready
+    action_at = facts.action_at
+    started_at = facts.started_at
+    ready_at = facts.ready_at
+    now = facts.now
+    timeout = facts.timeout
+    ready_timeout = facts.ready_timeout
+    first_action_timeout = facts.first_action_timeout
     """Derive the one policy lifecycle from job, readiness and stream facts.
 
     ``state`` is one of stopped, starting, awaiting_action, active,
@@ -187,45 +207,54 @@ def policy_lifecycle(
     }
 
 
-def recording_auto_start_reason(
-    *,
-    enabled,
-    suppressed,
-    active,
-    policy_active,
-    lease_lost,
-    preflight_reason,
-    disk_ready,
-    attempt_age,
-    interval=10.0,
-):
+@dataclass(frozen=True)
+class RecordingAutoStartFacts:
+    enabled: bool
+    suppressed: bool
+    active: bool
+    policy_active: bool
+    lease_lost: bool
+    preflight_reason: str
+    disk_ready: bool
+    attempt_age: float
+    interval: float = 10.0
+
+
+def recording_auto_start_reason(facts):
     """Why the MCAP backup recorder is not starting itself, or "" to start.
 
     The recorder is a backup: it runs whenever the policy does, but an
     operator stop latches it off for the supervisor's lifetime, and the
     disk reserve that stops a running recording also blocks a restart.
     """
-    if not enabled:
-        return "recording auto-start disabled"
-    if suppressed:
-        return "recording stopped by operator"
-    if active:
-        return "recording already active"
-    if not policy_active:
-        return "policy not running"
-    if lease_lost:
-        return "Pi lease lost"
-    if preflight_reason:
-        return preflight_reason
-    if not disk_ready:
-        return "recording disk reserve reached"
-    if attempt_age < interval:
-        return "recording auto-start backing off"
+    checks = (
+        (not facts.enabled, "recording auto-start disabled"),
+        (facts.suppressed, "recording stopped by operator"),
+        (facts.active, "recording already active"),
+        (not facts.policy_active, "policy not running"),
+        (facts.lease_lost, "Pi lease lost"),
+        (bool(facts.preflight_reason), facts.preflight_reason),
+        (not facts.disk_ready, "recording disk reserve reached"),
+        (facts.attempt_age < facts.interval, "recording auto-start backing off"),
+    )
+    for blocked, reason in checks:
+        if blocked:
+            return reason
     return ""
 
 
 def seconds(stamp):
     return stamp.sec + stamp.nanosec * 1e-9
+
+
+@dataclass(frozen=True)
+class ClockExchange:
+    identity: object
+    origin: float
+    received: float
+    sent: float
+    wall_now: float
+    now: float
 
 
 class ClockMonitor:
@@ -246,7 +275,13 @@ class ClockMonitor:
         }
         self.pending[identity] = wall, now
 
-    def reply(self, identity, origin, received, sent, wall_now, now):
+    def reply(self, reply):
+        identity = reply.identity
+        origin = reply.origin
+        received = reply.received
+        sent = reply.sent
+        wall_now = reply.wall_now
+        now = reply.now
         previous = self.pending.pop(identity, None)
         if previous is None:
             return False
@@ -259,7 +294,7 @@ class ClockMonitor:
             or not 0 <= elapsed <= self.max_rtt
             or processing < 0
             or processing > elapsed + 0.001
-            or abs((wall_now - start) - elapsed) > 0.005
+            or abs((wall_now - start) - elapsed) > MAX_CLOCK_STEP_SECONDS
         ):
             self.reason = "invalid clock exchange or local clock step"
             self.received = None
@@ -292,7 +327,9 @@ class ClockMonitor:
             "offset_seconds": self.offset,
             "uncertainty_seconds": self.uncertainty,
             "bound_seconds": bound,
-            "warning": not reason and bound is not None and bound >= 0.02,
+            "warning": not reason
+            and bound is not None
+            and bound >= CLOCK_WARNING_BOUND_SECONDS,
             "reason": reason,
         }
 
@@ -327,7 +364,10 @@ class ComputeProbe:
             # has it. Import lazily so Pi-side supervisor code and Catbot's
             # standalone tests work without the policy package.
             from catbot_policy.configuration import inference_python
-            from catbot_policy.worker_launch import WorkerLaunchSpec
+            from catbot_policy.worker_launch import (
+                WorkerLaunchOptions,
+                WorkerLaunchSpec,
+            )
 
             project = Path(str(p["policy_worker_project"])).expanduser()
             device = str(p["policy_device"])
@@ -345,10 +385,12 @@ class ComputeProbe:
                     ),
                     "--preflight",
                 ],
-                device=device,
-                environment=environment,
-                sync=sync,
-                python=inference_python(device, str(p["policy_python"])),
+                WorkerLaunchOptions(
+                    device=device,
+                    environment=environment,
+                    sync=sync,
+                    python=inference_python(device, str(p["policy_python"])),
+                ),
             )
             self.output = self.files.enter_context(tempfile.TemporaryFile())
             self.child = subprocess.Popen(
@@ -402,7 +444,15 @@ class ComputeProbe:
             self.output = None
 
 
-def verdict(resources, clock, compute, now, max_temperature, min_disk):
+@dataclass(frozen=True)
+class PreflightLimits:
+    max_temperature: float
+    min_disk: float
+
+
+def verdict(resources, clock, compute, now, limits):
+    max_temperature = limits.max_temperature
+    min_disk = limits.min_disk
     if resources is None:
         return "resource sample unavailable"
     errors = [

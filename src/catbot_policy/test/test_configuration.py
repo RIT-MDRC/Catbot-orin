@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pytest
 from catbot_policy.configuration import validate_mapping
 from catbot_policy.files import sha256_file
-from catbot_policy.worker_launch import WorkerLaunchSpec
+from catbot_policy.worker_launch import WorkerLaunchOptions, WorkerLaunchSpec
 
 
 class ConfigurationTests(unittest.TestCase):
@@ -29,9 +29,9 @@ class ConfigurationTests(unittest.TestCase):
                     project,
                     "uv",
                     ["worker.py"],
-                    device="cuda:0",
-                    environment="auto",
-                    sync="auto",
+                    WorkerLaunchOptions(
+                        device="cuda:0", environment="auto", sync="auto"
+                    ),
                 )
             (environment / "bin").mkdir(parents=True)
             (environment / "bin/python").touch()
@@ -49,10 +49,12 @@ class ConfigurationTests(unittest.TestCase):
                     project,
                     "uv",
                     ["worker.py"],
-                    device="cuda:0",
-                    environment="auto",
-                    sync="auto",
-                    python="3.14",
+                    WorkerLaunchOptions(
+                        device="cuda:0",
+                        environment="auto",
+                        sync="auto",
+                        python="3.14",
+                    ),
                 )
             assert spec.command == [
                 "uv",

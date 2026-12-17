@@ -171,6 +171,34 @@ class Diagnostics:
             ],
         )
 
+    def _stream_level(self, name, health, now):
+        level, message = health.status(now)
+        if name == "policy/output" and self.backend == "simulation":
+            status = self.supervisor
+            if status is not None and now - self.supervisor_at < self.stream_timeout:
+                if status.mode == "fault":
+                    level, message = ERROR, status.reason
+                elif status.mode in ("holding", "starting"):
+                    level, message = OK, status.reason
+        if level == OK and name == "body/joints":
+            level, message = joint_status(health.message)
+        if (
+            level == OK
+            and name == "zed/imu"
+            and health.message.angular_velocity_covariance[0] < 0
+        ):
+            level, message = ERROR, "IMU angular velocity unavailable"
+        if (
+            level == OK
+            and name == "zed/odometry"
+            and (
+                health.message.pose.covariance[0] < 0
+                or health.message.twist.covariance[0] < 0
+            )
+        ):
+            level, message = ERROR, "Odometry pose or velocity unavailable"
+        return level, message
+
     def publish(self):
         now = time.monotonic()
         statuses = []
@@ -194,34 +222,7 @@ class Diagnostics:
                 )
             )
         for name, (topic, health) in self.streams.items():
-            level, message = health.status(now)
-            if name == "policy/output" and self.backend == "simulation":
-                status = self.supervisor
-                if (
-                    status is not None
-                    and now - self.supervisor_at < self.stream_timeout
-                ):
-                    if status.mode == "fault":
-                        level, message = ERROR, status.reason
-                    elif status.mode in ("holding", "starting"):
-                        level, message = OK, status.reason
-            if level == OK and name == "body/joints":
-                level, message = joint_status(health.message)
-            if (
-                level == OK
-                and name == "zed/imu"
-                and health.message.angular_velocity_covariance[0] < 0
-            ):
-                level, message = ERROR, "IMU angular velocity unavailable"
-            if (
-                level == OK
-                and name == "zed/odometry"
-                and (
-                    health.message.pose.covariance[0] < 0
-                    or health.message.twist.covariance[0] < 0
-                )
-            ):
-                level, message = ERROR, "Odometry pose or velocity unavailable"
+            level, message = self._stream_level(name, health, now)
             statuses.append(
                 self.status(
                     name,

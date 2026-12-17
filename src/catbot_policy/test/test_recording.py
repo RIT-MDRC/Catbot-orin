@@ -1,12 +1,19 @@
 import json
 
 import pytest
-from catbot_policy.recording import SessionRecorder, SharedCapture, SourceJournal
+from catbot_policy.recording import (
+    SessionOptions,
+    SessionRecorder,
+    SharedCapture,
+    SourceJournal,
+)
 
 
 def test_segment_order_metadata_and_completed_rotation(tmp_path):
     first = SessionRecorder(
-        tmp_path, {"policy_hash": "abc"}, segment_bytes=1, min_free_bytes=0
+        tmp_path,
+        {"policy_hash": "abc"},
+        options=SessionOptions(segment_bytes=1, min_free_bytes=0),
     )
     first.append("feedback", {"value": 1})
     first.append("action", {"value": 2})
@@ -16,10 +23,10 @@ def test_segment_order_metadata_and_completed_rotation(tmp_path):
     assert json.loads((first.path / "metadata.json").read_text()) == {
         "policy_hash": "abc"
     }
-    active = SessionRecorder(tmp_path, {}, min_free_bytes=0, retain=1)
+    active = SessionRecorder(tmp_path, {}, SessionOptions(min_free_bytes=0, retain=1))
     assert first.path.exists()
     first.close()
-    final = SessionRecorder(tmp_path, {}, min_free_bytes=0, retain=1)
+    final = SessionRecorder(tmp_path, {}, SessionOptions(min_free_bytes=0, retain=1))
     assert not first.path.exists()
     assert active.path.exists()
     active.close()
@@ -27,7 +34,7 @@ def test_segment_order_metadata_and_completed_rotation(tmp_path):
 
 
 def test_disk_reserve_and_mcap_selection(tmp_path):
-    recorder = SessionRecorder(tmp_path, {}, min_free_bytes=10**30)
+    recorder = SessionRecorder(tmp_path, {}, SessionOptions(min_free_bytes=10**30))
     with pytest.raises(OSError, match="reserve"):
         recorder.append("action", {})
     command = recorder.mcap_command(["/policy/action"])
@@ -102,9 +109,11 @@ def test_shared_capture_one_folder_for_journal_and_mcap(tmp_path):
     journal = SourceJournal(
         tmp_path,
         {"session": "abc", "worker": {}, "parameters": {}},
-        path=session.path,
-        metadata_name="journal-metadata.json",
-        complete_on_close=False,
+        options=SessionOptions(
+            path=session.path,
+            metadata_name="journal-metadata.json",
+            complete_on_close=False,
+        ),
     )
     journal.recorder.min_free_bytes = 0
     assert journal.submit("action", {"value": 1})
@@ -163,9 +172,11 @@ def test_attached_journal_continues_segment_numbering(tmp_path):
     first = SourceJournal(
         tmp_path,
         {},
-        path=session.path,
-        metadata_name="journal-metadata.json",
-        complete_on_close=False,
+        options=SessionOptions(
+            path=session.path,
+            metadata_name="journal-metadata.json",
+            complete_on_close=False,
+        ),
     )
     first.recorder.min_free_bytes = 0
     assert first.submit("action", {"value": 1})
@@ -175,9 +186,11 @@ def test_attached_journal_continues_segment_numbering(tmp_path):
     second = SourceJournal(
         tmp_path,
         {},
-        path=session.path,
-        metadata_name="journal-metadata.json",
-        complete_on_close=False,
+        options=SessionOptions(
+            path=session.path,
+            metadata_name="journal-metadata.json",
+            complete_on_close=False,
+        ),
     )
     second.recorder.min_free_bytes = 0
     assert second.submit("action", {"value": 2})

@@ -41,8 +41,12 @@ from catbot_supervisor_orin.ground_status import GroundStatus
 from catbot_supervisor_orin.offline import OfflineQueue
 from catbot_supervisor_orin.preflight import (
     BOOT_GRACE_SECONDS,
+    ClockExchange,
     ClockMonitor,
     ComputeProbe,
+    PolicyLifecycleFacts,
+    PreflightLimits,
+    RecordingAutoStartFacts,
     compute_warning,
     name_ground_acquisition,
     pi_lease_lost,
@@ -60,17 +64,12 @@ from catbot_supervisor_orin.telemetry import Resources
 POLICY_STOP_TIMEOUT = STOP_ESCALATION_TIMEOUT + 3.0
 
 
+SHA256_HEX_LENGTH = 64
+WARNING_INTERVAL_SECONDS = 30.0
+
+
 class OrinSupervisor(Node):
-    def __init__(self):
-        super().__init__("orin_supervisor")
-        # Boot-grace reference for the Pi lease: before the first probe
-        # or status arrives, the Pi is waiting, not lost, until this
-        # much time has passed since supervisor start.
-        self.boot_at = time.monotonic()
-
-        def param(name, default):
-            return self.declare_parameter(name, ORIN_DEFAULTS.get(name, default)).value
-
+    def _init_policy_params(self, param):
         # catbot_policy is owned by catbot-orin and present only in the
         # Orin workspace; import lazily so this module stays importable
         # (and unit-testable) in the Pi/Catbot tree without it.
@@ -95,6 +94,8 @@ class OrinSupervisor(Node):
             self.ground_status,
             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
         )
+
+    def _init_preflight(self, param):
         self.timeout = float(param("action_timeout", 0.5))
         self.lease_timeout = float(param("pi_lease_timeout", 1.0))
         self.start_wait_timeout = float(param("policy_start_wait_timeout", 5.0))
@@ -143,6 +144,8 @@ class OrinSupervisor(Node):
                 ).stdout.strip()
             except (OSError, subprocess.SubprocessError):
                 self.tags["git_commit"] = "unknown"
+
+    def _init_job_commands(self, param):
         commands = json.loads(str(param("jobs_json", "{}")))
         if not isinstance(commands, dict) or "policy" in commands:
             msg = "jobs_json must be an object; policy is reserved"
@@ -176,9 +179,9 @@ class OrinSupervisor(Node):
         # request can never be legitimate.
         self.system_action_pending = ""
         self.system_action_runner = schedule_system_action
-        self.create_subscription(
-            SupervisorStatus, "/rpi/supervisor/status", self.pi_status, 1
-        )
+        return commands, offline_commands
+
+    def _init_recording(self, param, commands, offline_commands):
         self.recording_root = str(
             param("recording_directory", "~/.local/share/catbot/recordings")
         )
@@ -216,17 +219,8 @@ class OrinSupervisor(Node):
             msg = "recording is a reserved managed job"
             raise ValueError(msg)
         commands["recording"] = ["ros2", "bag", "record", "-s", "mcap"]
-        self.operator = str(param("operator", ""))
-        self.session = uuid.uuid4().hex
-        self.policy_ready = self.policy_verified = False
-        self.policy_started_at = self.policy_ready_at = None
-        self.bundle_id = self.load_error = ""
-        self.probe_id = self.sequence = self.action_sequence = 0
-        self.action_at = self.probe_at = None
-        self.jobs = Jobs(
-            {**commands, "policy": self.policy_command()},
-            before_start=self.before_start,
-        )
+
+    def _init_interfaces(self):
         self.publisher = self.create_publisher(
             OrinHeartbeat, "/orin/supervisor/heartbeat", 1
         )
@@ -269,6 +263,36 @@ class OrinSupervisor(Node):
         self.create_timer(1.0, self.sample_resources)
         self.sample_resources()
         self.compute.start(time.monotonic())
+
+    def __init__(self):
+        super().__init__("orin_supervisor")
+        # Boot-grace reference for the Pi lease: before the first probe
+        # or status arrives, the Pi is waiting, not lost, until this
+        # much time has passed since supervisor start.
+        self.boot_at = time.monotonic()
+
+        def param(name, default):
+            return self.declare_parameter(name, ORIN_DEFAULTS.get(name, default)).value
+
+        self._init_policy_params(param)
+        self._init_preflight(param)
+        commands, offline_commands = self._init_job_commands(param)
+        self.create_subscription(
+            SupervisorStatus, "/rpi/supervisor/status", self.pi_status, 1
+        )
+        self._init_recording(param, commands, offline_commands)
+        self.operator = str(param("operator", ""))
+        self.session = uuid.uuid4().hex
+        self.policy_ready = self.policy_verified = False
+        self.policy_started_at = self.policy_ready_at = None
+        self.bundle_id = self.load_error = ""
+        self.probe_id = self.sequence = self.action_sequence = 0
+        self.action_at = self.probe_at = None
+        self.jobs = Jobs(
+            {**commands, "policy": self.policy_command()},
+            before_start=self.before_start,
+        )
+        self._init_interfaces()
 
     def policy_command(self):
         command = ["ros2", "run", "catbot_policy", "policy", "--ros-args"]
@@ -314,8 +338,7 @@ class OrinSupervisor(Node):
             self.clock,
             self.compute,
             time.monotonic(),
-            self.max_temperature,
-            self.min_disk,
+            PreflightLimits(self.max_temperature, self.min_disk),
         )
 
     def pi_status_waiting(self):
@@ -479,12 +502,14 @@ class OrinSupervisor(Node):
 
     def clock_reply(self, message):
         self.clock.reply(
-            message.id,
-            seconds(message.origin_stamp),
-            seconds(message.received_stamp),
-            seconds(message.reply_stamp),
-            self.get_clock().now().nanoseconds * 1e-9,
-            time.monotonic(),
+            ClockExchange(
+                identity=message.id,
+                origin=seconds(message.origin_stamp),
+                received=seconds(message.received_stamp),
+                sent=seconds(message.reply_stamp),
+                wall_now=self.get_clock().now().nanoseconds * 1e-9,
+                now=time.monotonic(),
+            )
         )
 
     def pi_status(self, message):
@@ -599,7 +624,7 @@ class OrinSupervisor(Node):
     def readiness(self, message):
         if message.session != self.session or not self.jobs.running("policy"):
             return
-        valid_hash = len(message.bundle_id) == 64 and all(
+        valid_hash = len(message.bundle_id) == SHA256_HEX_LENGTH and all(
             c in "0123456789abcdef" for c in message.bundle_id
         )
         was_ready = self.policy_ready
@@ -622,21 +647,76 @@ class OrinSupervisor(Node):
 
     def _policy_lifecycle(self, now):
         return policy_lifecycle(
-            present="policy" in self.jobs.children or "policy" in self.jobs.pending,
-            stopping="policy" in self.jobs.stopping,
-            pending="policy" in self.jobs.pending,
-            error=self.jobs.errors.get("policy", ""),
-            ready=self.policy_ready,
-            action_at=self.action_at,
-            started_at=self.policy_started_at,
-            ready_at=self.policy_ready_at,
-            now=now,
-            timeout=self.timeout,
+            PolicyLifecycleFacts(
+                present="policy" in self.jobs.children or "policy" in self.jobs.pending,
+                stopping="policy" in self.jobs.stopping,
+                pending="policy" in self.jobs.pending,
+                error=self.jobs.errors.get("policy", ""),
+                ready=self.policy_ready,
+                action_at=self.action_at,
+                started_at=self.policy_started_at,
+                ready_at=self.policy_ready_at,
+                now=now,
+                timeout=self.timeout,
+            )
         )
 
     def action(self, message):
         if message.session == self.session and message.sequence > self.action_sequence:
             self.action_sequence, self.action_at = message.sequence, time.monotonic()
+
+    def _dispatch_offline(self, request, response, operation):
+        if operation == "stop":
+            self.offline.cancel(request.name, time.monotonic())
+        else:
+            if self.jobs.children.get("policy") is not None:
+                msg = "Offline work requires policy stopped"
+                raise ValueError(msg)
+            self.offline.enqueue(request.name)
+        response.success, response.message = True, "offline request accepted"
+        return response
+
+    def _stop_policy(self, response):
+        # The stop call ends when the policy has actually stopped:
+        # wait_stopped drives the escalation/reaping tick from
+        # this service thread while the timer tick (heartbeat)
+        # keeps running on its own executor thread.
+        self.jobs.stop("policy", time.monotonic())
+        if not self.jobs.wait_stopped("policy", POLICY_STOP_TIMEOUT):
+            response.success = False
+            response.message = (
+                "policy is still stopping; query get_status for completion"
+            )
+            return response
+        self.policy_ready = self.policy_verified = False
+        self.policy_started_at = self.policy_ready_at = None
+        self.load_error = self.bundle_id = ""
+        self.jobs.errors.pop("policy", None)
+        response.success, response.message = True, "policy stopped"
+        return response
+
+    def _restart_policy(self, response):
+        previous_pid = self.jobs.status("policy")["policy"]["pid"]
+        self.jobs.restart("policy", time.monotonic())
+        if previous_pid is not None and not self.jobs.wait_until(
+            lambda: self.jobs.status("policy")["policy"]["pid"] != previous_pid,
+            POLICY_STOP_TIMEOUT,
+        ):
+            response.success = False
+            response.message = (
+                "policy restart is still stopping the previous process; "
+                "query get_status for completion"
+            )
+            return response
+        response.success, response.message = (
+            True,
+            (
+                "policy restarting; previous process stopped"
+                if previous_pid is not None
+                else "policy starting"
+            ),
+        )
+        return response
 
     def _dispatch_job(self, request, response, operation):
         if request.name == "policy" and operation == "clear_errors":
@@ -650,60 +730,16 @@ class OrinSupervisor(Node):
             msg = "Operation must be start, stop, or restart"
             raise ValueError(msg)
         if request.name in self.offline.jobs.commands:
-            if operation == "stop":
-                self.offline.cancel(request.name, time.monotonic())
-            else:
-                if self.jobs.children.get("policy") is not None:
-                    msg = "Offline work requires policy stopped"
-                    raise ValueError(msg)
-                self.offline.enqueue(request.name)
-            response.success, response.message = True, "offline request accepted"
-            return response
+            return self._dispatch_offline(request, response, operation)
         self.jobs.validate_name(request.name)
         if operation != "stop":
             refusal = self.wait_for_start_gates(request.name)
             if refusal:
                 raise ValueError(refusal)
         if request.name == "policy" and operation == "stop":
-            # The stop call ends when the policy has actually stopped:
-            # wait_stopped drives the escalation/reaping tick from
-            # this service thread while the timer tick (heartbeat)
-            # keeps running on its own executor thread.
-            self.jobs.stop("policy", time.monotonic())
-            if not self.jobs.wait_stopped("policy", POLICY_STOP_TIMEOUT):
-                response.success = False
-                response.message = (
-                    "policy is still stopping; query get_status for completion"
-                )
-                return response
-            self.policy_ready = self.policy_verified = False
-            self.policy_started_at = self.policy_ready_at = None
-            self.load_error = self.bundle_id = ""
-            self.jobs.errors.pop("policy", None)
-            response.success, response.message = True, "policy stopped"
-            return response
+            return self._stop_policy(response)
         if request.name == "policy" and operation == "restart":
-            previous_pid = self.jobs.status("policy")["policy"]["pid"]
-            self.jobs.restart("policy", time.monotonic())
-            if previous_pid is not None and not self.jobs.wait_until(
-                lambda: self.jobs.status("policy")["policy"]["pid"] != previous_pid,
-                POLICY_STOP_TIMEOUT,
-            ):
-                response.success = False
-                response.message = (
-                    "policy restart is still stopping the previous process; "
-                    "query get_status for completion"
-                )
-                return response
-            response.success, response.message = (
-                True,
-                (
-                    "policy restarting; previous process stopped"
-                    if previous_pid is not None
-                    else "policy starting"
-                ),
-            )
-            return response
+            return self._restart_policy(response)
         getattr(self.jobs, operation)(request.name, time.monotonic())
         if request.name == "recording":
             # An operator stop latches the auto-start off until an
@@ -841,7 +877,8 @@ class OrinSupervisor(Node):
         clock_status = self.clock.status(now)
         if (
             clock_status["warning"]
-            and now - getattr(self, "clock_warning_at", float("-inf")) >= 30.0
+            and now - getattr(self, "clock_warning_at", float("-inf"))
+            >= WARNING_INTERVAL_SECONDS
         ):
             self.get_logger().warning(
                 "Pi clock offset {:.3f} ms, uncertainty {:.3f} ms, "
@@ -856,7 +893,8 @@ class OrinSupervisor(Node):
         warning = compute_warning(self.resource_sample, self.compute)
         if warning and (
             not getattr(self, "last_compute_warning", "")
-            or now - getattr(self, "compute_warning_at", float("-inf")) >= 30.0
+            or now - getattr(self, "compute_warning_at", float("-inf"))
+            >= WARNING_INTERVAL_SECONDS
         ):
             self.get_logger().warning("Compute advisory: " + warning)
             self.compute_warning_at = now
@@ -890,16 +928,18 @@ class OrinSupervisor(Node):
         )
         preflight = self.preflight_reason()
         if not recording_auto_start_reason(
-            enabled=self.recording_auto_start,
-            suppressed=self.recording_auto_suppressed,
-            active="recording" in self.capture.claims
-            or "recording" in self.jobs.children
-            or "recording" in self.jobs.pending,
-            policy_active="policy" in self.jobs.children,
-            lease_lost=lease_lost,
-            preflight_reason=preflight,
-            disk_ready=self.recording_disk_ready(),
-            attempt_age=now - self.recording_attempt_at,
+            RecordingAutoStartFacts(
+                enabled=self.recording_auto_start,
+                suppressed=self.recording_auto_suppressed,
+                active="recording" in self.capture.claims
+                or "recording" in self.jobs.children
+                or "recording" in self.jobs.pending,
+                policy_active="policy" in self.jobs.children,
+                lease_lost=lease_lost,
+                preflight_reason=preflight,
+                disk_ready=self.recording_disk_ready(),
+                attempt_age=now - self.recording_attempt_at,
+            )
         ):
             self.recording_attempt_at = now
             # before_start re-checks the lease and preflight; losing

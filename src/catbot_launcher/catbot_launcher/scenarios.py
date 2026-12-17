@@ -4,7 +4,9 @@ import json
 import math
 import os
 import shlex
+from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import yaml
@@ -158,22 +160,7 @@ def pi_launch_overrides(values):
     return overrides
 
 
-def build_launch(default_scenario="physical_orin"):
-    from ament_index_python.packages import get_package_share_directory
-    from launch import LaunchDescription
-    from launch.actions import (
-        DeclareLaunchArgument,
-        ExecuteProcess,
-        IncludeLaunchDescription,
-        OpaqueFunction,
-        Shutdown,
-    )
-    from launch.launch_description_sources import PythonLaunchDescriptionSource
-    from launch.substitutions import LaunchConfiguration
-    from launch_ros.actions import Node
-    from launch_ros.parameter_descriptions import ParameterValue
-
-    share = Path(get_package_share_directory("catbot_launcher"))
+def _launch_defaults(share):
     defaults_path = Path(
         os.environ.get("CATBOT_LAUNCH_DEFAULTS", share / "config/scenarios.yaml")
     )
@@ -222,8 +209,12 @@ def build_launch(default_scenario="physical_orin"):
     defaults.setdefault(
         "camera_info_topic", "/{camera_name}/zed_node/depth/camera_info"
     )
+    return defaults
+
+
+def _declarations(launch, defaults, default_scenario):
     declarations = [
-        DeclareLaunchArgument(
+        launch.DeclareLaunchArgument(
             "scenario", default_value=default_scenario, choices=list(SCENARIOS)
         )
     ]
@@ -234,7 +225,7 @@ def build_launch(default_scenario="physical_orin"):
             else value
         )
         declarations.append(
-            DeclareLaunchArgument(
+            launch.DeclareLaunchArgument(
                 key,
                 default_value=encoded,
                 description=(
@@ -246,6 +237,314 @@ def build_launch(default_scenario="physical_orin"):
             )
         )
 
+    return declarations
+
+
+def _resolve_camera(values, backend):
+    camera = values["enable_camera"]
+    if isinstance(camera, bool):
+        pass
+    elif camera == "auto":
+        camera = backend == "hardware"
+    elif isinstance(camera, str) and camera.lower() in ("true", "false"):
+        camera = camera.lower() == "true"
+    else:
+        msg = "enable_camera must be auto, true or false"
+        raise ValueError(msg)
+    return camera
+
+
+def _resolve_scenario_values(values, share, backend):
+    if values["robot_profile"] == "auto":
+        values["robot_profile"] = (
+            ""
+            if values["mapping_file"] or values["robot_description"]
+            else str(share / "config/robot.json")
+        )
+    description = None
+    if not values["mapping_file"] or any(
+        values[key]
+        for key in ("robot_profile", "robot_calibration", "robot_description")
+    ):
+        _, description = resolve_mapping(
+            values["mapping_file"],
+            values["robot_profile"],
+            values["robot_calibration"],
+            values["robot_description"],
+        )
+    if description:
+        values["robot_description"] = json.dumps(description)
+        values["robot_profile"] = values["robot_calibration"] = ""
+    if values["run_id"] or values["checkpoint"]:
+        selected = resolve_downloaded(
+            values["policy_artifacts_directory"],
+            values["run_id"],
+            values["checkpoint"],
+            entity=values["policy_entity"],
+            project=values["policy_project"],
+        )
+        values["run_directory"] = str(selected)
+        values["policy_bundle"] = str(selected / "bundle")
+        source = json.loads((selected / "bundle/source.json").read_text())
+        values["run_id"] = source["run"]
+        values["checkpoint"] = source["checkpoint"]
+    if not (Path(values["run_directory"]).expanduser() / "config.json").is_file():
+        raise ValueError(
+            f"Missing downloaded run: {values['run_directory']}\n"
+            + available_models(values["policy_artifacts_directory"])
+        )
+    for key in (
+        "policy_bundle",
+        "mapping_file",
+        "run_directory",
+        "rollout_repository",
+        "policy_worker_project",
+    ):
+        if values[key]:
+            values[key] = str(Path(values[key]).expanduser())
+    if values["camera_calibration_file"]:
+        from catbot_sim.camera_calibration import load_calibration
+
+        calibration = load_calibration(
+            values["camera_calibration_file"],
+            (Path(values["run_directory"]) / "model.xml").read_text(),
+        )
+        values.update(calibration)
+        if description:
+            description["sensors"].update(calibration)
+    if description:
+        values.update(description["sensors"])
+        values["robot_description"] = json.dumps(description)
+    for device, project, environment, sync in (
+        ("device", "rollout_repository", "worker_environment", "worker_sync"),
+        (
+            "policy_device",
+            "policy_worker_project",
+            "policy_worker_environment",
+            "policy_worker_sync",
+        ),
+    ):
+        values[environment], values[sync] = worker_environment_options(
+            values[device], values[project], values[environment], values[sync]
+        )
+        if sync != "worker_sync":
+            # Policy nodes accept auto/true/false strings in every launch path.
+            values[sync] = str(values[sync]).lower()
+    camera = _resolve_camera(values, backend)
+    return description, camera
+
+
+@dataclass(frozen=True)
+class _ScenarioContext:
+    launch: object
+    share: object
+    name: str
+    backend: str
+    values: dict
+    description: object
+    camera: bool
+
+
+def _scenario_actions(ctx):
+    launch = ctx.launch
+    share = ctx.share
+    name = ctx.name
+    backend = ctx.backend
+    values = ctx.values
+    description = ctx.description
+    camera = ctx.camera
+    actions = [
+        launch.IncludeLaunchDescription(
+            launch.PythonLaunchDescriptionSource(str(share / "launch/main.launch.py")),
+            launch_arguments={
+                "enable_camera": str(camera).lower(),
+                "enable_diagnostics": str(values["enable_diagnostics"]).lower(),
+                "monitor_camera": str(camera or backend == "hardware").lower(),
+                "monitor_odometry": str(backend == "hardware").lower(),
+                "monitor_robot": "true",
+                "monitor_motors": str(backend == "hardware").lower(),
+                "imu_topic": values["imu_topic"],
+                "odom_topic": values["odom_topic"],
+                "diagnostics_startup_timeout": str(
+                    max(values["startup_timeout"], values["policy_startup_timeout"])
+                ),
+                "diagnostics_stream_timeout": str(values["diagnostics_stream_timeout"]),
+                "diagnostics_frame_timeout": str(values["diagnostics_frame_timeout"]),
+                "enable_foxglove": str(values["enable_foxglove"]).lower(),
+                "camera_model": values["camera_model"],
+                "camera_name": values["camera_name"],
+                "serial_number": str(values["serial_number"]),
+                "config_file": values["camera_config"],
+                "foxglove_address": str(values["foxglove_address"]),
+                "foxglove_port": str(values["foxglove_port"]),
+            }.items(),
+        )
+    ]
+    if backend == "hardware" and values["enable_camera_calibration"]:
+        actions.append(
+            launch.Node(
+                package="catbot_sim",
+                executable="camera_calibration",
+                output="screen",
+                parameters=[
+                    {
+                        **{
+                            key: values[key]
+                            for key in (
+                                "run_directory",
+                                "mapping_file",
+                                "body_from_camera_wxyz",
+                                "body_to_camera_xyz",
+                                "world_frame",
+                                "camera_frame",
+                                "depth_topic",
+                                "camera_info_topic",
+                                "imu_topic",
+                                "camera_calibration_output",
+                                "camera_ground_height",
+                                "camera_height_frame",
+                            )
+                        },
+                        "robot_description": launch.ParameterValue(
+                            values["robot_description"], value_type=str
+                        ),
+                    }
+                ],
+            )
+        )
+    actions.append(
+        launch.Node(
+            package="catbot_sim",
+            executable="bridge",
+            output="screen",
+            on_exit=launch.Shutdown(),
+            parameters=[
+                {
+                    "backend": backend,
+                    "managed_policy": backend == "simulation",
+                    **{key: values[key] for key in BRIDGE_KEYS if key in values},
+                    "robot_description": launch.ParameterValue(
+                        values["robot_description"], value_type=str
+                    ),
+                }
+            ],
+        )
+    )
+    policy_parameters = {
+        **{key: values[key] for key in POLICY_PARAMETERS if key != "simulation_mode"},
+        "simulation_mode": backend == "simulation",
+        "policy_python": launch.ParameterValue(values["policy_python"], value_type=str),
+        "policy_worker_environment": launch.ParameterValue(
+            values["policy_worker_environment"], value_type=str
+        ),
+        "policy_worker_sync": launch.ParameterValue(
+            values["policy_worker_sync"], value_type=str
+        ),
+    }
+    policy_parameters.update(
+        robot_description=launch.ParameterValue(
+            values["robot_description"], value_type=str
+        ),
+        # The shared command_timeout setting belongs to the bridge;
+        # the policy's operator-command timeout is configured
+        # separately so the two cannot retune each other.
+        command_timeout=values["policy_command_timeout"],
+        ground_status_enabled=backend == "hardware"
+        and values["estimate_ground_from_depth"],
+        scenario=name,
+        **{
+            key.removeprefix("supervisor_"): values[key]
+            for key in values
+            if key.startswith("supervisor_")
+            and key not in ("supervisor_run_id", "supervisor_git_commit")
+        },
+        supervisor_run_id=values["supervisor_run_id"],
+        git_commit=values["supervisor_git_commit"],
+    )
+    if backend == "hardware":
+        policy_parameters["operator_cmd_topic"] = "/policy/effective_cmd_vel"
+    if backend == "simulation":
+        # A local gate provides the physical dashboard service lifecycle
+        # without a Pi peer or any synthesized hardware readiness.
+        policy_parameters["action_timeout"] = values["command_timeout"]
+    actions.append(
+        launch.Node(
+            package="catbot_supervisor_orin" if backend == "hardware" else "catbot_sim",
+            executable="orin" if backend == "hardware" else "supervisor",
+            prefix=shlex.quote(values["policy_ros_python"]),
+            output="screen",
+            on_exit=launch.Shutdown(),
+            parameters=[policy_parameters],
+        )
+    )
+    if values["start_pi"] and name == "physical_orin":
+        if not description and not values["remote_mapping_file"]:
+            msg = (
+                "Legacy mapping_file with start_pi requires "
+                "remote_mapping_file on the Pi"
+            )
+            raise ValueError(msg)
+        actions.append(
+            launch.ExecuteProcess(
+                output="screen",
+                on_exit=launch.Shutdown(),
+                cmd=[
+                    "ros2",
+                    "run",
+                    "catbot_sim",
+                    "remote",
+                    "--host",
+                    values["remote_host"],
+                    "--user",
+                    values["remote_user"],
+                    "--workspace",
+                    values["remote_workspace"],
+                    "--environment",
+                    values["remote_environment"],
+                    "--ros-overlay",
+                    values["remote_ros_overlay"],
+                    "--network-interface",
+                    values["remote_network_interface"],
+                    "--mapping-file",
+                    "" if description else values["remote_mapping_file"],
+                    "--robot-description",
+                    values["robot_description"],
+                    "--rpi-launch-arguments",
+                    json.dumps(pi_launch_overrides(values)),
+                ],
+            )
+        )
+    return actions
+
+
+def build_launch(default_scenario="physical_orin"):
+    from ament_index_python.packages import get_package_share_directory
+    from launch import LaunchDescription
+    from launch.actions import (
+        DeclareLaunchArgument,
+        ExecuteProcess,
+        IncludeLaunchDescription,
+        OpaqueFunction,
+        Shutdown,
+    )
+    from launch.launch_description_sources import PythonLaunchDescriptionSource
+    from launch.substitutions import LaunchConfiguration
+    from launch_ros.actions import Node
+    from launch_ros.parameter_descriptions import ParameterValue
+
+    share = Path(get_package_share_directory("catbot_launcher"))
+    defaults = _launch_defaults(share)
+    launch = SimpleNamespace(
+        DeclareLaunchArgument=DeclareLaunchArgument,
+        ExecuteProcess=ExecuteProcess,
+        IncludeLaunchDescription=IncludeLaunchDescription,
+        Node=Node,
+        ParameterValue=ParameterValue,
+        PythonLaunchDescriptionSource=PythonLaunchDescriptionSource,
+        Shutdown=Shutdown,
+    )
+    declarations = _declarations(launch, defaults, default_scenario)
+
     def start(context):
         name = LaunchConfiguration("scenario").perform(context)
         backend = SCENARIOS[name]
@@ -255,262 +554,9 @@ def build_launch(default_scenario="physical_orin"):
         for key, original in defaults.items():
             value = expanded[key]
             values[key] = decode_setting(original, value)
-        if values["robot_profile"] == "auto":
-            values["robot_profile"] = (
-                ""
-                if values["mapping_file"] or values["robot_description"]
-                else str(share / "config/robot.json")
-            )
-        description = None
-        if not values["mapping_file"] or any(
-            values[key]
-            for key in ("robot_profile", "robot_calibration", "robot_description")
-        ):
-            _, description = resolve_mapping(
-                values["mapping_file"],
-                values["robot_profile"],
-                values["robot_calibration"],
-                values["robot_description"],
-            )
-        if description:
-            values["robot_description"] = json.dumps(description)
-            values["robot_profile"] = values["robot_calibration"] = ""
-        if values["run_id"] or values["checkpoint"]:
-            selected = resolve_downloaded(
-                values["policy_artifacts_directory"],
-                values["run_id"],
-                values["checkpoint"],
-                entity=values["policy_entity"],
-                project=values["policy_project"],
-            )
-            values["run_directory"] = str(selected)
-            values["policy_bundle"] = str(selected / "bundle")
-            source = json.loads((selected / "bundle/source.json").read_text())
-            values["run_id"] = source["run"]
-            values["checkpoint"] = source["checkpoint"]
-        if not (Path(values["run_directory"]).expanduser() / "config.json").is_file():
-            raise ValueError(
-                f"Missing downloaded run: {values['run_directory']}\n"
-                + available_models(values["policy_artifacts_directory"])
-            )
-        for key in (
-            "policy_bundle",
-            "mapping_file",
-            "run_directory",
-            "rollout_repository",
-            "policy_worker_project",
-        ):
-            if values[key]:
-                values[key] = str(Path(values[key]).expanduser())
-        if values["camera_calibration_file"]:
-            from catbot_sim.camera_calibration import load_calibration
-
-            calibration = load_calibration(
-                values["camera_calibration_file"],
-                (Path(values["run_directory"]) / "model.xml").read_text(),
-            )
-            values.update(calibration)
-            if description:
-                description["sensors"].update(calibration)
-        if description:
-            values.update(description["sensors"])
-            values["robot_description"] = json.dumps(description)
-        for device, project, environment, sync in (
-            ("device", "rollout_repository", "worker_environment", "worker_sync"),
-            (
-                "policy_device",
-                "policy_worker_project",
-                "policy_worker_environment",
-                "policy_worker_sync",
-            ),
-        ):
-            values[environment], values[sync] = worker_environment_options(
-                values[device], values[project], values[environment], values[sync]
-            )
-            if sync != "worker_sync":
-                # Policy nodes accept auto/true/false strings in every launch path.
-                values[sync] = str(values[sync]).lower()
-        camera = values["enable_camera"]
-        if isinstance(camera, bool):
-            pass
-        elif camera == "auto":
-            camera = backend == "hardware"
-        elif isinstance(camera, str) and camera.lower() in ("true", "false"):
-            camera = camera.lower() == "true"
-        else:
-            msg = "enable_camera must be auto, true or false"
-            raise ValueError(msg)
-        actions = [
-            IncludeLaunchDescription(
-                PythonLaunchDescriptionSource(str(share / "launch/main.launch.py")),
-                launch_arguments={
-                    "enable_camera": str(camera).lower(),
-                    "enable_diagnostics": str(values["enable_diagnostics"]).lower(),
-                    "monitor_camera": str(camera or backend == "hardware").lower(),
-                    "monitor_odometry": str(backend == "hardware").lower(),
-                    "monitor_robot": "true",
-                    "monitor_motors": str(backend == "hardware").lower(),
-                    "imu_topic": values["imu_topic"],
-                    "odom_topic": values["odom_topic"],
-                    "diagnostics_startup_timeout": str(
-                        max(values["startup_timeout"], values["policy_startup_timeout"])
-                    ),
-                    "diagnostics_stream_timeout": str(
-                        values["diagnostics_stream_timeout"]
-                    ),
-                    "diagnostics_frame_timeout": str(
-                        values["diagnostics_frame_timeout"]
-                    ),
-                    "enable_foxglove": str(values["enable_foxglove"]).lower(),
-                    "camera_model": values["camera_model"],
-                    "camera_name": values["camera_name"],
-                    "serial_number": str(values["serial_number"]),
-                    "config_file": values["camera_config"],
-                    "foxglove_address": str(values["foxglove_address"]),
-                    "foxglove_port": str(values["foxglove_port"]),
-                }.items(),
-            )
-        ]
-        if backend == "hardware" and values["enable_camera_calibration"]:
-            actions.append(
-                Node(
-                    package="catbot_sim",
-                    executable="camera_calibration",
-                    output="screen",
-                    parameters=[
-                        {
-                            **{
-                                key: values[key]
-                                for key in (
-                                    "run_directory",
-                                    "mapping_file",
-                                    "body_from_camera_wxyz",
-                                    "body_to_camera_xyz",
-                                    "world_frame",
-                                    "camera_frame",
-                                    "depth_topic",
-                                    "camera_info_topic",
-                                    "imu_topic",
-                                    "camera_calibration_output",
-                                    "camera_ground_height",
-                                    "camera_height_frame",
-                                )
-                            },
-                            "robot_description": ParameterValue(
-                                values["robot_description"], value_type=str
-                            ),
-                        }
-                    ],
-                )
-            )
-        actions.append(
-            Node(
-                package="catbot_sim",
-                executable="bridge",
-                output="screen",
-                on_exit=Shutdown(),
-                parameters=[
-                    {
-                        "backend": backend,
-                        "managed_policy": backend == "simulation",
-                        **{key: values[key] for key in BRIDGE_KEYS if key in values},
-                        "robot_description": ParameterValue(
-                            values["robot_description"], value_type=str
-                        ),
-                    }
-                ],
-            )
+        description, camera = _resolve_scenario_values(values, share, backend)
+        return _scenario_actions(
+            _ScenarioContext(launch, share, name, backend, values, description, camera)
         )
-        policy_parameters = {
-            **{
-                key: values[key]
-                for key in POLICY_PARAMETERS
-                if key != "simulation_mode"
-            },
-            "simulation_mode": backend == "simulation",
-            "policy_python": ParameterValue(values["policy_python"], value_type=str),
-            "policy_worker_environment": ParameterValue(
-                values["policy_worker_environment"], value_type=str
-            ),
-            "policy_worker_sync": ParameterValue(
-                values["policy_worker_sync"], value_type=str
-            ),
-        }
-        policy_parameters.update(
-            robot_description=ParameterValue(
-                values["robot_description"], value_type=str
-            ),
-            # The shared command_timeout setting belongs to the bridge;
-            # the policy's operator-command timeout is configured
-            # separately so the two cannot retune each other.
-            command_timeout=values["policy_command_timeout"],
-            ground_status_enabled=backend == "hardware"
-            and values["estimate_ground_from_depth"],
-            scenario=name,
-            **{
-                key.removeprefix("supervisor_"): values[key]
-                for key in values
-                if key.startswith("supervisor_")
-                and key not in ("supervisor_run_id", "supervisor_git_commit")
-            },
-            supervisor_run_id=values["supervisor_run_id"],
-            git_commit=values["supervisor_git_commit"],
-        )
-        if backend == "hardware":
-            policy_parameters["operator_cmd_topic"] = "/policy/effective_cmd_vel"
-        if backend == "simulation":
-            # A local gate provides the physical dashboard service lifecycle
-            # without a Pi peer or any synthesized hardware readiness.
-            policy_parameters["action_timeout"] = values["command_timeout"]
-        actions.append(
-            Node(
-                package="catbot_supervisor_orin"
-                if backend == "hardware"
-                else "catbot_sim",
-                executable="orin" if backend == "hardware" else "supervisor",
-                prefix=shlex.quote(values["policy_ros_python"]),
-                output="screen",
-                on_exit=Shutdown(),
-                parameters=[policy_parameters],
-            )
-        )
-        if values["start_pi"] and name == "physical_orin":
-            if not description and not values["remote_mapping_file"]:
-                msg = (
-                    "Legacy mapping_file with start_pi requires "
-                    "remote_mapping_file on the Pi"
-                )
-                raise ValueError(msg)
-            actions.append(
-                ExecuteProcess(
-                    output="screen",
-                    on_exit=Shutdown(),
-                    cmd=[
-                        "ros2",
-                        "run",
-                        "catbot_sim",
-                        "remote",
-                        "--host",
-                        values["remote_host"],
-                        "--user",
-                        values["remote_user"],
-                        "--workspace",
-                        values["remote_workspace"],
-                        "--environment",
-                        values["remote_environment"],
-                        "--ros-overlay",
-                        values["remote_ros_overlay"],
-                        "--network-interface",
-                        values["remote_network_interface"],
-                        "--mapping-file",
-                        "" if description else values["remote_mapping_file"],
-                        "--robot-description",
-                        values["robot_description"],
-                        "--rpi-launch-arguments",
-                        json.dumps(pi_launch_overrides(values)),
-                    ],
-                )
-            )
-        return actions
 
     return LaunchDescription([*declarations, OpaqueFunction(function=start)])

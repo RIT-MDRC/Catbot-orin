@@ -7,71 +7,91 @@ import queue
 import signal
 import subprocess
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 
 from catbot_policy.configuration import inference_python
 from catbot_policy.protocol import MAX_LINE_BYTES, VERSION
-from catbot_policy.worker_launch import WorkerLaunchSpec
+from catbot_policy.worker_launch import WorkerLaunchOptions, WorkerLaunchSpec
+
+
+@dataclass(frozen=True)
+class WorkerClientConfig:
+    project: object
+    python: object
+    uv: object
+    bundle: object
+    mapping: object
+    feedback_timeout: float
+    ack_timeout: float
+    startup_timeout: float
+    device: str = "cpu"
+    environment: str = "auto"
+    sync: object = "auto"
+    torch_compatibility: str = "auto"
+    mapping_json: str = ""
+
+
+def _worker_arguments(config, project, runner):
+    """Build worker argv and resolve the launch environment and project."""
+    arguments = [
+        str(runner),
+        "--bundle",
+        config.bundle,
+        "--feedback-timeout",
+        str(config.feedback_timeout),
+        "--ack-timeout",
+        str(config.ack_timeout),
+        "--torch-compatibility",
+        config.torch_compatibility,
+    ]
+    if config.mapping:
+        arguments += ["--mapping", config.mapping]
+    if config.mapping_json:
+        arguments += ["--mapping-json", config.mapping_json]
+    environment, sync = WorkerLaunchSpec.resolve(
+        config.device, project, config.environment, config.sync
+    )
+    if str(config.device).startswith("cuda"):
+        if sync:
+            msg = (
+                "CUDA inference requires policy_worker_sync:=false (or auto); "
+                "prepare the Jetson environment with inference/setup_environment.py"
+            )
+            raise ValueError(msg)
+        # This project permits older Python without applying the CPU Torch lock.
+        project = project / "cuda"
+        if not (project / "pyproject.toml").is_file():
+            msg = "policy_worker_project needs its cuda project directory"
+            raise ValueError(msg)
+    return arguments, project, environment, sync
 
 
 class WorkerClient:
-    def __init__(
-        self,
-        project,
-        python,
-        uv,
-        bundle,
-        mapping,
-        feedback_timeout,
-        ack_timeout,
-        startup_timeout,
-        device="cpu",
-        environment="auto",
-        sync="auto",
-        torch_compatibility="auto",
-        mapping_json="",
-    ):
+    def __init__(self, config):
+        project = config.project
+        python = config.python
+        uv = config.uv
+        startup_timeout = config.startup_timeout
+        device = config.device
         project = Path(project).expanduser().resolve()
         runner = project / "run_worker.py"
         if not runner.is_file() or not (project / "uv.lock").is_file():
             msg = "policy_worker_project needs the initialized inference uv project"
             raise ValueError(msg)
-        arguments = [
-            str(runner),
-            "--bundle",
-            bundle,
-            "--feedback-timeout",
-            str(feedback_timeout),
-            "--ack-timeout",
-            str(ack_timeout),
-            "--torch-compatibility",
-            torch_compatibility,
-        ]
-        if mapping:
-            arguments += ["--mapping", mapping]
-        if mapping_json:
-            arguments += ["--mapping-json", mapping_json]
-        environment, sync = WorkerLaunchSpec.resolve(device, project, environment, sync)
-        if str(device).startswith("cuda"):
-            if sync:
-                msg = (
-                    "CUDA inference requires policy_worker_sync:=false (or auto); "
-                    "prepare the Jetson environment with inference/setup_environment.py"
-                )
-                raise ValueError(msg)
-            # This project permits older Python without applying the CPU Torch lock.
-            project = project / "cuda"
-            if not (project / "pyproject.toml").is_file():
-                msg = "policy_worker_project needs its cuda project directory"
-                raise ValueError(msg)
+        arguments, project, environment, sync = _worker_arguments(
+            config, project, runner
+        )
         spec = WorkerLaunchSpec.build(
             project,
             uv,
             arguments,
-            python=inference_python(device, python),
-            device=device,
-            environment=environment,
-            sync=sync,
+            WorkerLaunchOptions(
+                device=device,
+                environment=environment,
+                sync=sync,
+                python=inference_python(device, python),
+            ),
         )
         self.closed = False
         self.events = queue.Queue(maxsize=8)

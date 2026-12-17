@@ -9,10 +9,33 @@ from pathlib import Path
 
 import numpy as np
 
+MIN_QUATERNION_NORM = 1e-6
+EULER_SINGULARITY_COSINE = 0.1
+POINT_ARRAY_DIMENSIONS = 2
+COORDINATE_COUNT = 3
+MIN_PLANE_POINTS = 3
+MIN_PLANE_SPREAD_M = 0.03
+MIN_FOOT_PLANE_OFFSET_M = 0.1
+MAX_FOOT_PLANE_OFFSET_M = 1
+MIN_FLOOR_POINTS = 100
+MIN_TRIANGLE_NORMAL = 1e-8
+MIN_GROUND_OFFSET_M = 0.08
+MAX_GROUND_OFFSET_M = 1.5
+MIN_TILT_SINGULAR_VALUE = 0.05
+MIN_TILT_STEP = 1e-8
+MAX_PLANE_ALIGNMENT_RESIDUAL = 1e-4
+MAX_HEIGHT_CORRECTION_M = 0.25
+MIN_DEPTH_M = 0.15
+MAX_DEPTH_M = 3
+
 
 def rotation(wxyz):
     q = np.asarray(wxyz, dtype=float)
-    if q.shape != (4,) or not np.isfinite(q).all() or np.linalg.norm(q) < 1e-6:
+    if (
+        q.shape != (4,)
+        or not np.isfinite(q).all()
+        or np.linalg.norm(q) < MIN_QUATERNION_NORM
+    ):
         msg = "Invalid camera quaternion"
         raise ValueError(msg)
     w, x, y, z = q / np.linalg.norm(q)
@@ -42,7 +65,7 @@ def quaternion(rpy):
 def roll_pitch_yaw(q):
     r = rotation(q)
     pitch = math.asin(float(np.clip(-r[2, 0], -1, 1)))
-    if abs(math.cos(pitch)) < 0.1:
+    if abs(math.cos(pitch)) < EULER_SINGULARITY_COSINE:
         msg = "Camera prior is too close to an Euler singularity"
         raise ValueError(msg)
     return np.array([math.atan2(r[2, 1], r[2, 2]), pitch, math.atan2(r[1, 0], r[0, 0])])
@@ -51,16 +74,16 @@ def roll_pitch_yaw(q):
 def plane(points):
     points = np.asarray(points, dtype=float)
     if (
-        points.ndim != 2
-        or points.shape[1] != 3
-        or len(points) < 3
+        points.ndim != POINT_ARRAY_DIMENSIONS
+        or points.shape[1] != COORDINATE_COUNT
+        or len(points) < MIN_PLANE_POINTS
         or not np.isfinite(points).all()
     ):
         msg = "Need at least three finite 3D points"
         raise ValueError(msg)
     center = points.mean(axis=0)
     _, singular, vectors = np.linalg.svd(points - center, full_matrices=False)
-    if singular[1] / math.sqrt(len(points)) < 0.03:
+    if singular[1] / math.sqrt(len(points)) < MIN_PLANE_SPREAD_M:
         msg = "Ground points do not span a plane"
         raise ValueError(msg)
     normal = vectors[-1]
@@ -86,7 +109,7 @@ def foot_plane(centers, radii, tolerance=0.01):
     if (
         normal[2] < math.cos(math.radians(20))
         or np.max(np.abs(residual)) > tolerance
-        or not 0.1 < offset < 1
+        or not MIN_FOOT_PLANE_OFFSET_M < offset < MAX_FOOT_PLANE_OFFSET_M
     ):
         msg = "Four feet must support the body on one approximately level plane"
         raise ValueError(msg)
@@ -98,11 +121,11 @@ def fit_ground(points, expected_normal, threshold=0.012):
     points = np.asarray(points, dtype=float)
     expected = np.asarray(expected_normal, dtype=float)
     expected /= np.linalg.norm(expected)
-    if points.ndim != 2 or points.shape[1] != 3:
+    if points.ndim != POINT_ARRAY_DIMENSIONS or points.shape[1] != COORDINATE_COUNT:
         msg = "Invalid depth points"
         raise ValueError(msg)
     points = points[np.isfinite(points).all(axis=1)]
-    if len(points) < 100:
+    if len(points) < MIN_FLOOR_POINTS:
         msg = "Not enough valid floor depth"
         raise ValueError(msg)
     points = points[:: max(1, math.ceil(len(points) / 3000))]
@@ -113,7 +136,7 @@ def fit_ground(points, expected_normal, threshold=0.012):
         a, b, c = points[rng.choice(len(points), 3, replace=False)]
         normal = np.cross(b - a, c - a)
         length = np.linalg.norm(normal)
-        if length < 1e-8:
+        if length < MIN_TRIANGLE_NORMAL:
             continue
         normal /= length
         if abs(normal @ expected) < alignment:
@@ -127,7 +150,10 @@ def fit_ground(points, expected_normal, threshold=0.012):
     normal, offset = plane(points[best])
     if normal @ expected < 0:
         normal, offset = -normal, -offset
-    if normal @ expected < alignment or not 0.08 < offset < 1.5:
+    if (
+        normal @ expected < alignment
+        or not MIN_GROUND_OFFSET_M < offset < MAX_GROUND_OFFSET_M
+    ):
         msg = "Detected plane is not plausible ground below the camera"
         raise ValueError(msg)
     rms = float(np.sqrt(np.mean((points[best] @ normal + offset) ** 2)))
@@ -154,16 +180,16 @@ def estimate_mount(camera_plane, body_plane, prior_wxyz, prior_xyz):
             jacobian[:, i] = (
                 rotation(quaternion(perturbed)) @ camera_normal - current
             ) / 1e-5
-        if np.linalg.svd(jacobian, compute_uv=False)[-1] < 0.05:
+        if np.linalg.svd(jacobian, compute_uv=False)[-1] < MIN_TILT_SINGULAR_VALUE:
             msg = "Floor view cannot resolve tilt with the retained yaw"
             raise ValueError(msg)
         delta = np.linalg.lstsq(jacobian, -residual, rcond=None)[0]
         angles[:2] += delta
-        if np.linalg.norm(delta) < 1e-8:
+        if np.linalg.norm(delta) < MIN_TILT_STEP:
             break
     if (
         np.linalg.norm(rotation(quaternion(angles)) @ camera_normal - body_normal)
-        > 1e-4
+        > MAX_PLANE_ALIGNMENT_RESIDUAL
     ):
         msg = "Could not align camera and foot ground planes"
         raise ValueError(msg)
@@ -176,7 +202,7 @@ def estimate_mount(camera_plane, body_plane, prior_wxyz, prior_xyz):
         msg = "Invalid camera translation"
         raise ValueError(msg)
     xyz[2] = (camera_offset - body_offset - body_normal[:2] @ xyz[:2]) / body_normal[2]
-    if abs(xyz[2] - prior_xyz[2]) > 0.25:
+    if abs(xyz[2] - prior_xyz[2]) > MAX_HEIGHT_CORRECTION_M:
         msg = "Height correction exceeds 25 cm; check leg geometry and joint zeros"
         raise ValueError(msg)
     return {
@@ -210,6 +236,23 @@ def measured_plane_offset(normal, world_rotation, measured_point, height):
     return float(height * up_component - normal @ measured_point)
 
 
+def _foot_geometry(geom):
+    if geom.get("type") != "sphere":
+        msg = "Calibration requires spherical foot geometry"
+        raise ValueError(msg)
+    position = [float(v) for v in geom.get("pos", "0 0 0").split()]
+    radius = float(geom.get("size", "nan").split()[0])
+    if (
+        len(position) != COORDINATE_COUNT
+        or not np.isfinite(position).all()
+        or not math.isfinite(radius)
+        or radius <= 0
+    ):
+        msg = "Invalid foot geometry"
+        raise ValueError(msg)
+    return position, radius
+
+
 def foot_frames(model_xml):
     """Use the selected saved model's foot geometry and existing bridge TF names."""
     root = ET.fromstring(model_xml)
@@ -225,19 +268,7 @@ def foot_frames(model_xml):
         for geom in body.findall("geom"):
             for leg in ("fl", "fr", "rl", "rr"):
                 if geom.get("name") == f"{leg}_foot":
-                    if geom.get("type") != "sphere":
-                        msg = "Calibration requires spherical foot geometry"
-                        raise ValueError(msg)
-                    position = [float(v) for v in geom.get("pos", "0 0 0").split()]
-                    radius = float(geom.get("size", "nan").split()[0])
-                    if (
-                        len(position) != 3
-                        or not np.isfinite(position).all()
-                        or not math.isfinite(radius)
-                        or radius <= 0
-                    ):
-                        msg = "Invalid foot geometry"
-                        raise ValueError(msg)
+                    position, radius = _foot_geometry(geom)
                     found[leg] = (
                         f"robot/body_{i}_{body.get('name')}",
                         position,
@@ -273,7 +304,7 @@ def depth_points(image, info, stride=8):
         strides=(image.step, 4),
     )[::stride, ::stride]
     v, u = np.mgrid[0 : image.height : stride, 0 : image.width : stride]
-    valid = np.isfinite(depth) & (depth > 0.15) & (depth < 3)
+    valid = np.isfinite(depth) & (depth > MIN_DEPTH_M) & (depth < MAX_DEPTH_M)
     z = depth[valid]
     return np.column_stack(((u[valid] - cx) * z / fx, (v[valid] - cy) * z / fy, z))
 
@@ -294,7 +325,7 @@ def load_calibration(path, model_xml=None):
     parameters = data["parameters"]
     q, xyz = parameters["body_from_camera_wxyz"], parameters["body_to_camera_xyz"]
     rotation(q)
-    if len(xyz) != 3 or not np.isfinite(xyz).all():
+    if len(xyz) != COORDINATE_COUNT or not np.isfinite(xyz).all():
         msg = "Invalid saved camera translation"
         raise ValueError(msg)
     return {

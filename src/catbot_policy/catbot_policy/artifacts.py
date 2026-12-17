@@ -11,6 +11,9 @@ CHECKPOINT_PATTERN = re.compile(r"model_(\d+)\.pt")
 RUN_FILES = ("config.json", "model.xml", "manifest.json")
 
 
+RUN_PATH_PARTS = 3
+
+
 def policy_directory():
     return Path(__file__).resolve().parents[1] / "artifacts"
 
@@ -20,7 +23,7 @@ def run_path(run_id, entity=DEFAULT_ENTITY, project=DEFAULT_PROJECT):
         msg = "Run must be a string"
         raise TypeError(msg)
     parts = run_id.split("/") if "/" in run_id else [entity, project, run_id]
-    if len(parts) != 3 or any(
+    if len(parts) != RUN_PATH_PARTS or any(
         not isinstance(p, str) or not NAME_PATTERN.fullmatch(p) for p in parts
     ):
         msg = "Run must be a RUN_ID or ENTITY/PROJECT/RUN_ID"

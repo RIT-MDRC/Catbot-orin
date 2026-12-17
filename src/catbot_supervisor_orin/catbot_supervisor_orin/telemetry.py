@@ -4,6 +4,8 @@ import math
 import shutil
 from pathlib import Path
 
+MAX_GPU_PERCENT = 100
+
 
 def _read_scaled(path, divisor):
     """Read a numeric sysfs value scaled by divisor, or None if unreadable."""
@@ -74,7 +76,11 @@ class Resources:
         ]
         for path in candidates:
             value = _read_scaled(path, 10)
-            if value is not None and math.isfinite(value) and 0 <= value <= 100:
+            if (
+                value is not None
+                and math.isfinite(value)
+                and 0 <= value <= MAX_GPU_PERCENT
+            ):
                 result["gpu_percent"] = value
                 break
         return result

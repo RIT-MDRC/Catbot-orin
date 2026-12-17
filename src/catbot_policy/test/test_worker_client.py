@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from catbot_policy.worker_client import WorkerClient
+from catbot_policy.worker_client import WorkerClient, WorkerClientConfig
 from catbot_policy.worker_launch import WorkerLaunchSpec
 
 FAKE = (
@@ -40,7 +40,9 @@ def worker_factory(tmp_path, monkeypatch):
 
     def make(mode):
         monkeypatch.setenv("FAKE_WORKER_MODE", mode)
-        client = WorkerClient(tmp_path, "", "unused", "", "", 0.25, 1, 0.3)
+        client = WorkerClient(
+            WorkerClientConfig(tmp_path, "", "unused", "", "", 0.25, 1, 0.3)
+        )
         clients.append(client)
         return client
 

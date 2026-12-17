@@ -20,12 +20,16 @@ from catbot_policy.mapping import joint_to_actuator_degrees
 from catbot_policy.protocol import (
     ACTION_NAMES,
     FEEDBACK_FIELDS,
+    HARDWARE_CONTRACT_VERSION,
     OBSERVATION_FIELDS,
+    SHA256_HEX_LENGTH,
     hardware_values,
     observation_fields,
 )
 
 __all__ = ["OBSERVATION_FIELDS"]
+ACTUATOR_COUNT = 12
+COMMAND_DEADBAND = 0.1
 
 
 def finite_tensor(
@@ -96,16 +100,7 @@ def validate_metadata(
         raise ValueError(msg) from error
 
 
-def _validate_metadata(
-    metadata: dict, *, torch_compatibility="exact"
-) -> tuple[dict, dict]:
-    """Reject incompatible interfaces before loading the trusted actor."""
-    if type(metadata["schema_version"]) is not int or metadata["schema_version"] != 1:
-        msg = "Unsupported policy bundle schema"
-        raise ValueError(msg)
-    if torch_compatibility not in ("exact", "load"):
-        msg = "torch_compatibility must be exact or load"
-        raise ValueError(msg)
+def _validate_torch_version(metadata, torch_compatibility):
     version = metadata["torch_version"]
     if not isinstance(version, str) or not version.strip():
         msg = "Invalid policy PyTorch version"
@@ -121,9 +116,12 @@ def _validate_metadata(
             RuntimeWarning,
             stacklevel=2,
         )
+
+
+def _validate_digests(metadata):
     for key in ("model_sha256", "policy_sha256"):
         digest = metadata[key]
-        if not isinstance(digest, str) or len(digest) != 64:
+        if not isinstance(digest, str) or len(digest) != SHA256_HEX_LENGTH:
             msg = f"Invalid {key}"
             raise ValueError(msg)
         try:
@@ -131,41 +129,10 @@ def _validate_metadata(
         except ValueError as error:
             msg = f"Invalid {key}"
             raise ValueError(msg) from error
-    contract = metadata["policy_contract"]
-    fields = observation_fields(contract)
-    expected = {
-        "version": contract["version"],
-        "observations": [{"name": name, "size": size} for name, size in fields],
-        "observation_dimension": sum(size for _, size in fields),
-        "actions": ACTION_NAMES,
-        "joint_order": ["base_free", *ACTION_NAMES],
-        "nq": 19,
-        "nv": 18,
-        "commands": ["forward_mps", "left_mps", "yaw_radps"],
-    }
-    # JSON comparison preserves scalar types: true must not alias integer 1.
-    if any(
-        json.dumps(contract[key], sort_keys=True) != json.dumps(value, sort_keys=True)
-        for key, value in expected.items()
-    ):
-        msg = "Incompatible policy observation/action contract"
-        raise ValueError(msg)
-    ranges = contract["control_ranges"]
-    if not isinstance(ranges, list) or len(ranges) != 12:
-        msg = "Expected 12 actuator control ranges"
-        raise ValueError(msg)
-    for limits in ranges:
-        finite_tensor(limits, 2, "control range")
-        if limits[0] > limits[1]:
-            msg = "Control ranges must be ordered"
-            raise ValueError(msg)
-    if any(type(i) is not int for i in contract["locked_channels"]) or contract[
-        "locked_channels"
-    ] != [i for i, (lo, hi) in enumerate(ranges) if lo == hi]:
-        msg = "Locked channels do not match control ranges"
-        raise ValueError(msg)
+
+
+def _validate_settings(contract, settings):
     dt = contract["control_timestep"]
-    settings = metadata["settings"]
     for name in REQUIRED_SETTINGS:
         value = settings[name]
         if (
@@ -197,6 +164,55 @@ def _validate_metadata(
     ):
         msg = "Invalid deployment setting: startup_blend_steps"
         raise ValueError(msg)
+
+
+def _validate_metadata(
+    metadata: dict, *, torch_compatibility="exact"
+) -> tuple[dict, dict]:
+    """Reject incompatible interfaces before loading the trusted actor."""
+    if type(metadata["schema_version"]) is not int or metadata["schema_version"] != 1:
+        msg = "Unsupported policy bundle schema"
+        raise ValueError(msg)
+    if torch_compatibility not in ("exact", "load"):
+        msg = "torch_compatibility must be exact or load"
+        raise ValueError(msg)
+    _validate_torch_version(metadata, torch_compatibility)
+    _validate_digests(metadata)
+    contract = metadata["policy_contract"]
+    fields = observation_fields(contract)
+    expected = {
+        "version": contract["version"],
+        "observations": [{"name": name, "size": size} for name, size in fields],
+        "observation_dimension": sum(size for _, size in fields),
+        "actions": ACTION_NAMES,
+        "joint_order": ["base_free", *ACTION_NAMES],
+        "nq": 19,
+        "nv": 18,
+        "commands": ["forward_mps", "left_mps", "yaw_radps"],
+    }
+    # JSON comparison preserves scalar types: true must not alias integer 1.
+    if any(
+        json.dumps(contract[key], sort_keys=True) != json.dumps(value, sort_keys=True)
+        for key, value in expected.items()
+    ):
+        msg = "Incompatible policy observation/action contract"
+        raise ValueError(msg)
+    ranges = contract["control_ranges"]
+    if not isinstance(ranges, list) or len(ranges) != ACTUATOR_COUNT:
+        msg = "Expected 12 actuator control ranges"
+        raise ValueError(msg)
+    for limits in ranges:
+        finite_tensor(limits, 2, "control range")
+        if limits[0] > limits[1]:
+            msg = "Control ranges must be ordered"
+            raise ValueError(msg)
+    if any(type(i) is not int for i in contract["locked_channels"]) or contract[
+        "locked_channels"
+    ] != [i for i, (lo, hi) in enumerate(ranges) if lo == hi]:
+        msg = "Locked channels do not match control ranges"
+        raise ValueError(msg)
+    settings = metadata["settings"]
+    _validate_settings(contract, settings)
     return contract, settings
 
 
@@ -213,23 +229,12 @@ def validate_action(action):
 class PolicyRuntime:
     """Assemble observations, publish one command, then advance local history."""
 
-    def __init__(
-        self,
-        bundle: Path,
-        mapping: Path | None = None,
-        feedback_timeout: float = 0.25,
-        device: str = "cpu",
-        torch_compatibility: str = "exact",
-    ):
-        if not math.isfinite(feedback_timeout) or feedback_timeout <= 0:
-            msg = "feedback_timeout must be finite and positive"
-            raise ValueError(msg)
-        bundle = bundle.expanduser().resolve()
-        self.device = torch.device(device)
-        if self.device.type not in ("cpu", "cuda"):
+    def _resolve_device(self, device):
+        resolved = torch.device(device)
+        if resolved.type not in ("cpu", "cuda"):
             msg = "policy_device must be cpu or cuda[:index]"
             raise ValueError(msg)
-        if self.device.type == "cuda" and not torch.cuda.is_available():
+        if resolved.type == "cuda" and not torch.cuda.is_available():
             msg = (
                 "CUDA policy requested but this Python/PyTorch environment has no "
                 "usable CUDA. "
@@ -238,32 +243,9 @@ class PolicyRuntime:
                 "or launch with orin_device:=cpu (or policy_device:=cpu)."
             )
             raise ValueError(msg)
-        self.metadata = json.loads((bundle / "policy.json").read_text())
-        try:
-            self.contract, self.settings = validate_metadata(
-                self.metadata, torch_compatibility=torch_compatibility
-            )
-        except (KeyError, TypeError, IndexError) as error:
-            msg = "Malformed policy bundle metadata"
-            raise ValueError(msg) from error
-        policy_path = bundle / "policy.pt"
-        if sha256_file(policy_path) != self.metadata["policy_sha256"]:
-            msg = "Policy checksum does not match metadata"
-            raise ValueError(msg)
-        torch.set_num_threads(1)
-        try:
-            self.actor = torch.jit.load(
-                str(policy_path), map_location=self.device
-            ).eval()
-        except RuntimeError as error:
-            msg = (
-                f"Cannot load policy exported with PyTorch "
-                f"{self.metadata['torch_version']} "
-                f"using {torch.__version__}; re-export with a compatible PyTorch "
-                "runtime "
-                "or use the modern CPU environment."
-            )
-            raise ValueError(msg) from error
+        return resolved
+
+    def _init_state(self, mapping, feedback_timeout):
         self.mapping = ActuatorMapping(mapping, device=self.device)
         self.dt = self.contract["control_timestep"]
         ranges = torch.tensor(
@@ -307,6 +289,47 @@ class PolicyRuntime:
             if self.device.type == "cuda":
                 torch.cuda.synchronize(self.device)
 
+    def __init__(
+        self,
+        bundle: Path,
+        mapping: Path | None = None,
+        feedback_timeout: float = 0.25,
+        device: str = "cpu",
+        torch_compatibility: str = "exact",
+    ):
+        if not math.isfinite(feedback_timeout) or feedback_timeout <= 0:
+            msg = "feedback_timeout must be finite and positive"
+            raise ValueError(msg)
+        bundle = bundle.expanduser().resolve()
+        self.device = self._resolve_device(device)
+        self.metadata = json.loads((bundle / "policy.json").read_text())
+        try:
+            self.contract, self.settings = validate_metadata(
+                self.metadata, torch_compatibility=torch_compatibility
+            )
+        except (KeyError, TypeError, IndexError) as error:
+            msg = "Malformed policy bundle metadata"
+            raise ValueError(msg) from error
+        policy_path = bundle / "policy.pt"
+        if sha256_file(policy_path) != self.metadata["policy_sha256"]:
+            msg = "Policy checksum does not match metadata"
+            raise ValueError(msg)
+        torch.set_num_threads(1)
+        try:
+            self.actor = torch.jit.load(
+                str(policy_path), map_location=self.device
+            ).eval()
+        except RuntimeError as error:
+            msg = (
+                f"Cannot load policy exported with PyTorch "
+                f"{self.metadata['torch_version']} "
+                f"using {torch.__version__}; re-export with a compatible PyTorch "
+                "runtime "
+                "or use the modern CPU environment."
+            )
+            raise ValueError(msg) from error
+        self._init_state(mapping, feedback_timeout)
+
     def set_command(self, values) -> None:
         command = finite_tensor(values, 3, "velocity command")
         self.command_values = tuple(command.tolist())
@@ -325,7 +348,7 @@ class PolicyRuntime:
                 device=self.device,
                 allow_bool=name in ("previous_contact", "has_stance"),
             )
-        if self.contract["version"] == 6:
+        if self.contract["version"] == HARDWARE_CONTRACT_VERSION:
             blocks["hardware"] = finite_tensor(
                 hardware_values(values.get("hardware")),
                 34,
@@ -489,8 +512,8 @@ class PolicyRuntime:
         limit = self.dt / self.settings["gait_transition_seconds"]
         self.gait_blend += min(limit, max(-limit, target_blend - self.gait_blend))
         moving = (
-            math.hypot(*self.command_values[:2]) > 0.1
-            or abs(self.command_values[2]) > 0.1
+            math.hypot(*self.command_values[:2]) > COMMAND_DEADBAND
+            or abs(self.command_values[2]) > COMMAND_DEADBAND
         )
         self.gait_phase = (
             self.gait_phase + self.dt * (1.5 + 0.5 * self.gait_blend) * moving

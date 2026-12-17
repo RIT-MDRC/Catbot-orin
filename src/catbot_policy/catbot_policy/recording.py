@@ -9,7 +9,18 @@ import shutil
 import threading
 import time
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
+
+
+@dataclass(frozen=True)
+class SessionOptions:
+    segment_bytes: int = 16777216
+    min_free_bytes: int = 1073741824
+    retain: int = 10
+    path: object = None
+    metadata_name: str = "metadata.json"
+    complete_on_close: bool = True
 
 
 class SessionRecorder:
@@ -25,18 +36,14 @@ class SessionRecorder:
     session is minted, once per session.
     """
 
-    def __init__(
-        self,
-        root,
-        metadata,
-        *,
-        segment_bytes=16777216,
-        min_free_bytes=1073741824,
-        retain=10,
-        path=None,
-        metadata_name="metadata.json",
-        complete_on_close=True,
-    ):
+    def __init__(self, root, metadata, options=None):
+        options = options or SessionOptions()
+        segment_bytes = options.segment_bytes
+        min_free_bytes = options.min_free_bytes
+        retain = options.retain
+        path = options.path
+        metadata_name = options.metadata_name
+        complete_on_close = options.complete_on_close
         if (
             any(
                 type(value) is not int
@@ -224,27 +231,12 @@ def encode_event(kind, payload, sequence):
 class SourceJournal:
     """Single-producer capture with bounded memory and bounded shutdown waiting."""
 
-    def __init__(
-        self,
-        root,
-        metadata,
-        capacity=1024,
-        *,
-        path=None,
-        metadata_name="metadata.json",
-        complete_on_close=True,
-    ):
+    def __init__(self, root, metadata, capacity=1024, options=None):
         if type(capacity) is not int or capacity < 1:
             msg = "journal capacity must be positive"
             raise ValueError(msg)
         self.queue = queue.Queue(maxsize=capacity)
-        self.recorder = SessionRecorder(
-            root,
-            metadata,
-            path=path,
-            metadata_name=metadata_name,
-            complete_on_close=complete_on_close,
-        )
+        self.recorder = SessionRecorder(root, metadata, options)
         self.dropped = 0
         self.error = ""
         self.closed = False

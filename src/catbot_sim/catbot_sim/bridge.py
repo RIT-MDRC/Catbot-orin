@@ -9,7 +9,7 @@ import time
 
 import rclpy
 from catbot_policy.mapping import joint_to_actuator_degrees
-from catbot_policy.worker_launch import WorkerLaunchSpec
+from catbot_policy.worker_launch import WorkerLaunchOptions, WorkerLaunchSpec
 from geometry_msgs.msg import Twist
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -30,13 +30,7 @@ from catbot_sim.worker_process import WorkerProcess
 
 
 class Bridge(WorkerProcess, Node):
-    def __init__(self):
-        super().__init__("catbot_sim")
-
-        def param(name, default):
-            return self.declare_parameter(name, default).value
-
-        config = BridgeConfig.from_parameters(param)
+    def _apply_config(self, config, param):
         self.backend = config.backend
         self.managed_policy = bool(param("managed_policy", False))
         self.mapping = config.mapping
@@ -58,12 +52,14 @@ class Bridge(WorkerProcess, Node):
             config.description.get("world") if config.description else None
         )
         self.hardware_profile_ready = not self.robot_profile_sha256
+
+    def _worker_spec(self, config):
         profile_arguments = (
             ["--robot-description", json.dumps(config.description)]
             if config.description
             else []
         )
-        spec = WorkerLaunchSpec.build(
+        return WorkerLaunchSpec.build(
             config.repository,
             config.uv,
             [
@@ -77,10 +73,14 @@ class Bridge(WorkerProcess, Node):
                 config.backend,
                 *profile_arguments,
             ],
-            device=config.device,
-            environment=config.environment,
-            sync=config.sync,
+            WorkerLaunchOptions(
+                device=config.device,
+                environment=config.environment,
+                sync=config.sync,
+            ),
         )
+
+    def _init_state(self):
         self.command = [0.0] * 3
         self.command_received = None
         self.operator_cmd_overridden = False
@@ -97,6 +97,8 @@ class Bridge(WorkerProcess, Node):
         self.request_started = None
         self.stopping = threading.Event()
         self.lock = threading.Lock()
+
+    def _init_ros_interfaces(self, config):
         self.feedback_pub = self.create_publisher(
             PolicyFeedback,
             "/policy/feedback",
@@ -167,6 +169,18 @@ class Bridge(WorkerProcess, Node):
         self.visual_poses = None
         self.last_visual_sample = None
         self.create_timer(1 / self.visualization_rate, self.publish_visualization)
+
+    def __init__(self):
+        super().__init__("catbot_sim")
+
+        def param(name, default):
+            return self.declare_parameter(name, default).value
+
+        config = BridgeConfig.from_parameters(param)
+        self._apply_config(config, param)
+        spec = self._worker_spec(config)
+        self._init_state()
+        self._init_ros_interfaces(config)
         self.process = subprocess.Popen(
             spec.command,
             stdin=subprocess.PIPE,
@@ -308,6 +322,46 @@ class Bridge(WorkerProcess, Node):
             msg = "Policy commands timed out; restart the entire launch"
             raise RuntimeError(msg)
 
+    def _hardware_step(self, command):
+        request = (
+            self.physical.snapshot(command) if self.hardware_profile_ready else None
+        )
+        if request is not None:
+            # snapshot may have changed the Ground tracker gate.
+            # Use the same effective command for both consumers.
+            with self.lock:
+                request["command"] = list(self.command)
+            preview_only = request.pop("preview_only", False)
+            self.request_started = time.monotonic()
+            self.process.stdin.write(json.dumps(request, allow_nan=False) + "\n")
+            self.process.stdin.flush()
+            response = self.read_worker()
+            response["sample_time"] = request["sample_time"]
+            if preview_only:
+                with self.lock:
+                    if "poses" in response:
+                        self.visual_poses = response["poses"]
+                        self.last_visual_sample = request["sample_time"]
+            else:
+                with self.lock:
+                    self.last_visual_sample = request["sample_time"]
+                self.latest(response)
+            self.request_started = None
+
+    def _simulation_step(self, targets, received, command, dt):
+        self._require_fresh_commands(received)
+        request = {"version": 1, "targets": targets, "command": command}
+        self.request_started = time.monotonic()
+        self.process.stdin.write(json.dumps(request, allow_nan=False) + "\n")
+        self.process.stdin.flush()
+        response = self.read_worker()
+        self.request_started = None
+        response["physics_step"] = True
+        self.latest(response)
+        with self.lock:
+            self.sim_steps += 1
+            self.sim_elapsed += dt
+
     def run_worker(self):
         try:
             first = self.read_worker()
@@ -326,52 +380,12 @@ class Bridge(WorkerProcess, Node):
                         list(self.command),
                     )
                 if self.backend == "hardware":
-                    request = (
-                        self.physical.snapshot(command)
-                        if self.hardware_profile_ready
-                        else None
-                    )
-                    if request is not None:
-                        # snapshot may have changed the Ground tracker gate.
-                        # Use the same effective command for both consumers.
-                        with self.lock:
-                            request["command"] = list(self.command)
-                        preview_only = request.pop("preview_only", False)
-                        self.request_started = time.monotonic()
-                        self.process.stdin.write(
-                            json.dumps(request, allow_nan=False) + "\n"
-                        )
-                        self.process.stdin.flush()
-                        response = self.read_worker()
-                        response["sample_time"] = request["sample_time"]
-                        if preview_only:
-                            with self.lock:
-                                if "poses" in response:
-                                    self.visual_poses = response["poses"]
-                                    self.last_visual_sample = request["sample_time"]
-                        else:
-                            with self.lock:
-                                self.last_visual_sample = request["sample_time"]
-                            self.latest(response)
-                        self.request_started = None
+                    self._hardware_step(command)
                 elif targets is None:
                     # Keep the initial pose until the policy starts responding.
                     self.latest({"feedback": first["feedback"]})
                 else:
-                    self._require_fresh_commands(received)
-                    request = {"version": 1, "targets": targets, "command": command}
-                    self.request_started = time.monotonic()
-                    self.process.stdin.write(
-                        json.dumps(request, allow_nan=False) + "\n"
-                    )
-                    self.process.stdin.flush()
-                    response = self.read_worker()
-                    self.request_started = None
-                    response["physics_step"] = True
-                    self.latest(response)
-                    with self.lock:
-                        self.sim_steps += 1
-                        self.sim_elapsed += dt
+                    self._simulation_step(targets, received, command, dt)
                 # No catch-up bursts if simulation is slower than real time.
                 deadline = max(deadline + dt, time.monotonic())
         except (OSError, TypeError, ValueError, KeyError, RuntimeError) as error:
