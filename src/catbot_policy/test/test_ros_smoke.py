@@ -29,7 +29,7 @@ import rclpy
 from catbot_policy.node import PolicyNode
 from geometry_msgs.msg import Twist
 from rclpy.executors import SingleThreadedExecutor
-from rclpy.impl.implementation_singleton import rclpy_implementation  # noqa: F401
+from rclpy.impl.implementation_singleton import rclpy_implementation
 from rclpy.qos import QoSProfile, ReliabilityPolicy
 from rclpy.serialization import deserialize_message, serialize_message
 
@@ -39,6 +39,8 @@ from catbot_interfaces.msg import (
     PolicyFeedback,
     PolicyMetrics,
 )
+
+__all__ = ["rclpy_implementation"]
 
 
 @pytest.mark.ros

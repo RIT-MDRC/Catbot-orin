@@ -259,7 +259,9 @@ def test_conditioned_provider_hardware_reaches_the_inference_feedback(adapter):
     report, node = adapter
     methods = report.__globals__["PolicyNode"]
     fixture = json.loads(
-        (Path(__file__).parents[3] / "external/Catbot/tests/fixtures/contract.json").read_text()
+        (
+            Path(__file__).parents[3] / "external/Catbot/tests/fixtures/contract.json"
+        ).read_text()
     )
     node.requires_contract = True
     node.metadata = fixture["metadata"]

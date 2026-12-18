@@ -340,7 +340,7 @@ class ComputeProbe:
                 sync=sync,
                 python=inference_python(device, str(p["policy_python"])),
             )
-            self.output = self.files.enter_context(tempfile.TemporaryFile())  # noqa: SIM115 - ExitStack owns process-lifetime output
+            self.output = self.files.enter_context(tempfile.TemporaryFile())
             self.child = subprocess.Popen(
                 spec.command,
                 env=spec.environment,

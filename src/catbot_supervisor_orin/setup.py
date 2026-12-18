@@ -13,7 +13,10 @@ setup(
             ["resource/catbot_supervisor_orin"],
         ),
         ("share/catbot_supervisor_orin", ["package.xml"]),
-        (os.path.join("share", "catbot_supervisor_orin", "launch"), glob("launch/*.py")),
+        (
+            os.path.join("share", "catbot_supervisor_orin", "launch"),
+            glob("launch/*.py"),
+        ),
     ],
     python_requires=">=3.10",
     install_requires=[],

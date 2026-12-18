@@ -71,7 +71,9 @@ def profiles():
         },
         "status": {
             "modules": {
-                SUPERVISOR + "catbot_supervisor_orin/ground_status.py": ("GroundStatus.",)
+                SUPERVISOR + "catbot_supervisor_orin/ground_status.py": (
+                    "GroundStatus.",
+                )
             },
             "tests": [SUPERVISOR + "test/test_ground_status.py"],
         },

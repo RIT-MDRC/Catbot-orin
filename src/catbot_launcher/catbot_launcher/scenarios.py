@@ -72,7 +72,7 @@ def decode_setting(original: Any, value: str) -> Any:
     parsed = yaml.safe_load(value)
     if isinstance(original, bool):
         if not isinstance(parsed, bool):
-            raise ValueError("Boolean launch options must be true or false")  # noqa: TRY004 - invalid protocol value
+            raise ValueError("Boolean launch options must be true or false")
         return parsed
     if isinstance(original, (list, float, int)):
         items = parsed if isinstance(original, list) else [parsed]
@@ -454,7 +454,9 @@ def build_launch(default_scenario="physical_orin"):
             policy_parameters["action_timeout"] = values["command_timeout"]
         actions.append(
             Node(
-                package="catbot_supervisor_orin" if backend == "hardware" else "catbot_sim",
+                package="catbot_supervisor_orin"
+                if backend == "hardware"
+                else "catbot_sim",
                 executable="orin" if backend == "hardware" else "supervisor",
                 prefix=shlex.quote(values["policy_ros_python"]),
                 output="screen",

@@ -9,7 +9,10 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 FIXTURE = json.loads(
-    (Path(__file__).resolve().parents[3] / "external/Catbot/tests/fixtures/contract.json").read_text()
+    (
+        Path(__file__).resolve().parents[3]
+        / "external/Catbot/tests/fixtures/contract.json"
+    ).read_text()
 )
 INVALID = st.one_of(
     st.booleans(), st.sampled_from([float("nan"), float("inf"), -float("inf")])

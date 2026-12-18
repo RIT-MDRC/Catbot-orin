@@ -7,6 +7,9 @@ dependencies = [
   "pytest>=8,<10", "pytest-cov>=6,<8", "hypothesis>=6,<7", "pyyaml>=6,<7",
 ]
 
+[dependency-groups]
+dev = ["ruff==0.17.4", "ty==0.0.99"]
+
 [tool.uv]
 package = false
 
