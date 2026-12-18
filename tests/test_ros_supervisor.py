@@ -42,6 +42,18 @@ from catbot_interfaces.srv import (
 FIXTURES = Path(__file__).resolve().parents[1] / "external/Catbot/tests/fixtures"
 
 
+class PiSupervisorDouble(SimpleNamespace):
+    """Use real extracted callbacks with hardware-free state in pair tests."""
+
+    _manual_position_checked = RpiSupervisor._manual_position_checked
+    _validate_policy_enable = RpiSupervisor._validate_policy_enable
+    _recover_checked = RpiSupervisor._recover_checked
+    _on_recovery_complete = RpiSupervisor._on_recovery_complete
+    _complete_recovery_checked = RpiSupervisor._complete_recovery_checked
+    _on_recovery_cleared = RpiSupervisor._on_recovery_cleared
+    _clear_recovery_checked = RpiSupervisor._clear_recovery_checked
+
+
 class StepsFactory(ScriptFactory):
     def __init__(self, steps):
         self.steps = steps
@@ -1110,7 +1122,7 @@ def test_manual_supervisor_rejects_policy_faults_and_reordered_commands(monkeypa
     moves = Mock()
     moves.get_subscription_count.return_value = 1
     logger = Mock()
-    node = SimpleNamespace(
+    node = PiSupervisorDouble(
         get_logger=lambda: logger,
         settings=OperationalSettings(),
         axis_ids=tuple(range(12)),
@@ -1192,7 +1204,7 @@ def test_recover_clears_all_errors_and_preserves_original_stop_checks(
         futures.append(future)
         return future
 
-    pi = SimpleNamespace(
+    pi = PiSupervisorDouble(
         settings=OperationalSettings(),
         axis_ids=tuple(range(12)),
         controller_boards={axis: axis & ~1 for axis in range(12)},
@@ -1276,7 +1288,7 @@ def test_automatic_heartbeat_recovery_only_unlatches_after_stability(
     motor = Mock()
     motor.service_is_ready.return_value = True
     motor.call_async.return_value = future
-    pi = SimpleNamespace(
+    pi = PiSupervisorDouble(
         settings=OperationalSettings(),
         axis_ids=tuple(range(12)),
         controller_boards={axis: axis & ~1 for axis in range(12)},
