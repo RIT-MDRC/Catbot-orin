@@ -847,7 +847,7 @@ def test_local_homing_without_orin_or_policy():
         # Stop cancels the pending enable even though the Orin job
         # service is unavailable to confirm the remote stop.
         pi.policy_stop(Trigger.Request(), Trigger.Response())
-        until(lambda: enable.done())
+        until(enable.done)
         assert not enable.result().success
         assert pi.policy_enable is None
         # A later local fault retains holds; explicit e-stop overrides it.
@@ -1311,7 +1311,7 @@ def test_automatic_heartbeat_recovery_only_unlatches_after_stability(
         system_reason=lambda now=None: "",
         emergency_stopped=lambda now=None: True,
         motor=motor,
-        get_logger=lambda: Mock(),
+        get_logger=Mock,
         enter_emergency=Mock(),
     )
     pi._recover_foundation = MethodType(RpiSupervisor._recover_foundation, pi)

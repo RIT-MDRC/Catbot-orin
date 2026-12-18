@@ -1,4 +1,4 @@
-from glob import glob
+from pathlib import Path
 
 from setuptools import find_packages, setup
 
@@ -9,7 +9,10 @@ setup(
     data_files=[
         ("share/ament_index/resource_index/packages", ["resource/catbot_policy"]),
         ("share/catbot_policy", ["package.xml"]),
-        ("share/catbot_policy/launch", glob("launch/*.launch.py")),
+        (
+            "share/catbot_policy/launch",
+            sorted(str(p) for p in Path("launch").glob("*.launch.py")),
+        ),
     ],
     package_data={
         "catbot_policy": [

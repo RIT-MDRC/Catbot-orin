@@ -629,8 +629,8 @@ class PhysicalInputs:
         return {
             "preview_only": preview_only,
             "sample_time": min(
-                min(samples[k][1] for k in ("imu", "odom", "joints")),
                 now - max(ros_now - t for t in age_times),
+                *(samples[k][1] for k in ("imu", "odom", "joints")),
             ),
             "version": 1,
             "qpos": qpos,

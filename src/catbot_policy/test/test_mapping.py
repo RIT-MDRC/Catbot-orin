@@ -40,7 +40,7 @@ def test_velocity_conversion_omits_position_offset():
 
 
 def test_description_and_policy_action_order_agree():
-    from catbot_description.profile import ACTION_NAMES as description_actions
-    from catbot_policy.protocol import ACTION_NAMES as policy_actions
+    from catbot_description.profile import ACTION_NAMES as DESCRIPTION_ACTIONS
+    from catbot_policy.protocol import ACTION_NAMES as POLICY_ACTIONS
 
-    assert tuple(policy_actions) == description_actions
+    assert tuple(POLICY_ACTIONS) == DESCRIPTION_ACTIONS

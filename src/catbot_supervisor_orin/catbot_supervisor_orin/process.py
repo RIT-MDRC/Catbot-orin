@@ -4,22 +4,28 @@ import os
 import shutil
 import subprocess
 from collections.abc import Sequence
+from pathlib import Path
+
+
+def _absolute(base, path):
+    # Lexical normalization only: Path.resolve() would follow symlinks,
+    # turning a venv python into the base interpreter and losing the venv.
+    return os.path.normpath(Path(base, path).absolute())
 
 
 def resolve_executable(name, *, env=None, cwd=None):
     name = os.fspath(name)
-    if os.path.dirname(name) and not os.path.isabs(name):
-        name = os.path.abspath(os.path.join(cwd or os.curdir, name))
+    base = cwd or Path.cwd()
+    if os.sep in name and not Path(name).is_absolute():
+        name = _absolute(base, name)
     search_path = [
-        entry
-        if os.path.isabs(entry)
-        else os.path.abspath(os.path.join(cwd or os.curdir, entry))
+        entry if Path(entry).is_absolute() else _absolute(base, entry)
         for entry in os.get_exec_path(env)
     ]
     path = shutil.which(name, path=os.pathsep.join(search_path))
     if path is None:
         raise FileNotFoundError(f"executable not found on PATH: {name}")
-    return os.path.abspath(path)
+    return _absolute(Path.cwd(), path)
 
 
 def validated_command(command, options):
@@ -40,7 +46,8 @@ def validated_command(command, options):
 
 
 def run_process(command, **kwargs):
-    return subprocess.run(validated_command(command, kwargs), **kwargs)
+    check = kwargs.pop("check", False)
+    return subprocess.run(validated_command(command, kwargs), check=check, **kwargs)
 
 
 def start_process(command, **kwargs):

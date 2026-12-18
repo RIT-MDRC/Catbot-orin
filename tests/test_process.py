@@ -1,7 +1,9 @@
 """Enforce argv execution and executable selection at the runtime boundary."""
 
+import json
 import os
 import sys
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -84,7 +86,7 @@ def test_offline_exec_receives_validated_command_and_limits(monkeypatch):
     monkeypatch.setattr(offline_worker.os, "execve", execute)
     offline_worker.main()
     executable, argv, env = execute.call_args.args
-    assert os.path.isabs(executable)
+    assert Path(executable).is_absolute()
     assert argv == [executable, "-c", "pass"]
     assert env == dict(os.environ)
     assert events == [
@@ -97,9 +99,6 @@ def test_offline_exec_receives_validated_command_and_limits(monkeypatch):
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux resource envelope")
 def test_offline_exec_preserves_pid_group_and_resource_limits():
-    import json
-    from pathlib import Path
-
     env = dict(os.environ)
     env["PYTHONPATH"] = str(Path(process.__file__).resolve().parents[1])
     code = (

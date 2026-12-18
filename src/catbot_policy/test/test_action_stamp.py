@@ -79,7 +79,7 @@ def adapter(monkeypatch):
         get_clock=lambda: SimpleNamespace(
             now=lambda: SimpleNamespace(to_msg=lambda: clock["stamp"])
         ),
-        get_logger=lambda: Mock(),
+        get_logger=Mock,
     )
     return module.PolicyNode, node, clock
 
