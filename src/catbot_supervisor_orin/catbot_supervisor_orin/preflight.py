@@ -9,6 +9,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from catbot_supervisor_orin.process import start_process
+
 # Bounded boot grace shared by the Orin supervisor's Pi lease decisions:
 # before the first probe has ever been received, an unseen Pi is waiting,
 # not lost, for this long after supervisor start. Job starts stay blocked
@@ -347,7 +349,7 @@ class ComputeProbe:
                 python=inference_python(device, str(p["policy_python"])),
             )
             self.output = self.files.enter_context(tempfile.TemporaryFile())
-            self.child = subprocess.Popen(
+            self.child = start_process(
                 spec.command,
                 env=spec.environment,
                 stdin=subprocess.DEVNULL,

@@ -10,6 +10,7 @@ import time
 import rclpy
 from catbot_policy.mapping import joint_to_actuator_degrees
 from catbot_policy.worker_launch import WorkerLaunchSpec
+from catbot_supervisor_orin.process import start_process
 from geometry_msgs.msg import Twist
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -166,7 +167,7 @@ class Bridge(WorkerProcess, Node):
         self.visual_poses = None
         self.last_visual_sample = None
         self.create_timer(1 / self.visualization_rate, self.publish_visualization)
-        self.process = subprocess.Popen(
+        self.process = start_process(
             spec.command,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

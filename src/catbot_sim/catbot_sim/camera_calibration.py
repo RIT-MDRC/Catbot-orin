@@ -5,10 +5,10 @@ import json
 import math
 import os
 import tempfile
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
+from defusedxml import ElementTree as ET
 
 
 def rotation(wxyz):

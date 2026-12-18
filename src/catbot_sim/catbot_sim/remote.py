@@ -16,6 +16,7 @@ from catbot_supervisor_orin.pi_launch_arguments import (
     PI_LAUNCH_ARGUMENT_NAMES,
     PI_LAUNCH_FILE_ARGUMENT_NAMES,
 )
+from catbot_supervisor_orin.process import resolve_executable, start_process
 
 from catbot_description import validate_positive
 
@@ -127,9 +128,9 @@ def main():
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
-    child = subprocess.Popen(
+    child = start_process(
         [
-            "ssh",
+            resolve_executable("ssh"),
             "-T",
             "-o",
             "BatchMode=yes",

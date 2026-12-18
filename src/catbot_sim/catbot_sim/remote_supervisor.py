@@ -1,6 +1,7 @@
 import json
 import os
 import select
+import shutil
 import signal
 import subprocess
 import sys
@@ -18,7 +19,7 @@ def main():
     for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, stop)
     child = subprocess.Popen(
-        ["bash", "-lc", config["command"]],
+        [shutil.which("bash") or "bash", "-lc", config["command"]],
         start_new_session=True,
         stdin=subprocess.DEVNULL,
     )

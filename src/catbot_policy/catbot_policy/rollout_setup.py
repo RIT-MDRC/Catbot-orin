@@ -6,6 +6,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from catbot_supervisor_orin.process import resolve_executable, run_process
+
 
 def find_rollout_repository():
     """Prefer the active workspace over a nested Catbot checkout's submodule."""
@@ -59,10 +61,12 @@ def prepare_rollout(repository: Path, run: Path):
     try:
         project.write_text(updated)
         for arguments in (("lock",), ("sync", "--locked")):
-            subprocess.run(
-                ["uv", *arguments, "--project", str(repository)], env=env, check=True
+            run_process(
+                [resolve_executable("uv"), *arguments, "--project", str(repository)],
+                env=env,
+                check=True,
             )
-        subprocess.run(
+        run_process(
             [
                 str(environment / "bin/python"),
                 "-c",

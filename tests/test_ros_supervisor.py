@@ -861,6 +861,8 @@ def test_pi_process_keeps_ros_live_for_signal_cleanup(tmp_path, signal_name):
     import subprocess
     import sys
 
+    from catbot_supervisor_orin.process import start_process
+
     ready = tmp_path / "ready"
     events = tmp_path / "events"
     code = r"""
@@ -896,7 +898,7 @@ target.main()
 assert not rclpy.ok()
 record('context_shutdown')
 """
-    child = subprocess.Popen(
+    child = start_process(
         [sys.executable, "-c", code, str(ready), str(events)],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

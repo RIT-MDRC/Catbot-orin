@@ -8,6 +8,8 @@ import subprocess
 import threading
 from pathlib import Path
 
+from catbot_supervisor_orin.process import start_process
+
 from catbot_policy.configuration import inference_python
 from catbot_policy.protocol import MAX_LINE_BYTES, VERSION
 from catbot_policy.worker_launch import WorkerLaunchSpec
@@ -75,7 +77,7 @@ class WorkerClient:
         )
         self.closed = False
         self.events = queue.Queue(maxsize=8)
-        self.process = subprocess.Popen(
+        self.process = start_process(
             spec.command,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

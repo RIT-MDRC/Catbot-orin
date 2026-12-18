@@ -10,6 +10,7 @@ import time
 from unittest.mock import Mock, call
 
 import pytest
+from catbot_supervisor_orin.process import start_process
 
 from catbot_sim import remote_supervisor as supervisor
 
@@ -148,7 +149,7 @@ def test_real_worker_is_reaped(tmp_path, shutdown):
         + "while True: time.sleep(1)\n"
     )
     command = "exec " + shlex.join([sys.executable, str(worker)])
-    process = subprocess.Popen(
+    process = start_process(
         [sys.executable, supervisor.__file__, json.dumps({"command": command})],
         stdin=subprocess.PIPE,
         stdout=subprocess.DEVNULL,
@@ -208,7 +209,7 @@ def test_real_descendant_is_killed_after_leader_exits(tmp_path):
         f"while not Path({str(ready_file)!r}).exists(): time.sleep(0.01)\n"
     )
     command = "exec " + shlex.join([sys.executable, str(leader)])
-    process = subprocess.Popen(
+    process = start_process(
         [sys.executable, supervisor.__file__, json.dumps({"command": command})],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,

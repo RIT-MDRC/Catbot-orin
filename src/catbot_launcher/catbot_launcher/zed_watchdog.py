@@ -8,6 +8,8 @@ import subprocess
 import time
 from dataclasses import dataclass
 
+from catbot_supervisor_orin.process import start_process
+
 
 def green_fraction(msg):
     """Sample a bounded grid, respecting channel order and padded rows.
@@ -176,7 +178,7 @@ def main(argv=None):
                 qos_profile_sensor_data,
             )
             node.get_logger().info(f"Starting camera; watching {topic}")
-            process = subprocess.Popen(command, start_new_session=True)
+            process = start_process(command, start_new_session=True)
             reason = None
             while rclpy.ok():
                 rclpy.spin_once(node, timeout_sec=0.2)

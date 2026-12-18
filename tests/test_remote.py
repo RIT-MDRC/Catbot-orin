@@ -9,6 +9,7 @@ import sys
 from unittest.mock import Mock, call
 
 import pytest
+from catbot_supervisor_orin.process import resolve_executable, run_process
 
 from catbot_sim import remote
 
@@ -34,7 +35,7 @@ def ssh(monkeypatch):
     child = Mock(returncode=0)
     child.poll.return_value = 0
     spawn = Mock(return_value=child)
-    monkeypatch.setattr(remote.subprocess, "Popen", spawn)
+    monkeypatch.setattr(remote, "start_process", spawn)
     monkeypatch.setattr(remote.signal, "signal", Mock())
     return argv, child, spawn
 
@@ -43,7 +44,8 @@ def test_remote_supervisor_and_quoting(ssh):
     _argv, child, spawn = ssh
     remote.main()
     command = spawn.call_args.args[0]
-    assert command[:3] == ["ssh", "-T", "-o"]
+    assert command[0].endswith("/ssh")
+    assert command[1:3] == ["-T", "-o"]
     assert command[-2] == "test-user@test-pi.local"
     shipped = shlex.split(command[-1])
     assert shipped[3] == remote.REMOTE
@@ -122,7 +124,7 @@ def test_supervisor_sources_cli_overlay_without_policy_artifacts(
     monkeypatch.setenv("PATH", str(bin_directory) + ":" + os.environ["PATH"])
     with monkeypatch.context() as execution:
         execution.setattr(subprocess, "Popen", REAL_POPEN)
-        result = subprocess.run(
+        result = run_process(
             ["bash", "-c", script], capture_output=True, text=True, check=False
         )
     assert result.returncode == 0, result.stderr

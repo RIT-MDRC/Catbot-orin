@@ -10,6 +10,7 @@ from unittest.mock import Mock, call
 
 import pytest
 from catbot_sim.worker_process import WorkerProcess
+from catbot_supervisor_orin.process import start_process
 
 FAKE = (
     Path(__file__).resolve().parents[1]
@@ -24,7 +25,7 @@ def worker():
     def spawn(mode):
         instance = WorkerProcess()
         instance.stopping = threading.Event()
-        instance.process = subprocess.Popen(
+        instance.process = start_process(
             [sys.executable, str(FAKE)],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from catbot_policy.configuration import validate_mapping
 from catbot_policy.files import sha256_file
 from catbot_policy.worker_launch import WorkerLaunchSpec
+from catbot_supervisor_orin.process import run_process
 
 
 class ConfigurationTests(unittest.TestCase):
@@ -119,7 +120,7 @@ def test_isolated_worker_can_import_mapping_validation():
     )
     import json
 
-    result = subprocess.run(
+    result = run_process(
         [sys.executable, "-I", "-c", code, str(runner), json.dumps(mapping_values())],
         env=spec.environment,
         capture_output=True,

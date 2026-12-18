@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from catbot_policy.protocol import validate_provider_contract
+from catbot_supervisor_orin.process import run_process
 from mapping_fixture import profile_values
 
 from catbot_description import load_profile, profile_hash
@@ -97,7 +98,7 @@ def test_fake_rollout_reports_supplied_profile(provider, configured):
         )
         description = load_profile(description)
     worker = Path(__file__).parents[3] / "external/Catbot/tests/fixtures/fake_worker.py"
-    result = subprocess.run(
+    result = run_process(
         [
             sys.executable,
             str(worker),

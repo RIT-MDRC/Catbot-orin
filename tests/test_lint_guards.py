@@ -4,12 +4,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+from catbot_supervisor_orin.process import run_process
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/check_no_inline_suppressions.py"
 
 
 def run_guard(root):
-    return subprocess.run(
+    return run_process(
         [sys.executable, str(SCRIPT), str(root)],
         capture_output=True,
         text=True,

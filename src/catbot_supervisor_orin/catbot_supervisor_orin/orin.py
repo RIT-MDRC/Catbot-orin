@@ -52,6 +52,7 @@ from catbot_supervisor_orin.preflight import (
     verdict,
     wait_out_refusal,
 )
+from catbot_supervisor_orin.process import resolve_executable, run_process
 from catbot_supervisor_orin.telemetry import Resources
 
 # A policy stop service call waits for the process to actually exit and be
@@ -132,8 +133,8 @@ class OrinSupervisor(Node):
         }
         if not self.tags["git_commit"]:
             try:
-                self.tags["git_commit"] = subprocess.run(
-                    ["git", "rev-parse", "HEAD"],
+                self.tags["git_commit"] = run_process(
+                    [resolve_executable("git"), "rev-parse", "HEAD"],
                     capture_output=True,
                     text=True,
                     timeout=2,

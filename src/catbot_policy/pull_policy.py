@@ -34,6 +34,7 @@ description_root = os.environ.get(
     "CATBOT_DESCRIPTION_PACKAGE_ROOT", str(policy_root.parent / "catbot_description")
 )
 sys.path.insert(0, description_root)
+sys.path.insert(0, str(policy_root.parent / "catbot_supervisor_orin"))
 from catbot_policy.deployment import main
 
 if __name__ == "__main__":

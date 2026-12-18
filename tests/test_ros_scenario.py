@@ -12,6 +12,11 @@ from pathlib import Path
 
 import pytest
 import rclpy
+from catbot_supervisor_orin.process import (
+    resolve_executable,
+    run_process,
+    start_process,
+)
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus
 from geometry_msgs.msg import TransformStamped, Twist
 from nav_msgs.msg import Odometry
@@ -45,11 +50,18 @@ FIXTURES = ROOT / "external/Catbot/tests/fixtures"
 
 
 def test_colcon_discovers_one_copy_of_each_shared_package(tmp_path):
-    output = subprocess.check_output(
-        ["colcon", "--log-base", str(tmp_path / "colcon-log"), "list"],
+    output = run_process(
+        [
+            resolve_executable("colcon"),
+            "--log-base",
+            str(tmp_path / "colcon-log"),
+            "list",
+        ],
         cwd=ROOT,
         text=True,
-    )
+        capture_output=True,
+        check=True,
+    ).stdout
     packages = {}
     for line in output.splitlines():
         name, path, _ = line.split("\t")
@@ -763,7 +775,7 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
     process = None
     try:
         with log.open("w") as output:
-            process = subprocess.Popen(
+            process = start_process(
                 command,
                 stdout=output,
                 stderr=subprocess.STDOUT,
@@ -1077,7 +1089,7 @@ def test_simulation_orin_entrypoint(tmp_path, use_profile):
     process = None
     try:
         with log.open("w") as output:
-            process = subprocess.Popen(
+            process = start_process(
                 command, stdout=output, stderr=subprocess.STDOUT, start_new_session=True
             )
             deadline = time.monotonic() + 25

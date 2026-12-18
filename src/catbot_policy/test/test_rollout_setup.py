@@ -43,7 +43,11 @@ class RolloutSetupTests(unittest.TestCase):
                     "PYTHONPATH": "/ros",
                 },
             ),
-            patch("catbot_policy.rollout_setup.subprocess.run") as run,
+            patch("catbot_policy.rollout_setup.run_process") as run,
+            patch(
+                "catbot_policy.rollout_setup.resolve_executable",
+                return_value="uv",
+            ),
         ):
             prepare_rollout(self.repository, self.root)
         self.assertIn("b" * 40, self.project.read_text())
@@ -73,8 +77,12 @@ class RolloutSetupTests(unittest.TestCase):
                 execute.calls = 0
                 with (
                     patch(
-                        "catbot_policy.rollout_setup.subprocess.run",
+                        "catbot_policy.rollout_setup.run_process",
                         side_effect=execute,
+                    ),
+                    patch(
+                        "catbot_policy.rollout_setup.resolve_executable",
+                        return_value="uv",
                     ),
                     self.assertRaisesRegex(RuntimeError, "policy selection unchanged"),
                 ):
@@ -84,7 +92,7 @@ class RolloutSetupTests(unittest.TestCase):
 
     def test_invalid_revision_never_runs_uv(self):
         self.manifest.write_text(json.dumps({"git_revision": "main"}))
-        with patch("catbot_policy.rollout_setup.subprocess.run") as run:
+        with patch("catbot_policy.rollout_setup.run_process") as run:
             with self.assertRaisesRegex(ValueError, "full git_revision"):
                 prepare_rollout(self.repository, self.root)
             run.assert_not_called()

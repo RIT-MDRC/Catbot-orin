@@ -15,6 +15,8 @@ import sys
 import unittest
 from pathlib import Path
 
+from catbot_supervisor_orin.process import run_process
+
 POLICY_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = (
     POLICY_ROOT / "pull_policy.py",
@@ -31,7 +33,7 @@ class BareScriptTests(unittest.TestCase):
         }
         for script in SCRIPTS:
             with self.subTest(script=script.name):
-                result = subprocess.run(
+                result = run_process(
                     [sys.executable, str(script), "--help"],
                     check=False,
                     capture_output=True,
