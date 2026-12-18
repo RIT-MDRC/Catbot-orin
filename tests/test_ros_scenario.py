@@ -12,6 +12,11 @@ from pathlib import Path
 
 import pytest
 import rclpy
+from catbot_supervisor_orin.process import (
+    resolve_executable,
+    run_process,
+    start_process,
+)
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus
 from geometry_msgs.msg import TransformStamped, Twist
 from nav_msgs.msg import Odometry
@@ -45,11 +50,18 @@ FIXTURES = ROOT / "external/Catbot/tests/fixtures"
 
 
 def test_colcon_discovers_one_copy_of_each_shared_package(tmp_path):
-    output = subprocess.check_output(
-        ["colcon", "--log-base", str(tmp_path / "colcon-log"), "list"],
+    output = run_process(
+        [
+            resolve_executable("colcon"),
+            "--log-base",
+            str(tmp_path / "colcon-log"),
+            "list",
+        ],
         cwd=ROOT,
         text=True,
-    )
+        capture_output=True,
+        check=True,
+    ).stdout
     packages = {}
     for line in output.splitlines():
         name, path, _ = line.split("\t")
@@ -284,7 +296,9 @@ def test_vertical_camera_mount_aligns_body_cloud_and_factory_imu(
             from catbot_sim.physical import rotate
 
             upward = rotate(inverse(odom_rotation), [0.0, 0.0, 0.1])
-            camera_position[:] = [a + b for a, b in zip(camera_position, upward)]
+            camera_position[:] = [
+                a + b for a, b in zip(camera_position, upward, strict=False)
+            ]
             moved = sample()
             assert moved["qpos"][2] == pytest.approx(expected_height + 0.1)
             assert inputs.height == pytest.approx(expected_height)
@@ -689,7 +703,7 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
                             actuator_name=name, valid=True, position_degrees=value
                         )
                         for name, value in zip(
-                            fixture["mapping"]["actuator_names"], measured
+                            fixture["mapping"]["actuator_names"], measured, strict=False
                         )
                     ],
                 )
@@ -728,7 +742,7 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
                             actuator_name=name, valid=True, position_degrees=value
                         )
                         for name, value in zip(
-                            fixture["mapping"]["actuator_names"], measured
+                            fixture["mapping"]["actuator_names"], measured, strict=False
                         )
                     ],
                 )
@@ -761,7 +775,7 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
     process = None
     try:
         with log.open("w") as output:
-            process = subprocess.Popen(
+            process = start_process(
                 command,
                 stdout=output,
                 stderr=subprocess.STDOUT,
@@ -887,6 +901,7 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
                         fixture["feedback"]["joint_positions"],
                         fixture["mapping"]["signs"],
                         fixture["mapping"]["offsets_degrees"],
+                        strict=False,
                     )
                 ]
                 assert list(holds[0].command.positions_degrees) == pytest.approx(
@@ -1074,7 +1089,7 @@ def test_simulation_orin_entrypoint(tmp_path, use_profile):
     process = None
     try:
         with log.open("w") as output:
-            process = subprocess.Popen(
+            process = start_process(
                 command, stdout=output, stderr=subprocess.STDOUT, start_new_session=True
             )
             deadline = time.monotonic() + 25

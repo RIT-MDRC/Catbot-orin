@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 import rclpy
+from catbot_supervisor_orin.process import start_process
 from mapping_fixture import profile_values
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import String
@@ -91,7 +92,7 @@ def test_all_local_simulation_with_real_workers(tmp_path):
     process = None
     try:
         with log.open("w") as output:
-            process = subprocess.Popen(
+            process = start_process(
                 command, stdout=output, stderr=subprocess.STDOUT, start_new_session=True
             )
             deadline = time.monotonic() + 210

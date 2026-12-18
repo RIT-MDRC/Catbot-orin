@@ -50,7 +50,7 @@ def test_holds_latest_measured_pose_without_advancing_episode(tmp_path):
     torch.testing.assert_close(
         runtime.previous_action_delta, expected_action - held_action
     )
-    assert max(abs(a - b) for a, b in zip(previous, commands[-1])) > 0.3
+    assert max(abs(a - b) for a, b in zip(previous, commands[-1], strict=False)) > 0.3
     assert runtime.gait_phase > 0
 
 
@@ -109,7 +109,7 @@ def test_activation_requires_a_successful_hold_and_can_recover(tmp_path, failed_
     held = commands[-1]
     runtime.startup_hold = False
     runtime.step(10.06, lambda names, targets: commands.append(targets))
-    assert max(abs(a - b) for a, b in zip(held, commands[-1])) > 0.3
+    assert max(abs(a - b) for a, b in zip(held, commands[-1], strict=False)) > 0.3
 
 
 def test_readiness_checks_policy_and_hardware_ranges_without_clamping():

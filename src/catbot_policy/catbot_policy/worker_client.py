@@ -8,6 +8,8 @@ import subprocess
 import threading
 from pathlib import Path
 
+from catbot_supervisor_orin.process import start_process
+
 from catbot_policy.configuration import inference_python
 from catbot_policy.protocol import MAX_LINE_BYTES, VERSION
 from catbot_policy.worker_launch import WorkerLaunchSpec
@@ -75,7 +77,7 @@ class WorkerClient:
         )
         self.closed = False
         self.events = queue.Queue(maxsize=8)
-        self.process = subprocess.Popen(
+        self.process = start_process(
             spec.command,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -91,10 +93,7 @@ class WorkerClient:
         self.thread.start()
         try:
             self.ready = self.events.get(timeout=startup_timeout)
-            if self.ready.get("type") != "ready":
-                raise RuntimeError(
-                    self.ready.get("error", "Worker failed to initialize")
-                )
+            self._require_ready()
         except queue.Empty as error:
             self.close()
             raise RuntimeError("Policy worker initialization timed out") from error
@@ -102,20 +101,27 @@ class WorkerClient:
             self.close()
             raise
 
+    def _require_ready(self):
+        if self.ready.get("type") != "ready":
+            raise RuntimeError(self.ready.get("error", "Worker failed to initialize"))
+
+    def _read_loop(self):
+        if self.stdout is None:
+            raise RuntimeError("No worker stdout")
+        while True:
+            line = self.stdout.readline(MAX_LINE_BYTES + 1)
+            if not line:
+                raise RuntimeError("Policy worker exited")
+            if len(line.encode()) > MAX_LINE_BYTES or not line.endswith("\n"):
+                raise ValueError("Invalid or oversized worker response")
+            value = json.loads(line)
+            if not isinstance(value, dict) or value.get("version") != VERSION:
+                raise ValueError("Unsupported worker protocol")
+            self.events.put_nowait(value)
+
     def _read(self):
         try:
-            if self.stdout is None:
-                raise RuntimeError("No worker stdout")
-            while True:
-                line = self.stdout.readline(MAX_LINE_BYTES + 1)
-                if not line:
-                    raise RuntimeError("Policy worker exited")
-                if len(line.encode()) > MAX_LINE_BYTES or not line.endswith("\n"):
-                    raise ValueError("Invalid or oversized worker response")
-                value = json.loads(line)
-                if not isinstance(value, dict) or value.get("version") != VERSION:
-                    raise ValueError("Unsupported worker protocol")
-                self.events.put_nowait(value)
+            self._read_loop()
         except (OSError, ValueError, RuntimeError, queue.Full) as error:
             try:
                 self.events.put_nowait({"type": "error", "error": str(error)})

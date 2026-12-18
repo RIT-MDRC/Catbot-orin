@@ -42,6 +42,18 @@ from catbot_interfaces.srv import (
 FIXTURES = Path(__file__).resolve().parents[1] / "external/Catbot/tests/fixtures"
 
 
+class PiSupervisorDouble(SimpleNamespace):
+    """Use real extracted callbacks with hardware-free state in pair tests."""
+
+    _manual_position_checked = RpiSupervisor._manual_position_checked
+    _validate_policy_enable = RpiSupervisor._validate_policy_enable
+    _recover_checked = RpiSupervisor._recover_checked
+    _on_recovery_complete = RpiSupervisor._on_recovery_complete
+    _complete_recovery_checked = RpiSupervisor._complete_recovery_checked
+    _on_recovery_cleared = RpiSupervisor._on_recovery_cleared
+    _clear_recovery_checked = RpiSupervisor._clear_recovery_checked
+
+
 class StepsFactory(ScriptFactory):
     def __init__(self, steps):
         self.steps = steps
@@ -133,7 +145,7 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
         positions = {
             name: offset if index % 3 == 2 else 0.0
             for index, (name, offset) in enumerate(
-                zip(names, fixture["mapping"]["offsets_degrees"])
+                zip(names, fixture["mapping"]["offsets_degrees"], strict=False)
             )
         }
         faults = dict.fromkeys(names, 0)
@@ -179,7 +191,9 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
 
         def position_command(message):
             received.append(message)
-            positions.update(zip(message.actuator_names, message.positions_degrees))
+            positions.update(
+                zip(message.actuator_names, message.positions_degrees, strict=False)
+            )
 
         body.create_subscription(
             ActuatorPositionCommand, "/body/control/position", position_command, 1
@@ -256,6 +270,7 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
                         names,
                         fixture["mapping"]["signs"],
                         fixture["mapping"]["offsets_degrees"],
+                        strict=False,
                     )
                 ]
                 for key in ("previous_contact", "has_stance"):
@@ -377,7 +392,7 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
         assert orin.session != previous_session
         until(lambda: received)
         assert dict(
-            zip(received[0].actuator_names, received[0].positions_degrees)
+            zip(received[0].actuator_names, received[0].positions_degrees, strict=False)
         ) == pytest.approx(held)
 
         until(lambda: len(received) >= 5)
@@ -396,7 +411,7 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
         assert orin.session != previous_session
         until(lambda: received)
         assert dict(
-            zip(received[0].actuator_names, received[0].positions_degrees)
+            zip(received[0].actuator_names, received[0].positions_degrees, strict=False)
         ) == pytest.approx(held)
         faults["bra"] = 256
         until(lambda: pi.gate.mode == Mode.EMERGENCY and not pi.runner.active)
@@ -587,7 +602,7 @@ def test_local_homing_without_orin_or_policy():
         body.create_service(MotorCommand, "/body/control/motor", motor)
 
         def explicit_move(msg):
-            targets = dict(zip(msg.actuator_names, msg.positions_degrees))
+            targets = dict(zip(msg.actuator_names, msg.positions_degrees, strict=False))
             if targets == dict.fromkeys(names, 0.0):
                 assert all(state == 8 for state in states.values())
                 assert [
@@ -858,6 +873,8 @@ def test_pi_process_keeps_ros_live_for_signal_cleanup(tmp_path, signal_name):
     import subprocess
     import sys
 
+    from catbot_supervisor_orin.process import start_process
+
     ready = tmp_path / "ready"
     events = tmp_path / "events"
     code = r"""
@@ -893,7 +910,7 @@ target.main()
 assert not rclpy.ok()
 record('context_shutdown')
 """
-    child = subprocess.Popen(
+    child = start_process(
         [sys.executable, "-c", code, str(ready), str(events)],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -1105,7 +1122,7 @@ def test_manual_supervisor_rejects_policy_faults_and_reordered_commands(monkeypa
     moves = Mock()
     moves.get_subscription_count.return_value = 1
     logger = Mock()
-    node = SimpleNamespace(
+    node = PiSupervisorDouble(
         get_logger=lambda: logger,
         settings=OperationalSettings(),
         axis_ids=tuple(range(12)),
@@ -1187,7 +1204,7 @@ def test_recover_clears_all_errors_and_preserves_original_stop_checks(
         futures.append(future)
         return future
 
-    pi = SimpleNamespace(
+    pi = PiSupervisorDouble(
         settings=OperationalSettings(),
         axis_ids=tuple(range(12)),
         controller_boards={axis: axis & ~1 for axis in range(12)},
@@ -1271,7 +1288,7 @@ def test_automatic_heartbeat_recovery_only_unlatches_after_stability(
     motor = Mock()
     motor.service_is_ready.return_value = True
     motor.call_async.return_value = future
-    pi = SimpleNamespace(
+    pi = PiSupervisorDouble(
         settings=OperationalSettings(),
         axis_ids=tuple(range(12)),
         controller_boards={axis: axis & ~1 for axis in range(12)},

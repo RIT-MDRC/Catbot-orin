@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from catbot_policy.protocol import validate_provider_contract
+from catbot_supervisor_orin.process import run_process
 from mapping_fixture import profile_values
 
 from catbot_description import load_profile, profile_hash
@@ -97,7 +98,7 @@ def test_fake_rollout_reports_supplied_profile(provider, configured):
         )
         description = load_profile(description)
     worker = Path(__file__).parents[3] / "external/Catbot/tests/fixtures/fake_worker.py"
-    result = subprocess.run(
+    result = run_process(
         [
             sys.executable,
             str(worker),
@@ -154,3 +155,15 @@ def test_conditioned_provider_hardware_survives_feedback_validation(provider):
     )
     feedback = {**fixture["feedback"], "hardware": value["hardware"]}
     assert validate_feedback(feedback)["hardware"] == value["hardware"]
+
+
+def test_non_mapping_provider_contract_is_type_error():
+    with pytest.raises(TypeError, match="Provider model"):
+        validate_provider_contract([], {}, {})
+
+
+def test_non_mapping_feedback_is_type_error():
+    from catbot_policy.protocol import validate_feedback
+
+    with pytest.raises(TypeError, match="named snapshot"):
+        validate_feedback([])

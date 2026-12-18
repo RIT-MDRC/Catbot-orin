@@ -10,6 +10,7 @@ import time
 import rclpy
 from catbot_policy.mapping import joint_to_actuator_degrees
 from catbot_policy.worker_launch import WorkerLaunchSpec
+from catbot_supervisor_orin.process import start_process
 from geometry_msgs.msg import Twist
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -166,7 +167,7 @@ class Bridge(WorkerProcess, Node):
         self.visual_poses = None
         self.last_visual_sample = None
         self.create_timer(1 / self.visualization_rate, self.publish_visualization)
-        self.process = subprocess.Popen(
+        self.process = start_process(
             spec.command,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -269,35 +270,43 @@ class Bridge(WorkerProcess, Node):
         if scene is not None and poses is not None:
             self.visualization.publish(scene, poses)
 
+    def _validate_worker_contract(self, first):
+        if "scene" not in first or "poses" not in first:
+            raise ValueError(
+                "Update the rollout submodule: worker lacks visualization data"
+            )
+        contract = first["contract"]
+        if (
+            self.robot_profile_sha256
+            and contract.get("robot_profile_sha256") != self.robot_profile_sha256
+        ):
+            raise ValueError(
+                "Rollout robot profile mismatch; update the rollout worker"
+            )
+        if self.robot_profile_sha256 and contract.get("mapping") != self.mapping:
+            raise ValueError("Rollout hardware mapping mismatch")
+        if self.robot_profile_sha256 and contract.get("geometry") != self.geometry:
+            raise ValueError("Rollout limb geometry mismatch")
+        if self.robot_profile_sha256 and (
+            contract.get("model") != self.model_settings
+            or contract.get("world") != self.world_settings
+        ):
+            raise ValueError("Rollout model configuration mismatch")
+        contract["mapping"] = self.mapping
+        self.contract = contract
+        dt = float(contract["policy_contract"]["control_timestep"])
+        if not math.isfinite(dt) or dt <= 0:
+            raise ValueError("Invalid simulation timestep")
+        return dt
+
+    def _require_fresh_commands(self, received):
+        if not self.managed_policy and time.monotonic() - received > self.timeout:
+            raise RuntimeError("Policy commands timed out; restart the entire launch")
+
     def run_worker(self):
         try:
             first = self.read_worker()
-            if "scene" not in first or "poses" not in first:
-                raise ValueError(
-                    "Update the rollout submodule: worker lacks visualization data"
-                )
-            contract = first["contract"]
-            if (
-                self.robot_profile_sha256
-                and contract.get("robot_profile_sha256") != self.robot_profile_sha256
-            ):
-                raise ValueError(
-                    "Rollout robot profile mismatch; update the rollout worker"
-                )
-            if self.robot_profile_sha256 and contract.get("mapping") != self.mapping:
-                raise ValueError("Rollout hardware mapping mismatch")
-            if self.robot_profile_sha256 and contract.get("geometry") != self.geometry:
-                raise ValueError("Rollout limb geometry mismatch")
-            if self.robot_profile_sha256 and (
-                contract.get("model") != self.model_settings
-                or contract.get("world") != self.world_settings
-            ):
-                raise ValueError("Rollout model configuration mismatch")
-            contract["mapping"] = self.mapping
-            self.contract = contract
-            dt = float(contract["policy_contract"]["control_timestep"])
-            if not math.isfinite(dt) or dt <= 0:
-                raise ValueError("Invalid simulation timestep")
+            dt = self._validate_worker_contract(first)
             if self.backend == "simulation":
                 self.latest(first)
             else:
@@ -344,13 +353,7 @@ class Bridge(WorkerProcess, Node):
                     # Keep the initial pose until the policy starts responding.
                     self.latest({"feedback": first["feedback"]})
                 else:
-                    if (
-                        not self.managed_policy
-                        and time.monotonic() - received > self.timeout
-                    ):
-                        raise RuntimeError(
-                            "Policy commands timed out; restart the entire launch"
-                        )
+                    self._require_fresh_commands(received)
                     request = {"version": 1, "targets": targets, "command": command}
                     self.request_started = time.monotonic()
                     self.process.stdin.write(
@@ -366,7 +369,7 @@ class Bridge(WorkerProcess, Node):
                         self.sim_elapsed += dt
                 # No catch-up bursts if simulation is slower than real time.
                 deadline = max(deadline + dt, time.monotonic())
-        except (OSError, ValueError, KeyError, RuntimeError) as error:
+        except (OSError, TypeError, ValueError, KeyError, RuntimeError) as error:
             self.errors.put(error)
 
     def report_metrics(self):

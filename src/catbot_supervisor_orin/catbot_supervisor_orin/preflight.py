@@ -9,6 +9,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from catbot_supervisor_orin.process import start_process
+
 # Bounded boot grace shared by the Orin supervisor's Pi lease decisions:
 # before the first probe has ever been received, an unseen Pi is waiting,
 # not lost, for this long after supervisor start. Job starts stay blocked
@@ -295,6 +297,15 @@ class ClockMonitor:
         }
 
 
+def _preflight_project(project, device, sync):
+    """CUDA preflight runs from the prepared cuda subproject, unsynced."""
+    if device.startswith("cuda"):
+        if sync:
+            raise ValueError("CUDA preflight requires its prepared environment")
+        return project / "cuda"
+    return project
+
+
 class ComputeProbe:
     """One finite probe. No PyTorch import or blocking wait in the ROS process."""
 
@@ -321,10 +332,7 @@ class ComputeProbe:
             environment, sync = WorkerLaunchSpec.resolve(
                 device, project, p["policy_worker_environment"], p["policy_worker_sync"]
             )
-            if device.startswith("cuda"):
-                if sync:
-                    raise ValueError("CUDA preflight requires its prepared environment")
-                project = project / "cuda"
+            project = _preflight_project(project, device, sync)
             spec = WorkerLaunchSpec.build(
                 project,
                 str(p["policy_uv_executable"]),
@@ -341,7 +349,7 @@ class ComputeProbe:
                 python=inference_python(device, str(p["policy_python"])),
             )
             self.output = self.files.enter_context(tempfile.TemporaryFile())
-            self.child = subprocess.Popen(
+            self.child = start_process(
                 spec.command,
                 env=spec.environment,
                 stdin=subprocess.DEVNULL,

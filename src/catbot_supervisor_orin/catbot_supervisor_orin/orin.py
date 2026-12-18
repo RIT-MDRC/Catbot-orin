@@ -52,6 +52,7 @@ from catbot_supervisor_orin.preflight import (
     verdict,
     wait_out_refusal,
 )
+from catbot_supervisor_orin.process import resolve_executable, run_process
 from catbot_supervisor_orin.telemetry import Resources
 
 # A policy stop service call waits for the process to actually exit and be
@@ -132,8 +133,8 @@ class OrinSupervisor(Node):
         }
         if not self.tags["git_commit"]:
             try:
-                self.tags["git_commit"] = subprocess.run(
-                    ["git", "rev-parse", "HEAD"],
+                self.tags["git_commit"] = run_process(
+                    [resolve_executable("git"), "rev-parse", "HEAD"],
                     capture_output=True,
                     text=True,
                     timeout=2,
@@ -632,81 +633,85 @@ class OrinSupervisor(Node):
         if message.session == self.session and message.sequence > self.action_sequence:
             self.action_sequence, self.action_at = message.sequence, time.monotonic()
 
-    def job(self, request, response):
-        try:
-            operation = request.operation or ("start" if request.start else "stop")
-            if request.name == "policy" and operation == "clear_errors":
-                self.jobs.errors.pop("policy", None)
-                response.success, response.message = (
-                    True,
-                    "Policy job error cleared; explicit start required",
-                )
-                return response
-            if operation not in ("start", "stop", "restart"):
-                raise ValueError("Operation must be start, stop, or restart")
-            if request.name in self.offline.jobs.commands:
-                if operation == "stop":
-                    self.offline.cancel(request.name, time.monotonic())
-                else:
-                    if self.jobs.children.get("policy") is not None:
-                        raise ValueError("Offline work requires policy stopped")
-                    self.offline.enqueue(request.name)
-                response.success, response.message = True, "offline request accepted"
-                return response
-            self.jobs.validate_name(request.name)
-            if operation != "stop":
-                refusal = self.wait_for_start_gates(request.name)
-                if refusal:
-                    raise ValueError(refusal)
-            if request.name == "policy" and operation == "stop":
-                # The stop call ends when the policy has actually stopped:
-                # wait_stopped drives the escalation/reaping tick from
-                # this service thread while the timer tick (heartbeat)
-                # keeps running on its own executor thread.
-                self.jobs.stop("policy", time.monotonic())
-                if not self.jobs.wait_stopped("policy", POLICY_STOP_TIMEOUT):
-                    response.success = False
-                    response.message = (
-                        "policy is still stopping; query get_status for completion"
-                    )
-                    return response
-                self.policy_ready = self.policy_verified = False
-                self.policy_started_at = self.policy_ready_at = None
-                self.load_error = self.bundle_id = ""
-                self.jobs.errors.pop("policy", None)
-                response.success, response.message = True, "policy stopped"
-                return response
-            if request.name == "policy" and operation == "restart":
-                previous_pid = self.jobs.status("policy")["policy"]["pid"]
-                self.jobs.restart("policy", time.monotonic())
-                if previous_pid is not None and not self.jobs.wait_until(
-                    lambda: self.jobs.status("policy")["policy"]["pid"] != previous_pid,
-                    POLICY_STOP_TIMEOUT,
-                ):
-                    response.success = False
-                    response.message = (
-                        "policy restart is still stopping the previous process; "
-                        "query get_status for completion"
-                    )
-                    return response
-                response.success, response.message = (
-                    True,
-                    (
-                        "policy restarting; previous process stopped"
-                        if previous_pid is not None
-                        else "policy starting"
-                    ),
-                )
-                return response
-            getattr(self.jobs, operation)(request.name, time.monotonic())
-            if request.name == "recording":
-                # An operator stop latches the auto-start off until an
-                # operator start (or a supervisor restart) re-arms it.
-                self.recording_auto_suppressed = operation == "stop"
+    def _dispatch_job(self, request, response, operation):
+        if request.name == "policy" and operation == "clear_errors":
+            self.jobs.errors.pop("policy", None)
             response.success, response.message = (
                 True,
-                "accepted; query get_status for completion",
+                "Policy job error cleared; explicit start required",
             )
+            return response
+        if operation not in ("start", "stop", "restart"):
+            raise ValueError("Operation must be start, stop, or restart")
+        if request.name in self.offline.jobs.commands:
+            if operation == "stop":
+                self.offline.cancel(request.name, time.monotonic())
+            else:
+                if self.jobs.children.get("policy") is not None:
+                    raise ValueError("Offline work requires policy stopped")
+                self.offline.enqueue(request.name)
+            response.success, response.message = True, "offline request accepted"
+            return response
+        self.jobs.validate_name(request.name)
+        if operation != "stop":
+            refusal = self.wait_for_start_gates(request.name)
+            if refusal:
+                raise ValueError(refusal)
+        if request.name == "policy" and operation == "stop":
+            # The stop call ends when the policy has actually stopped:
+            # wait_stopped drives the escalation/reaping tick from
+            # this service thread while the timer tick (heartbeat)
+            # keeps running on its own executor thread.
+            self.jobs.stop("policy", time.monotonic())
+            if not self.jobs.wait_stopped("policy", POLICY_STOP_TIMEOUT):
+                response.success = False
+                response.message = (
+                    "policy is still stopping; query get_status for completion"
+                )
+                return response
+            self.policy_ready = self.policy_verified = False
+            self.policy_started_at = self.policy_ready_at = None
+            self.load_error = self.bundle_id = ""
+            self.jobs.errors.pop("policy", None)
+            response.success, response.message = True, "policy stopped"
+            return response
+        if request.name == "policy" and operation == "restart":
+            previous_pid = self.jobs.status("policy")["policy"]["pid"]
+            self.jobs.restart("policy", time.monotonic())
+            if previous_pid is not None and not self.jobs.wait_until(
+                lambda: self.jobs.status("policy")["policy"]["pid"] != previous_pid,
+                POLICY_STOP_TIMEOUT,
+            ):
+                response.success = False
+                response.message = (
+                    "policy restart is still stopping the previous process; "
+                    "query get_status for completion"
+                )
+                return response
+            response.success, response.message = (
+                True,
+                (
+                    "policy restarting; previous process stopped"
+                    if previous_pid is not None
+                    else "policy starting"
+                ),
+            )
+            return response
+        getattr(self.jobs, operation)(request.name, time.monotonic())
+        if request.name == "recording":
+            # An operator stop latches the auto-start off until an
+            # operator start (or a supervisor restart) re-arms it.
+            self.recording_auto_suppressed = operation == "stop"
+        response.success, response.message = (
+            True,
+            "accepted; query get_status for completion",
+        )
+        return response
+
+    def job(self, request, response):
+        operation = request.operation or ("start" if request.start else "stop")
+        try:
+            return self._dispatch_job(request, response, operation)
         except (ValueError, OSError) as error:
             if request.name == "policy" and operation in ("start", "restart"):
                 self.last_start_failure = {

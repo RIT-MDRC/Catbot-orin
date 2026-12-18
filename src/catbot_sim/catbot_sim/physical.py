@@ -312,6 +312,59 @@ class PhysicalInputs:
             self.ground_status.publish(String(data=json.dumps(report, allow_nan=False)))
             self.last_ground_report = now
 
+    def _apply_ground_result(self, future, now, observed):
+        result = future.result()
+        if now - observed > self.ground_depth_timeout:
+            raise ValueError("Floor depth calculation expired; waiting for fresh depth")
+        height, quality, position, frame, stamp = result
+        result_age = (
+            self.node.get_clock().now().nanoseconds - Time.from_msg(stamp).nanoseconds
+        ) * 1e-9
+        if not -self.skew <= result_age <= self.ground_depth_timeout:
+            raise ValueError("Calculated floor depth is stale or out of sync")
+        self.ground_tracker.observe(height, quality, observed)
+        if self.ground_filter.height is not None:
+            self.height = self.ground_filter.height
+            self.ground_ready = True
+            reference = PoseStamped()
+            reference.header.frame_id, reference.header.stamp = (
+                frame,
+                stamp,
+            )
+            reference.pose.position.x, reference.pose.position.y = position[:2]
+            reference.pose.position.z = -self.height
+            reference.pose.orientation.w = 1.0
+            self.ground_pose.publish(reference)
+
+    def _submit_ground_sample(self, samples, now):
+        if (
+            "depth" not in samples
+            or "intrinsics" not in samples
+            or "odom" not in samples
+        ):
+            raise ValueError("Waiting for depth, camera intrinsics and odometry")
+        image, received = samples["depth"]
+        captured = Time.from_msg(image.header.stamp).nanoseconds
+        age = (self.node.get_clock().now().nanoseconds - captured) * 1e-9
+        if (
+            captured <= 0
+            or not 0 <= now - received <= self.ground_depth_timeout
+            or not -self.skew <= age <= self.ground_depth_timeout
+        ):
+            raise ValueError("Depth image is stale or its clock is out of sync")
+        if (
+            self.ground_future is None
+            and captured > self.last_ground_stamp
+            and now - self.last_ground_attempt >= 0.5
+        ):
+            self.last_ground_attempt = now
+            self.last_ground_stamp = captured
+            self.future_generation = self.ground_generation
+            self.future_observed = received
+            self.ground_future = self.ground_executor.submit(
+                self.fit_ground_sample, samples
+            )
+
     def update_ground(self, samples, now):
         """Always observe; fitting/reacquisition never depend on Policy worker state."""
         with self.ground_lock:
@@ -324,35 +377,7 @@ class PhysicalInputs:
                 self.ground_future = None
                 if generation == self.ground_generation:
                     try:
-                        result = future.result()
-                        if now - observed > self.ground_depth_timeout:
-                            raise ValueError(
-                                "Floor depth calculation expired; waiting for fresh depth"
-                            )
-                        height, quality, position, frame, stamp = result
-                        result_age = (
-                            self.node.get_clock().now().nanoseconds
-                            - Time.from_msg(stamp).nanoseconds
-                        ) * 1e-9
-                        if not -self.skew <= result_age <= self.ground_depth_timeout:
-                            raise ValueError(
-                                "Calculated floor depth is stale or out of sync"
-                            )
-                        self.ground_tracker.observe(height, quality, observed)
-                        if self.ground_filter.height is not None:
-                            self.height = self.ground_filter.height
-                            self.ground_ready = True
-                            reference = PoseStamped()
-                            reference.header.frame_id, reference.header.stamp = (
-                                frame,
-                                stamp,
-                            )
-                            reference.pose.position.x, reference.pose.position.y = (
-                                position[:2]
-                            )
-                            reference.pose.position.z = -self.height
-                            reference.pose.orientation.w = 1.0
-                            self.ground_pose.publish(reference)
+                        self._apply_ground_result(future, now, observed)
                     except ExtrapolationException as error:
                         # The matching TF had still not arrived after the
                         # bounded wait. Skip this depth frame only: the next
@@ -379,35 +404,7 @@ class PhysicalInputs:
                     "Waiting for a fresh completed floor calculation", now
                 )
             try:
-                if (
-                    "depth" not in samples
-                    or "intrinsics" not in samples
-                    or "odom" not in samples
-                ):
-                    raise ValueError(
-                        "Waiting for depth, camera intrinsics and odometry"
-                    )
-                image, received = samples["depth"]
-                captured = Time.from_msg(image.header.stamp).nanoseconds
-                age = (self.node.get_clock().now().nanoseconds - captured) * 1e-9
-                if (
-                    captured <= 0
-                    or not 0 <= now - received <= self.ground_depth_timeout
-                    or not -self.skew <= age <= self.ground_depth_timeout
-                ):
-                    raise ValueError("Depth image is stale or its clock is out of sync")
-                if (
-                    self.ground_future is None
-                    and captured > self.last_ground_stamp
-                    and now - self.last_ground_attempt >= 0.5
-                ):
-                    self.last_ground_attempt = now
-                    self.last_ground_stamp = captured
-                    self.future_generation = self.ground_generation
-                    self.future_observed = received
-                    self.ground_future = self.ground_executor.submit(
-                        self.fit_ground_sample, samples
-                    )
+                self._submit_ground_sample(samples, now)
             except (ValueError, KeyError, TypeError) as error:
                 self.ground_tracker.unavailable(str(error), now)
             self.publish_ground_status(now)

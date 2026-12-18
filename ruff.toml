@@ -9,9 +9,15 @@ extend-exclude = [
 ]
 
 [lint]
-select = ["I", "UP", "RUF"]
+select = ["I", "UP", "RUF", "B", "BLE", "S", "TRY", "DTZ", "LOG", "G"]
+ignore = ["TRY003"]
 
 [lint.per-file-ignores]
 "tests/**" = ["S101", "T20", "ANN", "D", "PLR", "SLF"]
 "**/test_*.py" = ["S101", "T20", "ANN", "D", "PLR", "SLF"]
 "**/test/**" = ["S101", "T20", "ANN", "D", "PLR", "SLF"]
+
+"src/catbot_supervisor_orin/catbot_supervisor_orin/process.py" = ["S603"]
+"src/catbot_sim/catbot_sim/remote_supervisor.py" = ["S603"]
+"src/catbot_supervisor_orin/catbot_supervisor_orin/offline_worker.py" = ["S606"]
+"src/catbot_launcher/launch/main.launch.py" = ["S104"]

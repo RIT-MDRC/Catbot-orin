@@ -122,8 +122,8 @@ def node(bridge_module, monkeypatch):
         ),
     )
     monkeypatch.setattr(
-        bridge_module.subprocess,
-        "Popen",
+        bridge_module,
+        "start_process",
         Mock(return_value=Mock(stdin=io.StringIO(), stdout=io.StringIO())),
     )
     monkeypatch.setattr(bridge_module.threading, "Thread", Mock())

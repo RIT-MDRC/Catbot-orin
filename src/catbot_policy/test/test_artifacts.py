@@ -77,6 +77,8 @@ class ArtifactTests(unittest.TestCase):
 
     def test_downloader_shorthand(self):
         self.assertEqual(run_path("ow4nsasy"), f"{DEFAULT_ENTITY}/catbot/ow4nsasy")
+        with self.assertRaisesRegex(TypeError, "Run must be a string"):
+            run_path(123)
         self.assertEqual(checkpoint_name("19999"), "model_19999.pt")
         self.assertEqual(checkpoint_name("model_19999.pt"), "model_19999.pt")
         for value in ("-1", "../../model_1.pt", "1.5"):

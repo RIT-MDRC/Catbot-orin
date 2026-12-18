@@ -51,28 +51,29 @@ class GroundEstimator:
             self.process.close()
             self.process = None
 
+    def _exchange(self, points, up):
+        if self.process is None:
+            context = multiprocessing.get_context("spawn")
+            self.connection, child = context.Pipe()
+            self.process = context.Process(target=_serve, args=(child,), daemon=True)
+            self.process.start()
+            child.close()
+            if not self.connection.poll(self.startup_timeout):
+                raise TimeoutError("Ground estimator startup timed out")
+            ready = self.connection.recv()
+            if ready != "ready":
+                raise OSError("Ground estimator startup failed: " + str(ready))
+        self.connection.send((points, up))
+        if not self.connection.poll(self.timeout):
+            raise TimeoutError("Ground plane fit timed out")
+        return self.connection.recv()
+
     def fit(self, points, up):
         with self.lock:
             if self.closed:
                 raise RuntimeError("Ground estimator closed")
             try:
-                if self.process is None:
-                    context = multiprocessing.get_context("spawn")
-                    self.connection, child = context.Pipe()
-                    self.process = context.Process(
-                        target=_serve, args=(child,), daemon=True
-                    )
-                    self.process.start()
-                    child.close()
-                    if not self.connection.poll(self.startup_timeout):
-                        raise TimeoutError("Ground estimator startup timed out")
-                    ready = self.connection.recv()
-                    if ready != "ready":
-                        raise OSError("Ground estimator startup failed: " + str(ready))
-                self.connection.send((points, up))
-                if not self.connection.poll(self.timeout):
-                    raise TimeoutError("Ground plane fit timed out")
-                success, value = self.connection.recv()
+                success, value = self._exchange(points, up)
             except (EOFError, OSError, TimeoutError) as error:
                 self._stop()
                 raise RuntimeError(

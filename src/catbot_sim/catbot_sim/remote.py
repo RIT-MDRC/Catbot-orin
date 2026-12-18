@@ -16,10 +16,33 @@ from catbot_supervisor_orin.pi_launch_arguments import (
     PI_LAUNCH_ARGUMENT_NAMES,
     PI_LAUNCH_FILE_ARGUMENT_NAMES,
 )
+from catbot_supervisor_orin.process import resolve_executable, start_process
 
 from catbot_description import validate_positive
 
 REMOTE = Path(__file__).with_name("remote_supervisor.py").read_text()
+
+
+def _parse_rpi_arguments(text):
+    """Parse and validate Pi launch arguments JSON."""
+    rpi_arguments = json.loads(text)
+    if not isinstance(rpi_arguments, dict) or set(rpi_arguments) - set(
+        PI_LAUNCH_ARGUMENT_NAMES
+    ):
+        raise ValueError("Unknown Pi launch setting")
+    validate_positive(
+        {
+            key: value
+            for key, value in rpi_arguments.items()
+            if key not in PI_LAUNCH_FILE_ARGUMENT_NAMES
+        }
+    )
+    if any(
+        not isinstance(rpi_arguments.get(key, ""), str)
+        for key in PI_LAUNCH_FILE_ARGUMENT_NAMES
+    ):
+        raise ValueError("Hardware configuration paths must be strings")
+    return rpi_arguments
 
 
 def main():
@@ -63,23 +86,7 @@ def main():
         args.robot_profile = args.robot_calibration = ""
 
     try:
-        rpi_arguments = json.loads(args.rpi_launch_arguments)
-        if not isinstance(rpi_arguments, dict) or set(rpi_arguments) - set(
-            PI_LAUNCH_ARGUMENT_NAMES
-        ):
-            raise ValueError("Unknown Pi launch setting")
-        validate_positive(
-            {
-                key: value
-                for key, value in rpi_arguments.items()
-                if key not in PI_LAUNCH_FILE_ARGUMENT_NAMES
-            }
-        )
-        if any(
-            not isinstance(rpi_arguments.get(key, ""), str)
-            for key in PI_LAUNCH_FILE_ARGUMENT_NAMES
-        ):
-            raise ValueError("Hardware configuration paths must be strings")
+        rpi_arguments = _parse_rpi_arguments(args.rpi_launch_arguments)
     except (ValueError, TypeError) as error:
         parser.error(str(error))
     if (
@@ -88,42 +95,37 @@ def main():
         or any(c.isspace() for c in args.host + args.user)
     ):
         raise ValueError("Invalid SSH destination")
-    quote = shlex.quote
-    setup = [
-        "source " + quote(args.environment),
-        "source "
-        + quote(args.ros_overlay or args.workspace.rstrip("/") + "/install/setup.bash"),
+    command = [
+        "ros2",
+        "launch",
+        "catbot_supervisor_pi",
+        "rpi.launch.py",
+        "network_interface:=" + args.network_interface,
+        *(["mapping_file:=" + args.mapping_file] if args.mapping_file else []),
+        *(
+            ["robot_description:=" + args.robot_description]
+            if args.robot_description
+            else []
+        ),
+        *[
+            name + ":=" + str(value)
+            for name, value in rpi_arguments.items()
+            if value != ""
+        ],
     ]
-    command = shlex.join(
-        [
-            "ros2",
-            "launch",
-            "catbot_supervisor_pi",
-            "rpi.launch.py",
-            "network_interface:=" + args.network_interface,
-            *(["mapping_file:=" + args.mapping_file] if args.mapping_file else []),
-            *(
-                ["robot_description:=" + args.robot_description]
-                if args.robot_description
-                else []
-            ),
-            *[
-                name + ":=" + str(value)
-                for name, value in rpi_arguments.items()
-                if value != ""
-            ],
-        ]
-    )
-    script = " && ".join([*setup, "exec " + command])
-    remote_command = shlex.join(
-        ["python3", "-u", "-c", REMOTE, json.dumps({"command": script})]
-    )
+    config = {
+        "environment": args.environment,
+        "overlay": args.ros_overlay
+        or args.workspace.rstrip("/") + "/install/setup.bash",
+        "argv": command,
+    }
+    remote_command = shlex.join(["python3", "-u", "-c", REMOTE, json.dumps(config)])
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())
-    child = subprocess.Popen(
+    child = start_process(
         [
-            "ssh",
+            resolve_executable("ssh"),
             "-T",
             "-o",
             "BatchMode=yes",

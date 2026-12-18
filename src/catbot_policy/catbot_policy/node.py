@@ -156,17 +156,18 @@ class PolicyNode(Node):
             else "",
         )
         try:
-            if (
-                self.hardware_startup
-                and self.worker.ready.get("hardware_startup_version") != 3
-            ):
-                raise ValueError(
-                    "Policy worker lacks measured-pose cosine startup support"
-                )
+            self._require_hardware_startup_support()
             self.initialize()
         except BaseException:
             self.worker.close()
             raise
+
+    def _require_hardware_startup_support(self):
+        if (
+            self.hardware_startup
+            and self.worker.ready.get("hardware_startup_version") != 3
+        ):
+            raise ValueError("Policy worker lacks measured-pose cosine startup support")
 
     def initialize(self):
         directory = str(self.declare_parameter("recording_directory", "").value)
@@ -281,7 +282,7 @@ class PolicyNode(Node):
             validate_provider_contract(
                 value, self.metadata, self.mapping, getattr(self, "description", None)
             )
-        except ValueError:
+        except (TypeError, ValueError):
             self.contract_ready = False
             self._publish_ready(False, "provider contract mismatch")
             raise

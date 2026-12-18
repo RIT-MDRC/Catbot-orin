@@ -72,7 +72,7 @@ def decode_setting(original: Any, value: str) -> Any:
     parsed = yaml.safe_load(value)
     if isinstance(original, bool):
         if not isinstance(parsed, bool):
-            raise ValueError("Boolean launch options must be true or false")
+            raise TypeError("Boolean launch options must be true or false")
         return parsed
     if isinstance(original, (list, float, int)):
         items = parsed if isinstance(original, list) else [parsed]

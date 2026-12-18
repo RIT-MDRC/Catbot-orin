@@ -2,7 +2,6 @@
 
 import json
 import os
-import shlex
 import signal
 import subprocess
 import sys
@@ -10,6 +9,7 @@ import time
 from unittest.mock import Mock, call
 
 import pytest
+from catbot_supervisor_orin.process import start_process
 
 from catbot_sim import remote_supervisor as supervisor
 
@@ -22,7 +22,16 @@ def supervise(monkeypatch):
     spawn = Mock(return_value=child)
     kill = Mock()
     handlers = {}
-    monkeypatch.setattr(sys, "argv", ["supervisor", json.dumps({"command": "worker"})])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "supervisor",
+            json.dumps(
+                {"environment": "/env", "overlay": "/overlay", "argv": ["worker"]}
+            ),
+        ],
+    )
     monkeypatch.setattr(supervisor.subprocess, "Popen", spawn)
     monkeypatch.setattr(supervisor.os, "killpg", kill)
     monkeypatch.setattr(
@@ -147,9 +156,13 @@ def test_real_worker_is_reaped(tmp_path, shutdown):
         + f"open({str(pid_file)!r}, 'w').write(str(os.getpid()))\n"
         + "while True: time.sleep(1)\n"
     )
-    command = "exec " + shlex.join([sys.executable, str(worker)])
-    process = subprocess.Popen(
-        [sys.executable, supervisor.__file__, json.dumps({"command": command})],
+    config = {
+        "environment": "/dev/null",
+        "overlay": "/dev/null",
+        "argv": [sys.executable, str(worker)],
+    }
+    process = start_process(
+        [sys.executable, supervisor.__file__, json.dumps(config)],
         stdin=subprocess.PIPE,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
@@ -207,9 +220,13 @@ def test_real_descendant_is_killed_after_leader_exits(tmp_path):
         f"subprocess.Popen({[sys.executable, str(descendant)]!r})\n"
         f"while not Path({str(ready_file)!r}).exists(): time.sleep(0.01)\n"
     )
-    command = "exec " + shlex.join([sys.executable, str(leader)])
-    process = subprocess.Popen(
-        [sys.executable, supervisor.__file__, json.dumps({"command": command})],
+    config = {
+        "environment": "/dev/null",
+        "overlay": "/dev/null",
+        "argv": [sys.executable, str(leader)],
+    }
+    process = start_process(
+        [sys.executable, supervisor.__file__, json.dumps(config)],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -232,3 +249,55 @@ def test_real_descendant_is_killed_after_leader_exits(tmp_path):
         if process.poll() is None:
             process.kill()
         process.communicate(timeout=5)
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        None,
+        {},
+        {"command": "echo unsafe"},
+        {"environment": "", "overlay": "/dev/null", "argv": ["true"]},
+        {"environment": "/dev/null", "overlay": "/dev/null", "argv": "true"},
+        {"environment": "/dev/null", "overlay": "/dev/null", "argv": []},
+    ],
+)
+def test_invalid_launch_config_is_rejected(config):
+    with pytest.raises(ValueError):
+        supervisor.launch_command(config)
+
+
+def test_missing_bash_fails_closed(monkeypatch):
+    monkeypatch.setattr(supervisor.shutil, "which", lambda _: None)
+    with pytest.raises(FileNotFoundError, match="bash"):
+        supervisor.launch_command(
+            {"environment": "/dev/null", "overlay": "/dev/null", "argv": ["true"]}
+        )
+
+
+def test_bootstrap_preserves_metacharacters_and_fails_on_setup_error(tmp_path):
+    from catbot_supervisor_orin.process import run_process
+
+    environment = tmp_path / "environment; $(false).bash"
+    environment.write_text(
+        'test "$#" = 0 || return 19\nexport CATBOT_BOOTSTRAP_TEST=ready\n'
+    )
+    overlay = tmp_path / "overlay with spaces.bash"
+    overlay.write_text('test "$CATBOT_BOOTSTRAP_TEST" = ready\n')
+    sentinel = tmp_path / "injected"
+    argument = f"$(touch {sentinel}); * quotes"
+    config = {
+        "environment": str(environment),
+        "overlay": str(overlay),
+        "argv": [sys.executable, "-c", "import sys; print(sys.argv[1])", argument],
+    }
+    result = run_process(
+        supervisor.launch_command(config), capture_output=True, text=True, check=True
+    )
+    assert result.stdout.rstrip("\n") == argument
+    assert not sentinel.exists()
+    overlay.write_text("return 17\n")
+    config["argv"] = [sys.executable, "-c", f"open({str(sentinel)!r}, 'w').close()"]
+    result = run_process(supervisor.launch_command(config), check=False)
+    assert result.returncode == 17
+    assert not sentinel.exists()

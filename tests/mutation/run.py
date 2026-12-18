@@ -19,6 +19,9 @@ from cosmic_ray.work_db import use_db
 from cosmic_ray.work_item import WorkerOutcome, WorkResult
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src/catbot_supervisor_orin"))
+from catbot_supervisor_orin.process import run_process
+
 SIM = "src/catbot_sim/catbot_sim/"
 SUPERVISOR = "src/catbot_supervisor_orin/"
 
@@ -200,7 +203,7 @@ def run_profile(name, profile, output, baseline_only=False):
     cosmic = str(Path(sys.executable).with_name("cosmic-ray"))
 
     def invoke(arguments):
-        result = subprocess.run(
+        result = run_process(
             [cosmic, *arguments],
             cwd=work,
             env=env,

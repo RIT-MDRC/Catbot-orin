@@ -217,11 +217,26 @@ class CameraCalibration(Node):
             raise ValueError("Robot moved or gyro is invalid")
         return np.array([states[n].position_degrees for n in self.names])
 
+    def _require_not_collecting(self):
+        if self.active:
+            raise ValueError("Calibration is already collecting")
+
+    def _require_reviewed_result(self):
+        if self.active or self.result is None:
+            raise ValueError("Collect and review a successful calibration first")
+
+    def _check_collecting(self):
+        if np.max(np.abs(self.stationary() - self.baseline)) > 0.5:
+            raise ValueError(
+                "Robot pose changed; restart calibration with four planted feet"
+            )
+        if time.monotonic() - self.started > 15:
+            raise ValueError("Calibration timed out: " + self.detail)
+
     def start(self, request, response):
         try:
             self.stationary()
-            if self.active:
-                raise ValueError("Calibration is already collecting")
+            self._require_not_collecting()
             self.baseline = self.stationary()
             self.active, self.result, self.records = True, None, []
             self.started, self.last_depth = time.monotonic(), None
@@ -252,8 +267,7 @@ class CameraCalibration(Node):
     def save(self, request, response):
         try:
             self.policy_stopped()
-            if self.active or self.result is None:
-                raise ValueError("Collect and review a successful calibration first")
+            self._require_reviewed_result()
             save_calibration(self.output, self.result, self.model_xml)
             self.state = "saved"
             self.detail = f"Saved mount to {Path(self.output).expanduser()}; load with camera_calibration_file on the next launch."
@@ -409,12 +423,7 @@ class CameraCalibration(Node):
         if not self.active:
             return
         try:
-            if np.max(np.abs(self.stationary() - self.baseline)) > 0.5:
-                raise ValueError(
-                    "Robot pose changed; restart calibration with four planted feet"
-                )
-            if time.monotonic() - self.started > 15:
-                raise ValueError("Calibration timed out: " + self.detail)
+            self._check_collecting()
         except (ValueError, KeyError, TypeError) as error:
             self.active, self.result = False, None
             self.stop_capture()

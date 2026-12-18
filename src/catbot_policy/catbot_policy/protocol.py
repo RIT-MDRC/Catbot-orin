@@ -65,7 +65,7 @@ FEEDBACK_FIELDS = tuple(
 
 def validate_feedback(values):
     if not isinstance(values, dict):
-        raise ValueError("Feedback must be a named snapshot")
+        raise TypeError("Feedback must be a named snapshot")
     result = {}
     for name, size in FEEDBACK_FIELDS:
         value = values[name]
@@ -88,7 +88,7 @@ def validate_provider_contract(value, metadata, mapping, description=None):
     """Check checkpoint provenance and the effective robot configuration."""
     error = "Provider model, policy contract, settings or mapping mismatch"
     if not isinstance(value, dict):
-        raise ValueError(error)
+        raise TypeError(error)
     version = value.get("version")
     if type(version) is not int or version not in (1, 2):
         raise ValueError(error)

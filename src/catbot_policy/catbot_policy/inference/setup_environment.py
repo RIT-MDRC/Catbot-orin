@@ -14,7 +14,9 @@ description_root = os.environ.get(
     "CATBOT_DESCRIPTION_PACKAGE_ROOT", str(policy_root.parent / "catbot_description")
 )
 sys.path.insert(0, description_root)
+sys.path.insert(0, str(policy_root.parent / "catbot_supervisor_orin"))
 from catbot_policy.configuration import inference_python
+from catbot_supervisor_orin.process import run_process
 
 
 def main():
@@ -57,7 +59,7 @@ def main():
     env["UV_PROJECT_ENVIRONMENT"] = str(environment)
 
     def run(*command):
-        subprocess.run(command, env=env, check=True)
+        run_process(command, env=env, check=True)
 
     interpreter = environment / "bin/python"
     if cuda:

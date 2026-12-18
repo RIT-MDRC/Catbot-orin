@@ -4,6 +4,8 @@ import argparse
 import os
 import resource
 
+from catbot_supervisor_orin.process import validated_command
+
 
 def main():
     parser = argparse.ArgumentParser(__doc__)
@@ -15,13 +17,15 @@ def main():
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if args.cpu_seconds < 1 or args.memory_mib < 1 or not command:
         parser.error("positive limits and a command are required")
+    environment = dict(os.environ)
+    command = validated_command(command, {"env": environment})
     os.nice(15)
     if args.cpu >= 0:
         os.sched_setaffinity(0, {args.cpu})
     memory = args.memory_mib * 1024 * 1024
     resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
     resource.setrlimit(resource.RLIMIT_CPU, (args.cpu_seconds, args.cpu_seconds))
-    os.execvp(command[0], command)
+    os.execve(command[0], command, environment)
 
 
 if __name__ == "__main__":

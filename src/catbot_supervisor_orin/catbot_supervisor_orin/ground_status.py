@@ -4,6 +4,44 @@ import json
 import math
 
 
+def _validate_ground_value(value):
+    """Raise ValueError unless value is a well-formed tracker report."""
+    if not isinstance(value, dict) or value.get("state") not in (
+        "active",
+        "starting",
+        "resetting",
+        "error",
+    ):
+        raise ValueError("Invalid Ground tracker state")
+    for key, low, high in (
+        ("confidence_percent", 0, 100),
+        ("correction_cm", -math.inf, math.inf),
+    ):
+        number = value.get(key)
+        if (
+            isinstance(number, bool)
+            or not isinstance(number, (int, float))
+            or not math.isfinite(number)
+            or not low <= number <= high
+        ):
+            raise ValueError("Invalid Ground tracker " + key)
+    if any(not isinstance(value.get(key, ""), str) for key in ("error", "detail")):
+        raise ValueError("Invalid Ground tracker error/detail")
+    if any(
+        type(value.get(key, False)) is not bool
+        for key in ("using_previous_correction", "operator_cmd_overridden")
+    ):
+        raise ValueError("Invalid Ground tracker override/correction flags")
+    duration = value.get("obstruction_seconds", 0.0)
+    if (
+        isinstance(duration, bool)
+        or not isinstance(duration, (int, float))
+        or not math.isfinite(duration)
+        or duration < 0
+    ):
+        raise ValueError("Invalid Ground tracker obstruction duration")
+
+
 class GroundStatus:
     def __init__(self, enabled=False):
         self.enabled = enabled
@@ -13,42 +51,7 @@ class GroundStatus:
     def receive(self, data, now):
         try:
             value = json.loads(data)
-            if not isinstance(value, dict) or value.get("state") not in (
-                "active",
-                "starting",
-                "resetting",
-                "error",
-            ):
-                raise ValueError("Invalid Ground tracker state")
-            for key, low, high in (
-                ("confidence_percent", 0, 100),
-                ("correction_cm", -math.inf, math.inf),
-            ):
-                number = value.get(key)
-                if (
-                    isinstance(number, bool)
-                    or not isinstance(number, (int, float))
-                    or not math.isfinite(number)
-                    or not low <= number <= high
-                ):
-                    raise ValueError("Invalid Ground tracker " + key)
-            if any(
-                not isinstance(value.get(key, ""), str) for key in ("error", "detail")
-            ):
-                raise ValueError("Invalid Ground tracker error/detail")
-            if any(
-                type(value.get(key, False)) is not bool
-                for key in ("using_previous_correction", "operator_cmd_overridden")
-            ):
-                raise ValueError("Invalid Ground tracker override/correction flags")
-            duration = value.get("obstruction_seconds", 0.0)
-            if (
-                isinstance(duration, bool)
-                or not isinstance(duration, (int, float))
-                or not math.isfinite(duration)
-                or duration < 0
-            ):
-                raise ValueError("Invalid Ground tracker obstruction duration")
+            _validate_ground_value(value)
             json.dumps(value, allow_nan=False)
         except (ValueError, TypeError) as error:
             value = {

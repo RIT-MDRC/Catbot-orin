@@ -187,10 +187,11 @@ class SimulationSupervisor(Node):
         ):
             self.fault("Malformed Policy action")
             forwarded = False
+        if forwarded and set(names) != set(self.indices):
+            self.fault("Incomplete Policy action")
+            forwarded = False
         if forwarded:
             try:
-                if set(names) != set(self.indices):
-                    raise ValueError("Incomplete Policy action")
                 apply_positions(self.mapping, self.indices, None, names, values)
             except ValueError as error:
                 self.fault(str(error))

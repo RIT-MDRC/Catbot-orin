@@ -21,7 +21,7 @@ class WorkerProcess:
             raise ValueError("Invalid or oversized worker response")
         value = json.loads(line)
         if not isinstance(value, dict):
-            raise ValueError("Worker response must be an object")
+            raise TypeError("Worker response must be an object")
         if "version" in value and value["version"] != VERSION:
             raise ValueError("Unsupported worker protocol")
         return value

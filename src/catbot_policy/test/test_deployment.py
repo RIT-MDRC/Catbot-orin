@@ -108,6 +108,28 @@ class SelectionTests(unittest.TestCase):
         )
         self.assertEqual(checkpoint, "model_1.pt")
 
+    def test_explicit_run_without_checkpoints_is_rejected(self):
+        api = FakeApi([FakeRun([FakeFile(Path("config.json"))])])
+        with self.assertRaisesRegex(ValueError, "has no model_N.pt checkpoints"):
+            select_run(api, "team/catbot/run1", None, "catbot", None)
+
+    def test_invalid_entity_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "Set WANDB_ENTITY"):
+            select_run(FakeApi([]), None, "bad entity!", "catbot", None)
+
+    def test_no_complete_runs_is_rejected(self):
+        api = FakeApi([FakeRun([FakeFile(Path("model_1.pt"))])])
+        with self.assertRaisesRegex(ValueError, "No complete training runs"):
+            select_run(api, None, None, "catbot", None)
+
+    def test_invalid_run_id_is_rejected(self):
+        complete = FakeRun(
+            [FakeFile(Path(name)) for name in (*RUN_FILES, "model_1.pt")],
+            "../bad",
+        )
+        with self.assertRaisesRegex(ValueError, "invalid run ID"):
+            select_run(FakeApi([complete]), None, None, "catbot", None)
+
     def test_invalid_arguments_do_not_reach_wandb(self):
         for arguments in (
             [],
