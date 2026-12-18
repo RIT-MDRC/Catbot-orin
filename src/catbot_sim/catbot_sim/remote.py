@@ -95,36 +95,31 @@ def main():
         or any(c.isspace() for c in args.host + args.user)
     ):
         raise ValueError("Invalid SSH destination")
-    quote = shlex.quote
-    setup = [
-        "source " + quote(args.environment),
-        "source "
-        + quote(args.ros_overlay or args.workspace.rstrip("/") + "/install/setup.bash"),
+    command = [
+        "ros2",
+        "launch",
+        "catbot_supervisor_pi",
+        "rpi.launch.py",
+        "network_interface:=" + args.network_interface,
+        *(["mapping_file:=" + args.mapping_file] if args.mapping_file else []),
+        *(
+            ["robot_description:=" + args.robot_description]
+            if args.robot_description
+            else []
+        ),
+        *[
+            name + ":=" + str(value)
+            for name, value in rpi_arguments.items()
+            if value != ""
+        ],
     ]
-    command = shlex.join(
-        [
-            "ros2",
-            "launch",
-            "catbot_supervisor_pi",
-            "rpi.launch.py",
-            "network_interface:=" + args.network_interface,
-            *(["mapping_file:=" + args.mapping_file] if args.mapping_file else []),
-            *(
-                ["robot_description:=" + args.robot_description]
-                if args.robot_description
-                else []
-            ),
-            *[
-                name + ":=" + str(value)
-                for name, value in rpi_arguments.items()
-                if value != ""
-            ],
-        ]
-    )
-    script = " && ".join([*setup, "exec " + command])
-    remote_command = shlex.join(
-        ["python3", "-u", "-c", REMOTE, json.dumps({"command": script})]
-    )
+    config = {
+        "environment": args.environment,
+        "overlay": args.ros_overlay
+        or args.workspace.rstrip("/") + "/install/setup.bash",
+        "argv": command,
+    }
+    remote_command = shlex.join(["python3", "-u", "-c", REMOTE, json.dumps(config)])
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())

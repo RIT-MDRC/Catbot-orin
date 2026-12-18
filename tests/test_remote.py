@@ -11,7 +11,7 @@ from unittest.mock import Mock, call
 import pytest
 from catbot_supervisor_orin.process import resolve_executable, run_process
 
-from catbot_sim import remote
+from catbot_sim import remote, remote_supervisor
 
 REAL_POPEN = subprocess.Popen
 
@@ -49,12 +49,15 @@ def test_remote_supervisor_and_quoting(ssh):
     assert command[-2] == "test-user@test-pi.local"
     shipped = shlex.split(command[-1])
     assert shipped[3] == remote.REMOTE
-    script = json.loads(shipped[4])["command"]
-    assert script.startswith("source '/test environment/ros.bash' && ")
-    assert "source '/workspace with spaces/install/setup.bash'" in script
-    assert "ros2 launch catbot_supervisor_pi rpi.launch.py" in script
-    assert "catbot_policy.node" not in script
-    assert "wait -n" not in script
+    config = json.loads(shipped[4])
+    assert config["environment"] == "/test environment/ros.bash"
+    assert config["overlay"] == "/workspace with spaces/install/setup.bash"
+    assert config["argv"][:4] == [
+        "ros2",
+        "launch",
+        "catbot_supervisor_pi",
+        "rpi.launch.py",
+    ]
     child.stdin.close.assert_called_once()
 
 
@@ -70,9 +73,7 @@ def test_resolved_profile_is_forwarded_to_remote_supervisor(ssh):
     argv += ["--robot-description", json.dumps(profile)]
     remote.main()
     shipped = shlex.split(spawn.call_args.args[0][-1])
-    script = json.loads(shipped[4])["command"]
-    # Shell quoting must preserve exactly the same serialized profile.
-    tokens = shlex.split(script)
+    tokens = json.loads(shipped[4])["argv"]
     descriptions = [
         json.loads(token.split(":=", 1)[1])
         for token in tokens
@@ -120,12 +121,15 @@ def test_supervisor_sources_cli_overlay_without_policy_artifacts(
     ]
     remote.main()
     shipped = shlex.split(spawn.call_args.args[0][-1])
-    script = json.loads(shipped[4])["command"]
+    config = json.loads(shipped[4])
     monkeypatch.setenv("PATH", str(bin_directory) + ":" + os.environ["PATH"])
     with monkeypatch.context() as execution:
         execution.setattr(subprocess, "Popen", REAL_POPEN)
         result = run_process(
-            ["bash", "-c", script], capture_output=True, text=True, check=False
+            remote_supervisor.launch_command(config),
+            capture_output=True,
+            text=True,
+            check=False,
         )
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines() == [

@@ -136,3 +136,13 @@ Simulation supervisor unit tests cover session/replay rejection, verified readin
 complete bounded targets, action freshness, standby, pause, stop, process exit,
 startup timeout, emergency and explicit recovery. The first physics step retains
 its startup budget for kernel compilation before the normal action watchdog applies.
+
+Process launches use a validated argv sequence: command strings, shell mode,
+NUL bytes and executable overrides are rejected. Executables resolve against
+the child environment before spawning. Remote Pi startup sends structured
+environment/overlay paths and argv to a fixed Bash bootstrap; source files
+remain trusted executable configuration. The shipped supervisor retains its
+stdin lease and process-group cleanup. Offline jobs remain configuration
+allowlisted by Jobs; the resource wrapper resolves its executable before
+applying limits and replaces itself with execve, retaining PID and signals.
+The three narrow S603/S606 exceptions remain at these execution boundaries.
