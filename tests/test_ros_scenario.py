@@ -1,5 +1,6 @@
 """Launch the real scenario, both ROS adapters, and stdlib fake workers."""
 
+import contextlib
 import copy
 import json
 import math
@@ -927,17 +928,13 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
     finally:
         try:
             if process is not None:
-                try:
+                with contextlib.suppress(ProcessLookupError):
                     os.killpg(process.pid, signal.SIGINT)
-                except ProcessLookupError:
-                    pass
                 try:
                     process.wait(timeout=12)
                 except subprocess.TimeoutExpired:
-                    try:
+                    with contextlib.suppress(ProcessLookupError):
                         os.killpg(process.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
                     process.wait(timeout=3)
         finally:
             node.destroy_node()
@@ -1178,7 +1175,8 @@ def test_simulation_orin_entrypoint(tmp_path, use_profile):
                     if simulation_states and simulation_states[-1].mode == mode:
                         return
                 pytest.fail(
-                    f"Expected {mode}: {simulation_states[-1] if simulation_states else log.read_text()}"
+                    f"Expected {mode}: "
+                    f"{simulation_states[-1] if simulation_states else log.read_text()}"
                 )
 
             def assert_held():
@@ -1217,17 +1215,13 @@ def test_simulation_orin_entrypoint(tmp_path, use_profile):
     finally:
         try:
             if process is not None:
-                try:
+                with contextlib.suppress(ProcessLookupError):
                     os.killpg(process.pid, signal.SIGINT)
-                except ProcessLookupError:
-                    pass
                 try:
                     process.wait(timeout=12)
                 except subprocess.TimeoutExpired:
-                    try:
+                    with contextlib.suppress(ProcessLookupError):
                         os.killpg(process.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
                     process.wait(timeout=3)
         finally:
             node.destroy_node()

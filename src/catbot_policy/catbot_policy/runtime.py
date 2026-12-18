@@ -207,8 +207,10 @@ class PolicyRuntime:
             raise ValueError("policy_device must be cpu or cuda[:index]")
         if self.device.type == "cuda" and not torch.cuda.is_available():
             raise ValueError(
-                "CUDA policy requested but this Python/PyTorch environment has no usable CUDA. "
-                "Install a matching JetPack/Python/PyTorch build in the CUDA environment, "
+                "CUDA policy requested but this Python/PyTorch environment has no "
+                "usable CUDA. "
+                "Install a matching JetPack/Python/PyTorch build in the CUDA "
+                "environment, "
                 "or launch with orin_device:=cpu (or policy_device:=cpu)."
             )
         self.metadata = json.loads((bundle / "policy.json").read_text())
@@ -228,8 +230,10 @@ class PolicyRuntime:
             ).eval()
         except RuntimeError as error:
             raise ValueError(
-                f"Cannot load policy exported with PyTorch {self.metadata['torch_version']} "
-                f"using {torch.__version__}; re-export with a compatible PyTorch runtime "
+                f"Cannot load policy exported with PyTorch "
+                f"{self.metadata['torch_version']} "
+                f"using {torch.__version__}; re-export with a compatible PyTorch "
+                "runtime "
                 "or use the modern CPU environment."
             ) from error
         self.mapping = ActuatorMapping(mapping, device=self.device)

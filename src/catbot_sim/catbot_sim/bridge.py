@@ -132,7 +132,8 @@ class Bridge(WorkerProcess, Node):
                     Empty,
                     "/body/control/script/" + operation,
                     lambda _, name=operation: self.get_logger().warning(
-                        f"{name} has no physical effect in simulation; restart session to reset"
+                        f"{name} has no physical effect in simulation; restart "
+                        "session to reset"
                     ),
                     1,
                 )
@@ -394,7 +395,8 @@ class Bridge(WorkerProcess, Node):
                             self.physical, "blocked_reason", None
                         )
                         if self.hardware_profile_ready
-                        else "Waiting for matching Pi robot profile on /body/description",
+                        else "Waiting for matching Pi robot profile on "
+                        "/body/description",
                         "contacts": "measured_or_estimated"
                         if self.physical and self.physical.estimate_contacts
                         else "measured"

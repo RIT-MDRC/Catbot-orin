@@ -1,8 +1,9 @@
 """Reproducible local microbenchmarks; no ROS, network, inference or robot I/O.
 
 Run with the tests project Python and PYTHONPATH containing catbot_policy
-and catbot_sim (both in this repository). Optional --baseline-directory loads saved recording_before.py
-and ground_before.py for a same-process, same-input comparison.
+and catbot_sim (both in this repository). Optional --baseline-directory
+loads saved recording_before.py and ground_before.py for a
+same-process, same-input comparison.
 """
 
 import argparse
