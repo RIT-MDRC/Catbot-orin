@@ -155,8 +155,7 @@ def bench_runtime(label: str, actor: torch.nn.Module, version: int):
         for _ in range(WARMUP):
             full_step_once()
         if not published:
-            msg = f"{label}: runtime.step never published during warmup"
-            raise RuntimeError(msg)
+            raise RuntimeError(f"{label}: runtime.step never published during warmup")
         observation = runtime.observation()
 
         samples = []

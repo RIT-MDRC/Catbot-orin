@@ -55,8 +55,9 @@ class Diagnostics:
             )
             or not 0 < green_threshold <= 1
         ):
-            msg = "Diagnostics timeouts must be positive; green threshold in (0, 1]"
-            raise ValueError(msg)
+            raise ValueError(
+                "Diagnostics timeouts must be positive; green threshold in (0, 1]"
+            )
         self.streams = {}
         self.image_health = None
         self.errors = None

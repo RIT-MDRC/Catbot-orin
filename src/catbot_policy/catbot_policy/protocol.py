@@ -32,8 +32,9 @@ def observation_fields(contract):
     """Only the two explicitly supported training layouts are deployable."""
     version = contract["version"]
     if type(version) is not int or version not in (3, 6):
-        msg = "Incompatible policy observation/action contract: expected version 3 or 6"
-        raise ValueError(msg)
+        raise ValueError(
+            "Incompatible policy observation/action contract: expected version 3 or 6"
+        )
     return OBSERVATION_FIELDS + (
         (("hardware", HARDWARE_DIMENSION),) if version == 6 else ()
     )
@@ -42,8 +43,7 @@ def observation_fields(contract):
 def hardware_values(values):
     checked = finite_values(values, HARDWARE_DIMENSION, "hardware")
     if any(not 0 <= value <= 1 for value in checked):
-        msg = "Hardware observations must be normalized to [0, 1]"
-        raise ValueError(msg)
+        raise ValueError("Hardware observations must be normalized to [0, 1]")
     return checked
 
 
@@ -65,8 +65,7 @@ FEEDBACK_FIELDS = tuple(
 
 def validate_feedback(values):
     if not isinstance(values, dict):
-        msg = "Feedback must be a named snapshot"
-        raise TypeError(msg)
+        raise TypeError("Feedback must be a named snapshot")
     result = {}
     for name, size in FEEDBACK_FIELDS:
         value = values[name]

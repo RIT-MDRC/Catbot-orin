@@ -14,8 +14,7 @@ import numpy as np
 def rotation(wxyz):
     q = np.asarray(wxyz, dtype=float)
     if q.shape != (4,) or not np.isfinite(q).all() or np.linalg.norm(q) < 1e-6:
-        msg = "Invalid camera quaternion"
-        raise ValueError(msg)
+        raise ValueError("Invalid camera quaternion")
     w, x, y, z = q / np.linalg.norm(q)
     return np.array(
         [
@@ -44,8 +43,7 @@ def roll_pitch_yaw(q):
     r = rotation(q)
     pitch = math.asin(float(np.clip(-r[2, 0], -1, 1)))
     if abs(math.cos(pitch)) < 0.1:
-        msg = "Camera prior is too close to an Euler singularity"
-        raise ValueError(msg)
+        raise ValueError("Camera prior is too close to an Euler singularity")
     return np.array([math.atan2(r[2, 1], r[2, 2]), pitch, math.atan2(r[1, 0], r[0, 0])])
 
 
@@ -57,13 +55,11 @@ def plane(points):
         or len(points) < 3
         or not np.isfinite(points).all()
     ):
-        msg = "Need at least three finite 3D points"
-        raise ValueError(msg)
+        raise ValueError("Need at least three finite 3D points")
     center = points.mean(axis=0)
     _, singular, vectors = np.linalg.svd(points - center, full_matrices=False)
     if singular[1] / math.sqrt(len(points)) < 0.03:
-        msg = "Ground points do not span a plane"
-        raise ValueError(msg)
+        raise ValueError("Ground points do not span a plane")
     normal = vectors[-1]
     return normal, -float(normal @ center)
 
@@ -77,8 +73,7 @@ def foot_plane(centers, radii, tolerance=0.01):
         or not np.isfinite(radii).all()
         or (radii <= 0).any()
     ):
-        msg = "Need four spherical feet with positive radii"
-        raise ValueError(msg)
+        raise ValueError("Need four spherical feet with positive radii")
     normal, offset = plane(centers)
     if normal[2] < 0:
         normal, offset = -normal, -offset
@@ -89,8 +84,9 @@ def foot_plane(centers, radii, tolerance=0.01):
         or np.max(np.abs(residual)) > tolerance
         or not 0.1 < offset < 1
     ):
-        msg = "Four feet must support the body on one approximately level plane"
-        raise ValueError(msg)
+        raise ValueError(
+            "Four feet must support the body on one approximately level plane"
+        )
     return normal, offset
 
 
@@ -100,12 +96,10 @@ def fit_ground(points, expected_normal, threshold=0.012):
     expected = np.asarray(expected_normal, dtype=float)
     expected /= np.linalg.norm(expected)
     if points.ndim != 2 or points.shape[1] != 3:
-        msg = "Invalid depth points"
-        raise ValueError(msg)
+        raise ValueError("Invalid depth points")
     points = points[np.isfinite(points).all(axis=1)]
     if len(points) < 100:
-        msg = "Not enough valid floor depth"
-        raise ValueError(msg)
+        raise ValueError("Not enough valid floor depth")
     points = points[:: max(1, math.ceil(len(points) / 3000))]
     rng = np.random.default_rng(17)
     best = np.zeros(len(points), dtype=bool)
@@ -123,14 +117,14 @@ def fit_ground(points, expected_normal, threshold=0.012):
         if mask.sum() > best.sum():
             best = mask
     if best.sum() < max(100, len(points) * 0.5):
-        msg = "No reliable ground plane; move obstacles out of the floor view"
-        raise ValueError(msg)
+        raise ValueError(
+            "No reliable ground plane; move obstacles out of the floor view"
+        )
     normal, offset = plane(points[best])
     if normal @ expected < 0:
         normal, offset = -normal, -offset
     if normal @ expected < alignment or not 0.08 < offset < 1.5:
-        msg = "Detected plane is not plausible ground below the camera"
-        raise ValueError(msg)
+        raise ValueError("Detected plane is not plausible ground below the camera")
     rms = float(np.sqrt(np.mean((points[best] @ normal + offset) ** 2)))
     return normal, offset, {"inlier_fraction": float(best.mean()), "rms_m": rms}
 
@@ -153,8 +147,7 @@ def estimate_mount(camera_plane, body_plane, prior_wxyz, prior_xyz):
                 rotation(quaternion(perturbed)) @ camera_normal - current
             ) / 1e-5
         if np.linalg.svd(jacobian, compute_uv=False)[-1] < 0.05:
-            msg = "Floor view cannot resolve tilt with the retained yaw"
-            raise ValueError(msg)
+            raise ValueError("Floor view cannot resolve tilt with the retained yaw")
         delta = np.linalg.lstsq(jacobian, -residual, rcond=None)[0]
         angles[:2] += delta
         if np.linalg.norm(delta) < 1e-8:
@@ -163,20 +156,20 @@ def estimate_mount(camera_plane, body_plane, prior_wxyz, prior_xyz):
         np.linalg.norm(rotation(quaternion(angles)) @ camera_normal - body_normal)
         > 1e-4
     ):
-        msg = "Could not align camera and foot ground planes"
-        raise ValueError(msg)
+        raise ValueError("Could not align camera and foot ground planes")
     change = (angles - initial + math.pi) % (2 * math.pi) - math.pi
     if np.max(np.abs(change[:2])) > math.radians(25):
-        msg = "Tilt correction exceeds 25 degrees; check joint zeros and camera prior"
-        raise ValueError(msg)
+        raise ValueError(
+            "Tilt correction exceeds 25 degrees; check joint zeros and camera prior"
+        )
     xyz = np.asarray(prior_xyz, dtype=float).copy()
     if xyz.shape != (3,) or not np.isfinite(xyz).all():
-        msg = "Invalid camera translation"
-        raise ValueError(msg)
+        raise ValueError("Invalid camera translation")
     xyz[2] = (camera_offset - body_offset - body_normal[:2] @ xyz[:2]) / body_normal[2]
     if abs(xyz[2] - prior_xyz[2]) > 0.25:
-        msg = "Height correction exceeds 25 cm; check leg geometry and joint zeros"
-        raise ValueError(msg)
+        raise ValueError(
+            "Height correction exceeds 25 cm; check leg geometry and joint zeros"
+        )
     return {
         "body_from_camera_wxyz": quaternion(angles).tolist(),
         "body_to_camera_xyz": xyz.tolist(),
@@ -189,8 +182,7 @@ def estimate_mount(camera_plane, body_plane, prior_wxyz, prior_xyz):
 def measured_plane_offset(normal, world_rotation, measured_point, height):
     """Convert a measured point's vertical floor clearance to camera-link plane D."""
     if not math.isfinite(height) or height <= 0:
-        msg = "Measured camera height must be finite and positive"
-        raise ValueError(msg)
+        raise ValueError("Measured camera height must be finite and positive")
     normal = np.asarray(normal, dtype=float)
     measured_point = np.asarray(measured_point, dtype=float)
     if (
@@ -199,12 +191,10 @@ def measured_plane_offset(normal, world_rotation, measured_point, height):
         or not np.isfinite(normal).all()
         or not np.isfinite(measured_point).all()
     ):
-        msg = "Invalid measured point or ground normal"
-        raise ValueError(msg)
+        raise ValueError("Invalid measured point or ground normal")
     up_component = float((np.asarray(world_rotation) @ normal)[2])
     if up_component < math.cos(math.radians(10)):
-        msg = "Measured camera height requires a level ground plane"
-        raise ValueError(msg)
+        raise ValueError("Measured camera height requires a level ground plane")
     return float(height * up_component - normal @ measured_point)
 
 
@@ -216,16 +206,14 @@ def foot_frames(model_xml):
         (i for i, b in enumerate(bodies, 1) if b.get("name") == "quadruped"), None
     )
     if base is None:
-        msg = "Saved model has no quadruped body"
-        raise ValueError(msg)
+        raise ValueError("Saved model has no quadruped body")
     found = {}
     for i, body in enumerate(bodies, 1):
         for geom in body.findall("geom"):
             for leg in ("fl", "fr", "rl", "rr"):
                 if geom.get("name") == f"{leg}_foot":
                     if geom.get("type") != "sphere":
-                        msg = "Calibration requires spherical foot geometry"
-                        raise ValueError(msg)
+                        raise ValueError("Calibration requires spherical foot geometry")
                     position = [float(v) for v in geom.get("pos", "0 0 0").split()]
                     radius = float(geom.get("size", "nan").split()[0])
                     if (
@@ -234,16 +222,14 @@ def foot_frames(model_xml):
                         or not math.isfinite(radius)
                         or radius <= 0
                     ):
-                        msg = "Invalid foot geometry"
-                        raise ValueError(msg)
+                        raise ValueError("Invalid foot geometry")
                     found[leg] = (
                         f"robot/body_{i}_{body.get('name')}",
                         position,
                         radius,
                     )
     if set(found) != {"fl", "fr", "rl", "rr"}:
-        msg = "Saved model must contain all four feet"
-        raise ValueError(msg)
+        raise ValueError("Saved model must contain all four feet")
     return f"robot/body_{base}_quadruped", [found[k] for k in ("fl", "fr", "rl", "rr")]
 
 
@@ -255,15 +241,12 @@ def depth_points(image, info, stride=8):
         or image.height != info.height
         or image.header.frame_id != info.header.frame_id
     ):
-        msg = "Need aligned 32FC1 depth and camera calibration"
-        raise ValueError(msg)
+        raise ValueError("Need aligned 32FC1 depth and camera calibration")
     if image.step < image.width * 4 or len(image.data) < image.step * image.height:
-        msg = "Malformed depth image"
-        raise ValueError(msg)
+        raise ValueError("Malformed depth image")
     fx, fy, cx, cy = info.p[0], info.p[5], info.p[2], info.p[6]
     if not all(math.isfinite(v) for v in (fx, fy, cx, cy)) or min(fx, fy) <= 0:
-        msg = "Invalid rectified camera intrinsics"
-        raise ValueError(msg)
+        raise ValueError("Invalid rectified camera intrinsics")
     depth = np.ndarray(
         (image.height, image.width),
         dtype=">f4" if image.is_bigendian else "<f4",
@@ -279,22 +262,19 @@ def depth_points(image, info, stride=8):
 def load_calibration(path, model_xml=None):
     data = json.loads(Path(path).expanduser().read_text())
     if data.get("schema_version") != 1:
-        msg = "Unsupported camera calibration file"
-        raise ValueError(msg)
+        raise ValueError("Unsupported camera calibration file")
     if (
         model_xml is not None
         and data.get("model_sha256") != hashlib.sha256(model_xml.encode()).hexdigest()
     ):
-        msg = (
+        raise ValueError(
             "Camera calibration was measured with different robot geometry; recalibrate"
         )
-        raise ValueError(msg)
     parameters = data["parameters"]
     q, xyz = parameters["body_from_camera_wxyz"], parameters["body_to_camera_xyz"]
     rotation(q)
     if len(xyz) != 3 or not np.isfinite(xyz).all():
-        msg = "Invalid saved camera translation"
-        raise ValueError(msg)
+        raise ValueError("Invalid saved camera translation")
     return {
         "body_from_camera_wxyz": (np.asarray(q) / np.linalg.norm(q)).tolist(),
         "body_to_camera_xyz": list(xyz),

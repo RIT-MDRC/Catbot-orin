@@ -210,8 +210,7 @@ def run_profile(name, profile, output, baseline_only=False):
         )
         (folder / (arguments[0] + ".log")).write_text(result.stdout + result.stderr)
         if result.returncode:
-            msg = f"{name}: {arguments[0]} failed; see {folder}"
-            raise RuntimeError(msg)
+            raise RuntimeError(f"{name}: {arguments[0]} failed; see {folder}")
 
     invoke(["baseline", str(config)])
     if baseline_only:
@@ -254,8 +253,7 @@ def run_profile(name, profile, output, baseline_only=False):
     )
     invoke(["exec", str(config), str(database)])
     if hashes(work, profile["modules"]) != manifest["source_sha256"]:
-        msg = f"{name}: Cosmic Ray did not restore the source snapshot"
-        raise RuntimeError(msg)
+        raise RuntimeError(f"{name}: Cosmic Ray did not restore the source snapshot")
     return summarize(folder, name)
 
 

@@ -26,8 +26,7 @@ class ScenePublisher:
 
     def frame(self, body):
         if self.scene is None:
-            msg = "Model scene is not initialized"
-            raise RuntimeError(msg)
+            raise RuntimeError("Model scene is not initialized")
         if body == 0:
             return f"{self.prefix}/world"
         # Numeric IDs ensure uniqueness even for unnamed or similarly named bodies.
@@ -36,8 +35,7 @@ class ScenePublisher:
 
     def build_markers(self):
         if self.scene is None:
-            msg = "Model scene is not initialized"
-            raise RuntimeError(msg)
+            raise RuntimeError("Model scene is not initialized")
         markers = []
         clear = Marker()
         clear.header.frame_id = f"{self.prefix}/world"
@@ -65,8 +63,7 @@ class ScenePublisher:
                         for z in (-size[1], size[1])
                     ]
             else:
-                msg = f"Unsupported visualization primitive: {kind}"
-                raise ValueError(msg)
+                raise ValueError(f"Unsupported visualization primitive: {kind}")
             w, x, y, z = geom["quaternion"]
             # Geometry-local Z axis expressed in the owning body's frame.
             axis = [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)]

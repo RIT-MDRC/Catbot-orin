@@ -33,8 +33,9 @@ class WorkerClient:
         project = Path(project).expanduser().resolve()
         runner = project / "run_worker.py"
         if not runner.is_file() or not (project / "uv.lock").is_file():
-            msg = "policy_worker_project needs the initialized inference uv project"
-            raise ValueError(msg)
+            raise ValueError(
+                "policy_worker_project needs the initialized inference uv project"
+            )
         arguments = [
             str(runner),
             "--bundle",
@@ -53,16 +54,16 @@ class WorkerClient:
         environment, sync = WorkerLaunchSpec.resolve(device, project, environment, sync)
         if str(device).startswith("cuda"):
             if sync:
-                msg = (
+                raise ValueError(
                     "CUDA inference requires policy_worker_sync:=false (or auto); "
                     "prepare the Jetson environment with inference/setup_environment.py"
                 )
-                raise ValueError(msg)
             # This project permits older Python without applying the CPU Torch lock.
             project = project / "cuda"
             if not (project / "pyproject.toml").is_file():
-                msg = "policy_worker_project needs its cuda project directory"
-                raise ValueError(msg)
+                raise ValueError(
+                    "policy_worker_project needs its cuda project directory"
+                )
         spec = WorkerLaunchSpec.build(
             project,
             uv,
@@ -85,8 +86,7 @@ class WorkerClient:
         )
         self.stdin, self.stdout = self.process.stdin, self.process.stdout
         if self.stdin is None or self.stdout is None:
-            msg = "Failed to create policy protocol pipes"
-            raise RuntimeError(msg)
+            raise RuntimeError("Failed to create policy protocol pipes")
         self.thread = threading.Thread(target=self._read, daemon=True)
         self.thread.start()
         try:
@@ -94,8 +94,7 @@ class WorkerClient:
             self._require_ready()
         except queue.Empty as error:
             self.close()
-            msg = "Policy worker initialization timed out"
-            raise RuntimeError(msg) from error
+            raise RuntimeError("Policy worker initialization timed out") from error
         except BaseException:
             self.close()
             raise
@@ -106,20 +105,16 @@ class WorkerClient:
 
     def _read_loop(self):
         if self.stdout is None:
-            msg = "No worker stdout"
-            raise RuntimeError(msg)
+            raise RuntimeError("No worker stdout")
         while True:
             line = self.stdout.readline(MAX_LINE_BYTES + 1)
             if not line:
-                msg = "Policy worker exited"
-                raise RuntimeError(msg)
+                raise RuntimeError("Policy worker exited")
             if len(line.encode()) > MAX_LINE_BYTES or not line.endswith("\n"):
-                msg = "Invalid or oversized worker response"
-                raise ValueError(msg)
+                raise ValueError("Invalid or oversized worker response")
             value = json.loads(line)
             if not isinstance(value, dict) or value.get("version") != VERSION:
-                msg = "Unsupported worker protocol"
-                raise ValueError(msg)
+                raise ValueError("Unsupported worker protocol")
             self.events.put_nowait(value)
 
     def _read(self):
@@ -134,11 +129,9 @@ class WorkerClient:
     def send(self, message):
         line = json.dumps({"version": VERSION, **message}, allow_nan=False) + "\n"
         if len(line.encode()) > MAX_LINE_BYTES:
-            msg = "Policy request exceeds protocol limit"
-            raise ValueError(msg)
+            raise ValueError("Policy request exceeds protocol limit")
         if self.stdin is None:
-            msg = "No worker stdin"
-            raise RuntimeError(msg)
+            raise RuntimeError("No worker stdin")
         self.stdin.write(line)
         self.stdin.flush()
 

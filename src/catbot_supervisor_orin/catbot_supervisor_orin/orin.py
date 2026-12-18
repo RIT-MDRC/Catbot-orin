@@ -111,8 +111,7 @@ class OrinSupervisor(Node):
             )
             or self.min_disk < 0
         ):
-            msg = "Invalid Orin preflight limits"
-            raise ValueError(msg)
+            raise ValueError("Invalid Orin preflight limits")
         self.clock = ClockMonitor(float(param("clock_tolerance", 0.05)))
         self.clock_sequence = time.monotonic_ns()
         self.resources = Resources(
@@ -144,16 +143,14 @@ class OrinSupervisor(Node):
                 self.tags["git_commit"] = "unknown"
         commands = json.loads(str(param("jobs_json", "{}")))
         if not isinstance(commands, dict) or "policy" in commands:
-            msg = "jobs_json must be an object; policy is reserved"
-            raise ValueError(msg)
+            raise ValueError("jobs_json must be an object; policy is reserved")
         offline_commands = json.loads(str(param("offline_jobs_json", "{}")))
         if (
             not isinstance(offline_commands, dict)
             or set(offline_commands) & set(commands)
             or "policy" in offline_commands
         ):
-            msg = "offline job names must be distinct from managed jobs"
-            raise ValueError(msg)
+            raise ValueError("offline job names must be distinct from managed jobs")
         # Validate raw argv before wrapping it in the resource envelope.
         Jobs(offline_commands)
         self.offline = OfflineQueue(
@@ -212,8 +209,7 @@ class OrinSupervisor(Node):
         self.recording_auto_suppressed = False
         self.recording_attempt_at = float("-inf")
         if "recording" in commands or "recording" in offline_commands:
-            msg = "recording is a reserved managed job"
-            raise ValueError(msg)
+            raise ValueError("recording is a reserved managed job")
         commands["recording"] = ["ros2", "bag", "record", "-s", "mcap"]
         self.operator = str(param("operator", ""))
         self.session = uuid.uuid4().hex
@@ -422,8 +418,7 @@ class OrinSupervisor(Node):
             self.require_policy_start()
             self.offline.tick(now, idle=False)
             if self.offline.jobs.children:
-                msg = "Offline processes are stopping; retry after cleanup"
-                raise ValueError(msg)
+                raise ValueError("Offline processes are stopping; retry after cleanup")
         if pi_lease_lost(self.probe_at, now, self.lease_timeout, self.boot_at):
             raise ValueError(self.pi_status_snapshot()["reason"])
         reason = self.preflight_reason()
@@ -646,15 +641,13 @@ class OrinSupervisor(Node):
             )
             return response
         if operation not in ("start", "stop", "restart"):
-            msg = "Operation must be start, stop, or restart"
-            raise ValueError(msg)
+            raise ValueError("Operation must be start, stop, or restart")
         if request.name in self.offline.jobs.commands:
             if operation == "stop":
                 self.offline.cancel(request.name, time.monotonic())
             else:
                 if self.jobs.children.get("policy") is not None:
-                    msg = "Offline work requires policy stopped"
-                    raise ValueError(msg)
+                    raise ValueError("Offline work requires policy stopped")
                 self.offline.enqueue(request.name)
             response.success, response.message = True, "offline request accepted"
             return response

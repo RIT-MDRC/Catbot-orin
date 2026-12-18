@@ -190,8 +190,7 @@ class Bridge(WorkerProcess, Node):
     def position(self, message):
         names, values = list(message.actuator_names), list(message.positions_degrees)
         if not names or len(names) != len(values) or len(set(names)) != len(names):
-            msg = "Malformed actuator command"
-            raise ValueError(msg)
+            raise ValueError("Malformed actuator command")
         with self.lock:
             # First target must establish all joints; subsequent commands may be sparse.
             if self.targets is None and set(names) != set(self.names):
@@ -211,8 +210,7 @@ class Bridge(WorkerProcess, Node):
     def velocity(self, message):
         values = [message.linear.x, message.linear.y, message.angular.z]
         if not all(math.isfinite(v) for v in values):
-            msg = "Non-finite velocity command"
-            raise ValueError(msg)
+            raise ValueError("Non-finite velocity command")
         with self.lock:
             self.command = [0.0] * 3 if self.operator_cmd_overridden else values
             self.command_received = time.monotonic()
@@ -273,39 +271,36 @@ class Bridge(WorkerProcess, Node):
 
     def _validate_worker_contract(self, first):
         if "scene" not in first or "poses" not in first:
-            msg = "Update the rollout submodule: worker lacks visualization data"
-            raise ValueError(msg)
+            raise ValueError(
+                "Update the rollout submodule: worker lacks visualization data"
+            )
         contract = first["contract"]
         if (
             self.robot_profile_sha256
             and contract.get("robot_profile_sha256") != self.robot_profile_sha256
         ):
-            msg = "Rollout robot profile mismatch; update the rollout worker"
-            raise ValueError(msg)
+            raise ValueError(
+                "Rollout robot profile mismatch; update the rollout worker"
+            )
         if self.robot_profile_sha256 and contract.get("mapping") != self.mapping:
-            msg = "Rollout hardware mapping mismatch"
-            raise ValueError(msg)
+            raise ValueError("Rollout hardware mapping mismatch")
         if self.robot_profile_sha256 and contract.get("geometry") != self.geometry:
-            msg = "Rollout limb geometry mismatch"
-            raise ValueError(msg)
+            raise ValueError("Rollout limb geometry mismatch")
         if self.robot_profile_sha256 and (
             contract.get("model") != self.model_settings
             or contract.get("world") != self.world_settings
         ):
-            msg = "Rollout model configuration mismatch"
-            raise ValueError(msg)
+            raise ValueError("Rollout model configuration mismatch")
         contract["mapping"] = self.mapping
         self.contract = contract
         dt = float(contract["policy_contract"]["control_timestep"])
         if not math.isfinite(dt) or dt <= 0:
-            msg = "Invalid simulation timestep"
-            raise ValueError(msg)
+            raise ValueError("Invalid simulation timestep")
         return dt
 
     def _require_fresh_commands(self, received):
         if not self.managed_policy and time.monotonic() - received > self.timeout:
-            msg = "Policy commands timed out; restart the entire launch"
-            raise RuntimeError(msg)
+            raise RuntimeError("Policy commands timed out; restart the entire launch")
 
     def run_worker(self):
         try:
@@ -447,16 +442,16 @@ class Bridge(WorkerProcess, Node):
             )
             and now - self.started > self.startup_timeout
         ):
-            msg = "Timed out waiting for simulation initialization and policy commands"
-            raise RuntimeError(msg)
+            raise RuntimeError(
+                "Timed out waiting for simulation initialization and policy commands"
+            )
         if (
             self.backend == "simulation"
             and self.last_feedback is not None
             and now - self.last_feedback > worker_budget
             and self.messages.empty()
         ):
-            msg = "Simulation worker stalled"
-            raise RuntimeError(msg)
+            raise RuntimeError("Simulation worker stalled")
         if hasattr(self, "contract") and not getattr(self, "contract_sent", False):
             self.contract_pub.publish(String(data=json.dumps(self.contract)))
             self.contract_sent = True

@@ -42,8 +42,7 @@ class SimulationSupervisor(Node):
         self.timeout = float(self.declare_parameter("action_timeout", 0.25).value)
         self.startup_timeout = float(parameters["policy_startup_timeout"])
         if not math.isfinite(self.timeout) or self.timeout <= 0:
-            msg = "action_timeout must be positive and finite"
-            raise ValueError(msg)
+            raise ValueError("action_timeout must be positive and finite")
         self.mapping, _ = resolve_mapping(
             str(parameters["mapping_file"]),
             str(parameters["robot_profile"]),
@@ -107,8 +106,7 @@ class SimulationSupervisor(Node):
         self.mode, self.reason = "holding", "Preparing Policy worker"
         self.jobs.stop("policy", time.monotonic())
         if not self.jobs.wait_stopped("policy", STOP_ESCALATION_TIMEOUT + 3):
-            msg = "Policy worker is still stopping"
-            raise ValueError(msg)
+            raise ValueError("Policy worker is still stopping")
         # Every process gets a new session; queued actions/readiness from an old
         # process can never reopen the gate after stop/restart/recovery.
         self.session = uuid.uuid4().hex
@@ -141,8 +139,7 @@ class SimulationSupervisor(Node):
         self.ready = self.verified = False
         self.jobs.stop("policy", time.monotonic())
         if not self.jobs.wait_stopped("policy", STOP_ESCALATION_TIMEOUT + 3):
-            msg = "Policy worker is still stopping"
-            raise ValueError(msg)
+            raise ValueError("Policy worker is still stopping")
 
     def fault(self, reason):
         self.fault_reason = reason

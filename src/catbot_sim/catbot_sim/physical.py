@@ -51,12 +51,10 @@ def rotate(q, vector):
 
 def normalized(values):
     if len(values) != 4 or not all(math.isfinite(v) for v in values):
-        msg = "Expected finite quaternion w,x,y,z"
-        raise ValueError(msg)
+        raise ValueError("Expected finite quaternion w,x,y,z")
     norm = math.sqrt(sum(v * v for v in values))
     if norm < 1e-6:
-        msg = "Zero orientation quaternion"
-        raise ValueError(msg)
+        raise ValueError("Zero orientation quaternion")
     return [v / norm for v in values]
 
 
@@ -150,8 +148,7 @@ class PhysicalInputs:
             or (self.estimate_ground and self.camera_ground_height > 0)
             or len(self.camera_offset) != 3
         ):
-            msg = "Invalid physical sensor settings"
-            raise ValueError(msg)
+            raise ValueError("Invalid physical sensor settings")
         self.acceleration = node.create_publisher(
             Vector3Stamped, "/body/state/linear_acceleration", 1
         )
@@ -318,15 +315,13 @@ class PhysicalInputs:
     def _apply_ground_result(self, future, now, observed):
         result = future.result()
         if now - observed > self.ground_depth_timeout:
-            msg = "Floor depth calculation expired; waiting for fresh depth"
-            raise ValueError(msg)
+            raise ValueError("Floor depth calculation expired; waiting for fresh depth")
         height, quality, position, frame, stamp = result
         result_age = (
             self.node.get_clock().now().nanoseconds - Time.from_msg(stamp).nanoseconds
         ) * 1e-9
         if not -self.skew <= result_age <= self.ground_depth_timeout:
-            msg = "Calculated floor depth is stale or out of sync"
-            raise ValueError(msg)
+            raise ValueError("Calculated floor depth is stale or out of sync")
         self.ground_tracker.observe(height, quality, observed)
         if self.ground_filter.height is not None:
             self.height = self.ground_filter.height
@@ -347,8 +342,7 @@ class PhysicalInputs:
             or "intrinsics" not in samples
             or "odom" not in samples
         ):
-            msg = "Waiting for depth, camera intrinsics and odometry"
-            raise ValueError(msg)
+            raise ValueError("Waiting for depth, camera intrinsics and odometry")
         image, received = samples["depth"]
         captured = Time.from_msg(image.header.stamp).nanoseconds
         age = (self.node.get_clock().now().nanoseconds - captured) * 1e-9
@@ -357,8 +351,7 @@ class PhysicalInputs:
             or not 0 <= now - received <= self.ground_depth_timeout
             or not -self.skew <= age <= self.ground_depth_timeout
         ):
-            msg = "Depth image is stale or its clock is out of sync"
-            raise ValueError(msg)
+            raise ValueError("Depth image is stale or its clock is out of sync")
         if (
             self.ground_future is None
             and captured > self.last_ground_stamp

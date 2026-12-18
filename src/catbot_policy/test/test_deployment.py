@@ -42,8 +42,7 @@ class FakeFile:
     def download(self, root, replace):
         self.downloads += 1
         if self.fail:
-            msg = "Interrupted download"
-            raise OSError(msg)
+            raise OSError("Interrupted download")
         target = Path(root) / self.name
         shutil.copyfile(self.path, target)
         return target.open("rb")

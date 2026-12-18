@@ -9,8 +9,7 @@ from catbot_supervisor.jobs import Jobs
 class OfflineQueue:
     def __init__(self, commands, *, max_pending=16):
         if max_pending < 1:
-            msg = "max_pending must be positive"
-            raise ValueError(msg)
+            raise ValueError("max_pending must be positive")
         self.jobs = Jobs(commands)
         self.pending = deque()
         self.active = None
@@ -27,8 +26,7 @@ class OfflineQueue:
             if name == self.active or name in self.pending:
                 return
             if len(self.pending) >= self.max_pending:
-                msg = "offline queue full"
-                raise ValueError(msg)
+                raise ValueError("offline queue full")
             self.pending.append(name)
 
     def cancel(self, name, now):

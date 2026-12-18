@@ -230,8 +230,7 @@ def seconds(stamp):
 class ClockMonitor:
     def __init__(self, tolerance=0.05, max_age=2.0, max_rtt=0.15):
         if not all(math.isfinite(v) and v > 0 for v in (tolerance, max_age, max_rtt)):
-            msg = "Clock limits must be positive and finite"
-            raise ValueError(msg)
+            raise ValueError("Clock limits must be positive and finite")
         self.tolerance, self.max_age, self.max_rtt = tolerance, max_age, max_rtt
         self.pending = {}
         self.offset = self.uncertainty = self.received = None
@@ -300,8 +299,7 @@ def _preflight_project(project, device, sync):
     """CUDA preflight runs from the prepared cuda subproject, unsynced."""
     if device.startswith("cuda"):
         if sync:
-            msg = "CUDA preflight requires its prepared environment"
-            raise ValueError(msg)
+            raise ValueError("CUDA preflight requires its prepared environment")
         return project / "cuda"
     return project
 
@@ -312,8 +310,7 @@ class ComputeProbe:
     def __init__(self, parameters, timeout=30.0):
         self.parameters, self.timeout = parameters, timeout
         if not math.isfinite(timeout) or timeout <= 0:
-            msg = "Compute probe timeout must be positive and finite"
-            raise ValueError(msg)
+            raise ValueError("Compute probe timeout must be positive and finite")
         self.files = contextlib.ExitStack()
         self.child = self.output = self.started = None
         self.available = False
@@ -373,8 +370,7 @@ class ComputeProbe:
             self.close()
             return
         if self.output is None:
-            msg = "Compute probe has no output stream"
-            raise RuntimeError(msg)
+            raise RuntimeError("Compute probe has no output stream")
         self.output.seek(0)
         raw = self.output.read(131073)
         try:

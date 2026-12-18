@@ -12,8 +12,7 @@ def _validate_ground_value(value):
         "resetting",
         "error",
     ):
-        msg = "Invalid Ground tracker state"
-        raise ValueError(msg)
+        raise ValueError("Invalid Ground tracker state")
     for key, low, high in (
         ("confidence_percent", 0, 100),
         ("correction_cm", -math.inf, math.inf),
@@ -27,14 +26,12 @@ def _validate_ground_value(value):
         ):
             raise ValueError("Invalid Ground tracker " + key)
     if any(not isinstance(value.get(key, ""), str) for key in ("error", "detail")):
-        msg = "Invalid Ground tracker error/detail"
-        raise ValueError(msg)
+        raise ValueError("Invalid Ground tracker error/detail")
     if any(
         type(value.get(key, False)) is not bool
         for key in ("using_previous_correction", "operator_cmd_overridden")
     ):
-        msg = "Invalid Ground tracker override/correction flags"
-        raise ValueError(msg)
+        raise ValueError("Invalid Ground tracker override/correction flags")
     duration = value.get("obstruction_seconds", 0.0)
     if (
         isinstance(duration, bool)
@@ -42,8 +39,7 @@ def _validate_ground_value(value):
         or not math.isfinite(duration)
         or duration < 0
     ):
-        msg = "Invalid Ground tracker obstruction duration"
-        raise ValueError(msg)
+        raise ValueError("Invalid Ground tracker obstruction duration")
 
 
 class GroundStatus:

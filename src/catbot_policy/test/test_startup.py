@@ -76,8 +76,7 @@ def test_failed_publish_preserves_motion_history(tmp_path):
     runtime.startup_hold = False
 
     def fail(*_):
-        msg = "publication failed"
-        raise RuntimeError(msg)
+        raise RuntimeError("publication failed")
 
     with pytest.raises(RuntimeError, match="publication failed"):
         runtime.step(10.02, fail)
@@ -91,8 +90,7 @@ def test_activation_requires_a_successful_hold_and_can_recover(tmp_path, failed_
     original = runtime.previous_action.clone()
 
     def fail(*_):
-        msg = "publication failed"
-        raise RuntimeError(msg)
+        raise RuntimeError("publication failed")
 
     if failed_hold:
         with pytest.raises(RuntimeError, match="publication failed"):

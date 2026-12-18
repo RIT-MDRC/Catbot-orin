@@ -43,8 +43,7 @@ class ProfilingActor:
 
     def __call__(self, observation):
         if self.live and not self.optimized:
-            msg = "Lazy graph preparation reached live policy control"
-            raise RuntimeError(msg)
+            raise RuntimeError("Lazy graph preparation reached live policy control")
         self.calls += 1
         if self.calls >= 2:
             self.optimized = True
@@ -230,8 +229,7 @@ class RuntimeTests(unittest.TestCase):
         self.runtime.actor = lambda _: torch.ones(1, 12)
 
         def fail(*_):
-            msg = "publisher failed"
-            raise RuntimeError(msg)
+            raise RuntimeError("publisher failed")
 
         with self.assertRaises(RuntimeError):
             self.runtime.step(0, fail)

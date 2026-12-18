@@ -50,29 +50,24 @@ def select_run(
         files = {file.name: file for file in run.files()}
         name = checkpoint or latest_checkpoint(files)
         if name is None:
-            msg = f"Run {run_path} has no model_N.pt checkpoints"
-            raise ValueError(msg)
+            raise ValueError(f"Run {run_path} has no model_N.pt checkpoints")
         missing = {*RUN_FILES, name} - files.keys()
         if missing:
-            msg = f"Run {run_path} is missing: {', '.join(sorted(missing))}"
-            raise ValueError(msg)
+            raise ValueError(f"Run {run_path} is missing: {', '.join(sorted(missing))}")
         return run_path, files, name
 
     entity = entity or api.default_entity
     if not isinstance(entity, str) or not NAME_PATTERN.fullmatch(entity):
-        msg = "Set WANDB_ENTITY or pass --entity"
-        raise ValueError(msg)
+        raise ValueError("Set WANDB_ENTITY or pass --entity")
     for run in api.runs(f"{entity}/{project}", order="-created_at"):
         files = {file.name: file for file in run.files()}
         name = latest_checkpoint(files)
         if name is not None and set(RUN_FILES) <= files.keys():
             path = f"{entity}/{project}/{run.id}"
             if not NAME_PATTERN.fullmatch(run.id):
-                msg = "W&B returned an invalid run ID"
-                raise ValueError(msg)
+                raise ValueError("W&B returned an invalid run ID")
             return path, files, name
-    msg = f"No complete training runs found in {entity}/{project}"
-    raise ValueError(msg)
+    raise ValueError(f"No complete training runs found in {entity}/{project}")
 
 
 def checkpoint_metadata(checkpoint: Path) -> tuple[dict, dict]:
@@ -81,28 +76,24 @@ def checkpoint_metadata(checkpoint: Path) -> tuple[dict, dict]:
     config = json.loads((root / "config.json").read_text())
     manifest = json.loads((root / "manifest.json").read_text())
     if manifest["schema_version"] != 1:
-        msg = "Unsupported training manifest version"
-        raise ValueError(msg)
+        raise ValueError("Unsupported training manifest version")
     if "robot" not in config:
-        msg = "Checkpoint predates the 12-actuator policy; retrain it"
-        raise ValueError(msg)
+        raise ValueError("Checkpoint predates the 12-actuator policy; retrain it")
     if sha256_file(root / "model.xml") != manifest["model_sha256"]:
-        msg = "Saved model checksum does not match the training manifest"
-        raise ValueError(msg)
+        raise ValueError("Saved model checksum does not match the training manifest")
     if any(config[key] != manifest[key] for key in ("environment", "robot", "runner")):
-        msg = "Saved configuration does not match the training manifest"
-        raise ValueError(msg)
+        raise ValueError("Saved configuration does not match the training manifest")
     versions = manifest["dependency_versions"]
     if versions["rsl-rl-lib"] != importlib.metadata.version("rsl-rl-lib"):
-        msg = "Checkpoint RSL-RL version differs from the deployment exporter"
-        raise ValueError(msg)
+        raise ValueError(
+            "Checkpoint RSL-RL version differs from the deployment exporter"
+        )
     saved_torch = versions["torch"]
     if (
         not isinstance(saved_torch, str)
         or saved_torch.split("+")[0] != torch.__version__.split("+")[0]
     ):
-        msg = "Checkpoint and deployment PyTorch versions must match"
-        raise ValueError(msg)
+        raise ValueError("Checkpoint and deployment PyTorch versions must match")
     metadata = {
         "schema_version": 1,
         "torch_version": torch.__version__.split("+")[0],
@@ -122,23 +113,19 @@ def checkpoint_metadata(checkpoint: Path) -> tuple[dict, dict]:
 def export_checkpoint(checkpoint: Path, output: Path) -> Path:
     """Use RSL-RL's own actor/export wrapper, retaining learned normalization."""
     if output.exists():
-        msg = f"Output already exists: {output}"
-        raise ValueError(msg)
+        raise ValueError(f"Output already exists: {output}")
     config, metadata = checkpoint_metadata(checkpoint)
     actor_config = copy.deepcopy(config["runner"]["actor"])
     if actor_config.pop("class_name") != "MLPModel":
-        msg = "Only the current MLPModel actor is supported"
-        raise ValueError(msg)
+        raise ValueError("Only the current MLPModel actor is supported")
     if config["runner"]["obs_groups"]["actor"] != ["actor"]:
-        msg = "Unsupported actor observation groups"
-        raise ValueError(msg)
+        raise ValueError("Unsupported actor observation groups")
     distribution = actor_config.get("distribution_cfg")
     if (
         distribution is not None
         and distribution["class_name"] != "GaussianDistribution"
     ):
-        msg = "Unsupported actor output distribution"
-        raise ValueError(msg)
+        raise ValueError("Unsupported actor output distribution")
 
     from rsl_rl.models import MLPModel
     from tensordict import TensorDict

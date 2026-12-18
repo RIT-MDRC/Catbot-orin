@@ -59,22 +59,19 @@ class GroundEstimator:
             self.process.start()
             child.close()
             if not self.connection.poll(self.startup_timeout):
-                msg = "Ground estimator startup timed out"
-                raise TimeoutError(msg)
+                raise TimeoutError("Ground estimator startup timed out")
             ready = self.connection.recv()
             if ready != "ready":
                 raise OSError("Ground estimator startup failed: " + str(ready))
         self.connection.send((points, up))
         if not self.connection.poll(self.timeout):
-            msg = "Ground plane fit timed out"
-            raise TimeoutError(msg)
+            raise TimeoutError("Ground plane fit timed out")
         return self.connection.recv()
 
     def fit(self, points, up):
         with self.lock:
             if self.closed:
-                msg = "Ground estimator closed"
-                raise RuntimeError(msg)
+                raise RuntimeError("Ground estimator closed")
             try:
                 success, value = self._exchange(points, up)
             except (EOFError, OSError, TimeoutError) as error:

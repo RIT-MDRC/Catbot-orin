@@ -41,23 +41,19 @@ def main():
     def send(message):
         line = json.dumps({"version": VERSION, **message}, allow_nan=False) + "\n"
         if len(line.encode()) > MAX_LINE_BYTES:
-            msg = "Policy response exceeds protocol limit"
-            raise ValueError(msg)
+            raise ValueError("Policy response exceeds protocol limit")
         output.write(line)
         output.flush()
 
     def read():
         line = sys.stdin.buffer.readline(MAX_LINE_BYTES + 1)
         if not line:
-            msg = "ROS host disconnected"
-            raise EOFError(msg)
+            raise EOFError("ROS host disconnected")
         if len(line) > MAX_LINE_BYTES or not line.endswith(b"\n"):
-            msg = "Invalid or oversized policy request"
-            raise ValueError(msg)
+            raise ValueError("Invalid or oversized policy request")
         value = json.loads(line)
         if not isinstance(value, dict) or value.get("version") != VERSION:
-            msg = "Unsupported policy protocol"
-            raise ValueError(msg)
+            raise ValueError("Unsupported policy protocol")
         return value
 
     with contextlib.redirect_stdout(sys.stderr):
@@ -69,12 +65,10 @@ def main():
 
             device = torch.device(args.device)
             if device.type not in ("cpu", "cuda"):
-                msg = "policy_device must be cpu or cuda[:index]"
-                raise ValueError(msg)
+                raise ValueError("policy_device must be cpu or cuda[:index]")
             tensor = torch.zeros(1, device=device)
             if not torch.isfinite(tensor).all().item():
-                msg = "compute allocation was non-finite"
-                raise ValueError(msg)
+                raise ValueError("compute allocation was non-finite")
             send({"type": "preflight", "available": True, "device": args.device})
             return
         if args.bundle is None:
@@ -109,8 +103,7 @@ def main():
             except EOFError:
                 return
             if request.get("type") != "step":
-                msg = "Expected a step request"
-                raise ValueError(msg)
+                raise ValueError("Expected a step request")
             identity = request["id"]
             received = float(request["feedback_received"])
             now = time.monotonic()
@@ -142,15 +135,13 @@ def main():
                     [sys.stdin.buffer], [], [], args.ack_timeout
                 )
                 if not readable:
-                    msg = "ROS publication acknowledgement timed out"
-                    raise TimeoutError(msg)
+                    raise TimeoutError("ROS publication acknowledgement timed out")
                 acknowledgement = read()
                 if (
                     acknowledgement.get("type") != "ack"
                     or acknowledgement.get("id") != identity
                 ):
-                    msg = "Invalid publication acknowledgement"
-                    raise ValueError(msg)
+                    raise ValueError("Invalid publication acknowledgement")
                 if acknowledgement.get("published") is not True:
                     raise Discarded()
 

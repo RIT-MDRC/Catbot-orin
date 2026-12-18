@@ -23,8 +23,7 @@ class WorkerLaunchSpec:
         elif isinstance(sync, str) and sync.lower() in ("true", "false"):
             sync = sync.lower() == "true"
         elif not isinstance(sync, bool):
-            msg = "Worker sync options must be auto, true or false"
-            raise ValueError(msg)
+            raise ValueError("Worker sync options must be auto, true or false")
         return environment, sync
 
     @classmethod
@@ -56,11 +55,10 @@ class WorkerLaunchSpec:
         if environment:
             selected = Path(environment).expanduser().resolve()
             if not sync and not (selected / "bin/python").is_file():
-                msg = (
+                raise ValueError(
                     f"Prepare the worker environment at {selected} first, or select CPU. "
                     "Jetson CUDA needs a matching PyTorch build."
                 )
-                raise ValueError(msg)
             env["UV_PROJECT_ENVIRONMENT"] = str(selected)
         command = [
             uv,

@@ -1348,8 +1348,7 @@ def test_orin_system_actions_require_disarmed_or_operator_emergency():
                 if predicate():
                     return
                 executor.spin_once(timeout_sec=0.01)
-            msg = "condition not met"
-            raise AssertionError(msg)
+            raise AssertionError("condition not met")
 
         def call(client):
             future = client.call_async(Trigger.Request())

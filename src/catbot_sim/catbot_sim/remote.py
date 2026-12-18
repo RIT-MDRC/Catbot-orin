@@ -28,8 +28,7 @@ def _parse_rpi_arguments(text):
     if not isinstance(rpi_arguments, dict) or set(rpi_arguments) - set(
         PI_LAUNCH_ARGUMENT_NAMES
     ):
-        msg = "Unknown Pi launch setting"
-        raise ValueError(msg)
+        raise ValueError("Unknown Pi launch setting")
     validate_positive(
         {
             key: value
@@ -41,8 +40,7 @@ def _parse_rpi_arguments(text):
         not isinstance(rpi_arguments.get(key, ""), str)
         for key in PI_LAUNCH_FILE_ARGUMENT_NAMES
     ):
-        msg = "Hardware configuration paths must be strings"
-        raise ValueError(msg)
+        raise ValueError("Hardware configuration paths must be strings")
     return rpi_arguments
 
 
@@ -95,8 +93,7 @@ def main():
         or args.user.startswith("-")
         or any(c.isspace() for c in args.host + args.user)
     ):
-        msg = "Invalid SSH destination"
-        raise ValueError(msg)
+        raise ValueError("Invalid SSH destination")
     quote = shlex.quote
     setup = [
         "source " + quote(args.environment),
@@ -149,8 +146,7 @@ def main():
     )
     stdin = child.stdin
     if stdin is None:
-        msg = "SSH lease pipe was not created"
-        raise RuntimeError(msg)
+        raise RuntimeError("SSH lease pipe was not created")
     try:
         while child.poll() is None and not stop.wait(1):
             stdin.write(b"lease\n")

@@ -17,14 +17,12 @@ def policy_directory():
 
 def run_path(run_id, entity=DEFAULT_ENTITY, project=DEFAULT_PROJECT):
     if not isinstance(run_id, str):
-        msg = "Run must be a string"
-        raise TypeError(msg)
+        raise TypeError("Run must be a string")
     parts = run_id.split("/") if "/" in run_id else [entity, project, run_id]
     if len(parts) != 3 or any(
         not isinstance(p, str) or not NAME_PATTERN.fullmatch(p) for p in parts
     ):
-        msg = "Run must be a RUN_ID or ENTITY/PROJECT/RUN_ID"
-        raise ValueError(msg)
+        raise ValueError("Run must be a RUN_ID or ENTITY/PROJECT/RUN_ID")
     return "/".join(parts)
 
 
@@ -34,8 +32,7 @@ def checkpoint_name(value):
         return f"model_{int(value)}.pt"
     if CHECKPOINT_PATTERN.fullmatch(value):
         return value
-    msg = "Checkpoint must be a nonnegative number or model_N.pt"
-    raise ValueError(msg)
+    raise ValueError("Checkpoint must be a nonnegative number or model_N.pt")
 
 
 def downloaded_models(directory):
@@ -80,8 +77,7 @@ def resolve_downloaded(
     try:
         return _resolve_downloaded(directory, run_id, checkpoint, entity, project)
     except (TypeError, ValueError) as error:
-        msg = f"{error}\n{available_models(directory)}"
-        raise ValueError(msg) from error
+        raise ValueError(f"{error}\n{available_models(directory)}") from error
 
 
 def _resolve_downloaded(directory, run_id, checkpoint, entity, project):
@@ -92,11 +88,9 @@ def _resolve_downloaded(directory, run_id, checkpoint, entity, project):
             for name in (*RUN_FILES, "bundle/policy.pt", "bundle/policy.json")
         ):
             return selected
-        msg = "No complete selected policy; download a run or pass run_id"
-        raise ValueError(msg)
+        raise ValueError("No complete selected policy; download a run or pass run_id")
     if not run_id:
-        msg = "checkpoint requires run_id"
-        raise ValueError(msg)
+        raise ValueError("checkpoint requires run_id")
     path = run_path(run_id, entity, project)
     matches = [m for m in downloaded_models(directory) if m[0] == path]
     if checkpoint:
@@ -111,6 +105,7 @@ def _resolve_downloaded(directory, run_id, checkpoint, entity, project):
             if not matches
             else "Multiple exports match; use explicit paths"
         )
-        msg = f"{reason}: {path}, checkpoint={checkpoint or 'highest local'}"
-        raise ValueError(msg)
+        raise ValueError(
+            f"{reason}: {path}, checkpoint={checkpoint or 'highest local'}"
+        )
     return matches[0][2]
