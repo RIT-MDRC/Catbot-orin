@@ -10,7 +10,6 @@ ROS is needed.
 """
 
 import os
-import subprocess
 import sys
 import unittest
 from pathlib import Path

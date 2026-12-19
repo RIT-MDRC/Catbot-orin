@@ -1,8 +1,8 @@
 """Prepare independent CPU or Jetson CUDA policy environments on the target host."""
 
 import argparse
+import importlib
 import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -15,8 +15,10 @@ description_root = os.environ.get(
 )
 sys.path.insert(0, description_root)
 sys.path.insert(0, str(policy_root.parent / "catbot_supervisor_orin"))
-from catbot_policy.configuration import inference_python
-from catbot_supervisor_orin.process import run_process
+inference_python = importlib.import_module(
+    "catbot_policy.configuration"
+).inference_python
+run_process = importlib.import_module("catbot_supervisor_orin.process").run_process
 
 
 def main():

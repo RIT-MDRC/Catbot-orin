@@ -74,16 +74,16 @@ def bridge_module(monkeypatch):
     )
     module(
         "catbot_interfaces.msg",
-        **{
-            name: Message
-            for name in (
+        **dict.fromkeys(
+            (
                 "ActuatorKinematicState",
                 "ActuatorPositionCommand",
                 "BodyErrorState",
                 "BodyKinematicState",
                 "PolicyFeedback",
-            )
-        },
+            ),
+            Message,
+        ),
     )
     module("geometry_msgs.msg", Twist=Twist)
     module("std_msgs.msg", Empty=Message, String=Message)

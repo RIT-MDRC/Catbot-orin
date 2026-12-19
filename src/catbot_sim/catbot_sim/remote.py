@@ -5,6 +5,7 @@ Policy runs on the Orin; there is no Pi-hosted policy role anymore.
 """
 
 import argparse
+import contextlib
 import json
 import shlex
 import signal
@@ -59,7 +60,10 @@ def main():
     parser.add_argument(
         "--rpi-launch-arguments",
         default="{}",
-        help="JSON object of explicit Pi launch overrides; unset settings use Pi defaults",
+        help=(
+            "JSON object of explicit Pi launch overrides; unset settings "
+            "use Pi defaults"
+        ),
     )
     parser.add_argument(
         "--environment",
@@ -144,16 +148,13 @@ def main():
     if stdin is None:
         raise RuntimeError("SSH lease pipe was not created")
     try:
-        while child.poll() is None and not stop.wait(1):
-            stdin.write(b"lease\n")
-            stdin.flush()
-    except BrokenPipeError:
-        pass
+        with contextlib.suppress(BrokenPipeError):
+            while child.poll() is None and not stop.wait(1):
+                stdin.write(b"lease\n")
+                stdin.flush()
     finally:
-        try:
+        with contextlib.suppress(BrokenPipeError):
             stdin.close()
-        except BrokenPipeError:
-            pass
         try:
             child.wait(timeout=12)
         except subprocess.TimeoutExpired:

@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import select
@@ -78,10 +79,8 @@ def main():
             pass
         finally:
             # A reaped launch leader does not prove that every descendant exited.
-            try:
+            with contextlib.suppress(ProcessLookupError):
                 os.killpg(child.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
     sys.exit(child.returncode or 0)
 
 

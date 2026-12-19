@@ -1,5 +1,6 @@
 """Source/installed entry point for the isolated inference environment."""
 
+import importlib
 import os
 import sys
 from pathlib import Path
@@ -13,7 +14,7 @@ description_root = os.environ.get(
     "CATBOT_DESCRIPTION_PACKAGE_ROOT", str(policy_root.parent / "catbot_description")
 )
 sys.path.insert(0, description_root)
-from catbot_policy.worker import main
+main = importlib.import_module("catbot_policy.worker").main
 
 if __name__ == "__main__":
     main()

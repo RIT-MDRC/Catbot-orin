@@ -71,7 +71,8 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
     fixture = json.loads((FIXTURES / "contract.json").read_text())
     profile = load_profile(profile_values(fixture["mapping"]))
     names = fixture["mapping"]["actuator_names"]
-    # Fake worker validates the same bundle metadata and uses real pipes/acknowledgements.
+    # Fake worker validates the same bundle metadata and uses real
+    # pipes/acknowledgements.
     (tmp_path / "policy.json").write_text(json.dumps(fixture["metadata"]))
     (tmp_path / "run_worker.py").touch()
     (tmp_path / "uv.lock").touch()

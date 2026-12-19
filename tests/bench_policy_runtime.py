@@ -25,12 +25,14 @@ import tempfile
 import time
 from pathlib import Path
 
+import torch
+
 ROOT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).parents[1]
 sys.path.insert(0, str(ROOT / "src" / "catbot_policy"))
 sys.path.insert(0, str(ROOT / "src" / "catbot_policy" / "test"))
 sys.path.insert(0, str(ROOT / "src" / "catbot_description"))
+sys.path.insert(0, str(ROOT / "src" / "catbot_description" / "test"))
 
-import torch
 from catbot_policy.protocol import validate_feedback
 from catbot_policy.runtime import (
     ACTION_NAMES,

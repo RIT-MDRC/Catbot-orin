@@ -56,7 +56,8 @@ class WorkerLaunchSpec:
             selected = Path(environment).expanduser().resolve()
             if not sync and not (selected / "bin/python").is_file():
                 raise ValueError(
-                    f"Prepare the worker environment at {selected} first, or select CPU. "
+                    f"Prepare the worker environment at {selected} first, or select "
+                    "CPU. "
                     "Jetson CUDA needs a matching PyTorch build."
                 )
             env["UV_PROJECT_ENVIRONMENT"] = str(selected)

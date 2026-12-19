@@ -23,7 +23,9 @@ setup(
     zip_safe=False,
     maintainer="Catbot",
     maintainer_email="hiroto125takeuchi@gmail.com",
-    description="Orin supervisor node: policy lifecycle, preflight, telemetry, offline jobs",
+    description=(
+        "Orin supervisor node: policy lifecycle, preflight, telemetry, offline jobs"
+    ),
     license="MIT",
     entry_points={
         "console_scripts": [

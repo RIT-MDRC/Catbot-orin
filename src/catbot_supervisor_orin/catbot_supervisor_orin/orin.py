@@ -1,5 +1,6 @@
 """Orin policy lifecycle, resource telemetry and preflight; Pi owns robot modes."""
 
+import contextlib
 import json
 import math
 import shutil
@@ -132,7 +133,8 @@ class OrinSupervisor(Node):
             "git_commit": str(param("git_commit", "")),
         }
         if not self.tags["git_commit"]:
-            try:
+            self.tags["git_commit"] = "unknown"
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
                 self.tags["git_commit"] = run_process(
                     [resolve_executable("git"), "rev-parse", "HEAD"],
                     capture_output=True,
@@ -140,8 +142,6 @@ class OrinSupervisor(Node):
                     timeout=2,
                     check=True,
                 ).stdout.strip()
-            except (OSError, subprocess.SubprocessError):
-                self.tags["git_commit"] = "unknown"
         commands = json.loads(str(param("jobs_json", "{}")))
         if not isinstance(commands, dict) or "policy" in commands:
             raise ValueError("jobs_json must be an object; policy is reserved")
@@ -837,7 +837,8 @@ class OrinSupervisor(Node):
             and now - getattr(self, "clock_warning_at", float("-inf")) >= 30.0
         ):
             self.get_logger().warning(
-                "Pi clock offset {:.3f} ms, uncertainty {:.3f} ms, bound {:.3f} ms".format(
+                "Pi clock offset {:.3f} ms, uncertainty {:.3f} ms, "
+                "bound {:.3f} ms".format(
                     clock_status["offset_seconds"] * 1000,
                     clock_status["uncertainty_seconds"] * 1000,
                     clock_status["bound_seconds"] * 1000,
@@ -894,13 +895,8 @@ class OrinSupervisor(Node):
             attempt_age=now - self.recording_attempt_at,
         ):
             self.recording_attempt_at = now
-            try:
+            with contextlib.suppress(ValueError, OSError):
                 self.jobs.start("recording", now)
-            except (ValueError, OSError):
-                # before_start re-checks the lease and preflight; losing
-                # that race must not take the tick down with it. The
-                # attempt timestamp bounds the retry rate.
-                pass
         if not self.jobs.running("policy"):
             self.policy_ready = False
             if self.load_error in ("", "loading"):

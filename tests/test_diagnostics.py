@@ -138,16 +138,16 @@ def adapter(monkeypatch):
             "qos_profile_sensor_data": object(),
         },
         "rclpy.clock": {"Clock": Mock(), "ClockType": SimpleNamespace(STEADY_TIME=1)},
-        "catbot_interfaces.msg": {
-            name: Message
-            for name in (
+        "catbot_interfaces.msg": dict.fromkeys(
+            (
                 "ActuatorPositionCommand",
                 "BodyErrorState",
                 "BodyKinematicState",
                 "PolicyFeedback",
                 "SupervisorStatus",
-            )
-        },
+            ),
+            Message,
+        ),
     }.items():
         module = ModuleType(name)
         module.__dict__.update(members)
