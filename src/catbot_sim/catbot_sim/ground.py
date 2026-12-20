@@ -1,15 +1,66 @@
 """Depth-derived Ground tracker with bounded verification and live reset."""
 
+from __future__ import annotations
+
 import importlib
 import math
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from statistics import median
+from typing import TYPE_CHECKING, TypedDict, cast
 
 import numpy as np
 
 from catbot_sim.camera_calibration import depth_points, rotation
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from sensor_msgs.msg import CameraInfo, Image
+    from typing_extensions import Unpack
+
+
+class GroundFilterOverrides(TypedDict, total=False):
+    """Optional ``GroundFilterSettings`` field overrides."""
+
+    window: int
+    alpha: float
+    max_jump: float
+    reacquire_samples: int
+    reacquire_seconds: float
+    reacquire_tolerance_m: float
+    reacquire_max_gap_seconds: float
+    repeat_window_seconds: float
+    repeat_verification_seconds: float
+    max_drift_rate_m_s: float
+
+
+class GroundStatusReport(TypedDict):
+    """Ground tracker status published as JSON."""
+
+    state: str
+    confidence_percent: float
+    correction_cm: float
+    ground_world_z: float | None
+    error: str
+    detail: str
+    using_previous_correction: bool
+    operator_cmd_overridden: bool
+    obstruction_seconds: float
+    samples: int
+    required_samples: int
+    elapsed_seconds: float
+    required_seconds: float
+    candidate_ground_world_z: float | None
+
+
+FloorFit = Callable[
+    ["np.ndarray", "np.ndarray"],
+    tuple["np.ndarray", float, dict[str, float | int]],
+]
+
 
 MIN_GRAVITY_NORM = 1e-6
 MIN_CAMERA_HEIGHT_M = 0.08
@@ -28,18 +79,18 @@ class GroundReacquiringError(ValueError):
 
 @dataclass(frozen=True)
 class GroundPose:
-    world_quaternion: object
-    world_position: object
-    body_position: object
+    world_quaternion: Sequence[float]
+    world_position: Sequence[float]
+    body_position: Sequence[float]
 
 
 def ground_reference(
-    image: object,
-    info: object,
+    image: Image,
+    info: CameraInfo,
     pose: GroundPose,
-    gravity_up: list | None = None,
-    fit: object = None,
-) -> tuple:
+    gravity_up: Sequence[float] | None = None,
+    fit: FloorFit | None = None,
+) -> tuple[float, dict[str, float | int]]:
     """Find nearby level floor even when foreground objects dominate depth."""
     world_quaternion = pose.world_quaternion
     world_position = pose.world_position
@@ -47,7 +98,7 @@ def ground_reference(
     if fit is None:
         floor_plane = importlib.import_module("catbot_sim.ground_fit").floor_plane
 
-        fit = floor_plane
+        fit = cast("FloorFit", floor_plane)
 
     world_rotation = rotation(world_quaternion)
     world_position = np.asarray(world_position, dtype=float)
@@ -123,7 +174,9 @@ class GroundFilter:
     """Keep usable output while verifying startup/replacement fits separately."""
 
     def __init__(
-        self, settings: GroundFilterSettings | None = None, **overrides: object
+        self,
+        settings: GroundFilterSettings | None = None,
+        **overrides: Unpack[GroundFilterOverrides],
     ) -> None:
         settings = replace(settings or GroundFilterSettings(), **overrides)
         window = settings.window
@@ -157,9 +210,10 @@ class GroundFilter:
             or repeat_verification_seconds < reacquire_seconds
         ):
             raise ValueError("Invalid ground filter settings")
-        self.values = deque(maxlen=window)
+        self.values: deque[float] = deque(maxlen=window)
         self.alpha, self.max_jump = alpha, max_jump
-        self.height = self.anchor = None
+        self.height: float | None = None
+        self.anchor: float | None = None
         self.confidence = 0.0
         self.reacquire_samples = reacquire_samples
         self.reacquire_seconds = reacquire_seconds
@@ -168,9 +222,11 @@ class GroundFilter:
         self.repeat_window_seconds = repeat_window_seconds
         self.repeat_verification_seconds = repeat_verification_seconds
         self.max_drift_rate = max_drift_rate_m_s
-        self.candidates = deque(maxlen=reacquire_samples)
-        self.candidate_started = self.candidate_anchor = None
-        self.last_observation = self.last_large_at = None
+        self.candidates: deque[tuple[float, float]] = deque(maxlen=reacquire_samples)
+        self.candidate_started: float | None = None
+        self.candidate_anchor: float | None = None
+        self.last_observation: float | None = None
+        self.last_large_at: float | None = None
         self.required_seconds = reacquire_seconds
         self.resetting = False
         self.reacquired = False
@@ -202,9 +258,11 @@ class GroundFilter:
         self.confidence = 0.0
         self.contradictions = 0
 
-    def pending_status(self) -> dict:
+    def pending_status(self) -> dict[str, float | int | None]:
         elapsed = (
-            self.candidates[-1][0] - self.candidate_started if self.candidates else 0.0
+            self.candidates[-1][0] - cast("float", self.candidate_started)
+            if self.candidates
+            else 0.0
         )
         return {
             "samples": len(self.candidates),
@@ -217,8 +275,12 @@ class GroundFilter:
         }
 
     def update(
-        self, height: float, quality: dict, *, now: float | None = None
-    ) -> object:
+        self,
+        height: float,
+        quality: dict[str, float | int],
+        *,
+        now: float | None = None,
+    ) -> float | None:
         now = time.monotonic() if now is None else now
         self.reacquired = False
         score = quality.get("confidence", quality["inlier_fraction"])
@@ -237,7 +299,7 @@ class GroundFilter:
         self.last_observation = now
         shifted = self.height is not None and (
             abs(height - self.height) > self.max_jump
-            or abs(height - self.anchor) > self.max_jump
+            or abs(height - cast("float", self.anchor)) > self.max_jump
         )
         self.contradictions = self.contradictions + 1 if shifted else 0
         if self.contradictions >= MAX_CONTRADICTIONS_BEFORE_RESET:
@@ -263,7 +325,7 @@ class GroundFilter:
                 and len(self.candidates) >= MIN_PENDING_CANDIDATES
             ):
                 self.resetting = True
-            elapsed = now - self.candidate_started
+            elapsed = now - cast("float", self.candidate_started)
             progress = min(
                 len(self.candidates) / self.reacquire_samples,
                 elapsed / self.required_seconds,
@@ -283,7 +345,7 @@ class GroundFilter:
             previous = self.height
             self.last_correction = target - previous if previous is not None else 0.0
             if previous is not None and (
-                shifted or abs(target - self.anchor) > self.max_jump
+                shifted or abs(target - cast("float", self.anchor)) > self.max_jump
             ):
                 self.last_large_at = now
             self.height = self.anchor = target
@@ -305,7 +367,7 @@ class GroundFilter:
             self.confidence = score
         return self.height
 
-    def consensus(self, samples: list) -> tuple:
+    def consensus(self, samples: list[tuple[float, float]]) -> tuple[bool, float]:
         """Median pairwise slope tolerates ongoing drift without extrapolation."""
         if len(samples) == 1:
             return True, samples[0][1]
@@ -332,21 +394,21 @@ class GroundTracker:
         self,
         *,
         grace_seconds: float = DEFAULT_OBSTRUCTION_GRACE_SECONDS,
-        **settings: object,
+        **settings: Unpack[GroundFilterOverrides],
     ) -> None:
         if not math.isfinite(grace_seconds) or grace_seconds <= 0:
             raise ValueError("Invalid ground obstruction grace period")
         self.filter = GroundFilter(**settings)
         self.grace_seconds = grace_seconds
-        self.failure_started = None
+        self.failure_started: float | None = None
         self.error_reported = False
         self.error = ""
         self.detail = "Acquiring first floor"
-        self.events = []
+        self.events: list[tuple[str, str]] = []
 
     def reset(self) -> None:
         self.filter.reset()
-        self.failure_started = None
+        self.failure_started: float | None = None
         self.error_reported = False
         self.detail = "Manual reset; verifying fresh floor measurements"
         self.error = ""
@@ -370,7 +432,9 @@ class GroundTracker:
                 ("error", "Ground tracker obstruction grace period expired: " + reason)
             )
 
-    def observe(self, height: float, quality: dict, now: float) -> None:
+    def observe(
+        self, height: float, quality: dict[str, float | int], now: float
+    ) -> None:
         try:
             self.filter.update(height, quality, now=now)
         except GroundReacquiringError as error:
@@ -386,12 +450,13 @@ class GroundTracker:
                 )
         if self.failure_started is not None:
             self.events.append(("info", "Ground tracker floor visible again"))
-        self.failure_started = None
+        self.failure_started: float | None = None
         self.error_reported = False
         self.error = ""
 
-    def status(self, now: float) -> dict:
+    def status(self, now: float) -> GroundStatusReport:
         pending = self.filter.resetting or bool(self.filter.candidates)
+        pending_status = self.filter.pending_status()
         return {
             "state": "error"
             if self.error_reported
@@ -415,5 +480,9 @@ class GroundTracker:
             "obstruction_seconds": max(0.0, now - self.failure_started)
             if self.failure_started is not None
             else 0.0,
-            **self.filter.pending_status(),
+            "samples": cast("int", pending_status["samples"]),
+            "required_samples": cast("int", pending_status["required_samples"]),
+            "elapsed_seconds": cast("float", pending_status["elapsed_seconds"]),
+            "required_seconds": cast("float", pending_status["required_seconds"]),
+            "candidate_ground_world_z": pending_status["candidate_ground_world_z"],
         }

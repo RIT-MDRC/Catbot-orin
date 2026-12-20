@@ -2,6 +2,7 @@ baseline = "ty-baseline.json"
 
 [environment]
 python-version = "3.10"
+extra-paths = ["typings"]
 root = [
     "src/catbot_launcher",
     "src/catbot_policy",
