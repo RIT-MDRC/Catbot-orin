@@ -1,6 +1,23 @@
 """ROS-independent health checks used by the diagnostics publisher."""
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from nav_msgs.msg import Odometry
+    from sensor_msgs.msg import Imu
+
+    from catbot_interfaces.msg import (
+        ActuatorPositionCommand,
+        BodyErrorState,
+        BodyKinematicState,
+        PolicyFeedback,
+    )
+    from catbot_launcher.zed_watchdog import Health
+
+    StreamMessage = (
+        Imu | Odometry | BodyKinematicState | PolicyFeedback | ActuatorPositionCommand
+    )
 
 OK, WARN, ERROR, STALE = range(4)
 
@@ -11,11 +28,11 @@ class StreamHealth:
     timeout: float = 2.0
     startup_timeout: float = 60.0
     last_received: float | None = None
-    last_stamp: tuple | None = None
+    last_stamp: tuple[int, int] | None = None
     stamp_changed: float | None = None
-    message: object = None
+    message: "StreamMessage | None" = None
 
-    def observe(self, message: object, now: float) -> None:
+    def observe(self, message: "StreamMessage", now: float) -> None:
         self.last_received, self.message = now, message
         stamp = getattr(getattr(message, "header", message), "stamp", None)
         if stamp is not None:
@@ -23,7 +40,7 @@ class StreamHealth:
             if stamp != self.last_stamp:
                 self.last_stamp, self.stamp_changed = stamp, now
 
-    def status(self, now: float) -> tuple:
+    def status(self, now: float) -> tuple[int, str]:
         if self.last_received is None:
             if now - self.started < self.startup_timeout:
                 return WARN, "Waiting for first message"
@@ -33,12 +50,15 @@ class StreamHealth:
         if self.last_stamp is not None:
             if self.last_stamp == (0, 0):
                 return ERROR, "Invalid zero timestamp"
-            if now - self.stamp_changed >= self.timeout:
+            if (
+                self.stamp_changed is not None
+                and now - self.stamp_changed >= self.timeout
+            ):
                 return ERROR, "Timestamp stopped advancing"
         return OK, "Receiving messages"
 
 
-def image_status(health: object, now: float) -> tuple:
+def image_status(health: "Health", now: float) -> tuple[int, str]:
     reason = health.failure(now)
     if reason:
         return ERROR, reason
@@ -49,7 +69,7 @@ def image_status(health: object, now: float) -> tuple:
     return OK, "Receiving images with advancing timestamps"
 
 
-def joint_status(message: object) -> tuple:
+def joint_status(message: "BodyKinematicState") -> tuple[int, str]:
     if not message.actuators:
         return ERROR, "No actuator feedback"
     invalid = [a.actuator_name for a in message.actuators if not a.valid]
@@ -58,7 +78,9 @@ def joint_status(message: object) -> tuple:
     return OK, "Actuator feedback valid"
 
 
-def motor_status(message: object) -> tuple:
+def motor_status(
+    message: "BodyErrorState",
+) -> tuple[int, str, dict[str, object]]:
     """Fault reports are latched/change-only, so do not expire them by age."""
     faults, missing, idle, values = [], [], [], {}
     for actuator in message.actuators:

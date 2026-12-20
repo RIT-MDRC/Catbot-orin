@@ -8,7 +8,21 @@ import shlex
 from collections import UserDict
 from dataclasses import dataclass
 from pathlib import Path
-from types import SimpleNamespace
+from typing import TYPE_CHECKING, NamedTuple, cast
+
+if TYPE_CHECKING:
+    from launch import LaunchDescription
+    from launch.actions import (
+        DeclareLaunchArgument,
+        ExecuteProcess,
+        IncludeLaunchDescription,
+        OpaqueFunction,
+        Shutdown,
+    )
+    from launch.launch_description_sources import PythonLaunchDescriptionSource
+    from launch.substitutions import LaunchConfiguration
+    from launch_ros.actions import Node as LaunchNode
+    from launch_ros.parameter_descriptions import ParameterValue
 
 import yaml
 from catbot_policy.artifacts import available_models, resolve_downloaded
@@ -68,7 +82,22 @@ BRIDGE_KEYS = (
 )
 
 
-def decode_setting(original: object, value: str) -> object:
+SettingsValue = str | bool | int | float | list[float]
+
+
+class LaunchActions(NamedTuple):
+    """Dynamically imported launch classes used to build actions."""
+
+    DeclareLaunchArgument: "type[DeclareLaunchArgument]"
+    ExecuteProcess: "type[ExecuteProcess]"
+    IncludeLaunchDescription: "type[IncludeLaunchDescription]"
+    Node: "type[LaunchNode]"
+    ParameterValue: "type[ParameterValue]"
+    PythonLaunchDescriptionSource: "type[PythonLaunchDescriptionSource]"
+    Shutdown: "type[Shutdown]"
+
+
+def decode_setting(original: object, value: str) -> SettingsValue:
     """Preserve the YAML default's type when applying launch overrides."""
     if isinstance(original, str):
         return value
@@ -101,12 +130,12 @@ def decode_setting(original: object, value: str) -> object:
 class ExpandedSettings(UserDict):
     """Resolve path templates once, including references to other defaults."""
 
-    def __init__(self, raw: dict) -> None:
+    def __init__(self, raw: dict[str, str]) -> None:
         super().__init__()
         self.raw = raw
-        self.active = set()
+        self.active: set[str] = set()
 
-    def __missing__(self, key: str) -> object:
+    def __missing__(self, key: str) -> str:
         if key not in self.raw or key in self.active:
             raise ValueError(f"Unknown or cyclic launch template: {key}")
         self.active.add(key)
@@ -125,7 +154,7 @@ class ExpandedSettings(UserDict):
 worker_environment_options = WorkerLaunchSpec.resolve
 
 
-def pi_launch_overrides(values: dict) -> dict:
+def pi_launch_overrides(values: dict[str, SettingsValue]) -> dict[str, object]:
     """Explicit Pi launch overrides only; unset names keep Pi defaults."""
     overrides = {}
     for key, value in values.items():
@@ -142,7 +171,7 @@ def pi_launch_overrides(values: dict) -> dict:
             overrides[name] = value
             continue
         try:
-            number = float(value)
+            number = float(cast("float", value))
         except (TypeError, ValueError) as error:
             raise ValueError(
                 f"Pi launch setting {name} must be a finite number"
@@ -153,7 +182,7 @@ def pi_launch_overrides(values: dict) -> dict:
     return overrides
 
 
-def _launch_defaults(share: Path) -> dict:
+def _launch_defaults(share: Path) -> dict[str, SettingsValue]:
     defaults_path = Path(
         os.environ.get("CATBOT_LAUNCH_DEFAULTS", share / "config/scenarios.yaml")
     )
@@ -204,7 +233,9 @@ def _launch_defaults(share: Path) -> dict:
     return defaults
 
 
-def _declarations(launch: object, defaults: dict, default_scenario: str) -> list:
+def _declarations(
+    launch: LaunchActions, defaults: dict[str, SettingsValue], default_scenario: str
+) -> list["DeclareLaunchArgument"]:
     declarations = [
         launch.DeclareLaunchArgument(
             "scenario", default_value=default_scenario, choices=list(SCENARIOS)
@@ -232,7 +263,7 @@ def _declarations(launch: object, defaults: dict, default_scenario: str) -> list
     return declarations
 
 
-def _resolve_camera(values: dict, backend: str) -> bool:
+def _resolve_camera(values: dict[str, SettingsValue], backend: str) -> bool:
     camera = values["enable_camera"]
     if isinstance(camera, bool):
         pass
@@ -242,10 +273,12 @@ def _resolve_camera(values: dict, backend: str) -> bool:
         camera = camera.lower() == "true"
     else:
         raise ValueError("enable_camera must be auto, true or false")
-    return camera
+    return bool(camera)
 
 
-def _resolve_scenario_values(values: dict, share: object, backend: str) -> tuple:
+def _resolve_scenario_values(
+    values: dict[str, SettingsValue], share: Path, backend: str
+) -> tuple[dict[str, object] | None, bool]:
     if values["robot_profile"] == "auto":
         values["robot_profile"] = (
             ""
@@ -267,22 +300,25 @@ def _resolve_scenario_values(values: dict, share: object, backend: str) -> tuple
         values["robot_description"] = json.dumps(description)
         values["robot_profile"] = values["robot_calibration"] = ""
     if values["run_id"] or values["checkpoint"]:
-        selected = resolve_downloaded(
-            values["policy_artifacts_directory"],
-            values["run_id"],
-            values["checkpoint"],
-            entity=values["policy_entity"],
-            project=values["policy_project"],
+        selected = cast(
+            "Path",
+            resolve_downloaded(
+                Path(str(values["policy_artifacts_directory"])),
+                str(values["run_id"]),
+                str(values["checkpoint"]),
+                entity=str(values["policy_entity"]),
+                project=str(values["policy_project"]),
+            ),
         )
         values["run_directory"] = str(selected)
         values["policy_bundle"] = str(selected / "bundle")
         source = json.loads((selected / "bundle/source.json").read_text())
         values["run_id"] = source["run"]
         values["checkpoint"] = source["checkpoint"]
-    if not (Path(values["run_directory"]).expanduser() / "config.json").is_file():
+    if not (Path(str(values["run_directory"])).expanduser() / "config.json").is_file():
         raise ValueError(
             f"Missing downloaded run: {values['run_directory']}\n"
-            + available_models(values["policy_artifacts_directory"])
+            + available_models(Path(str(values["policy_artifacts_directory"])))
         )
     for key in (
         "policy_bundle",
@@ -292,21 +328,22 @@ def _resolve_scenario_values(values: dict, share: object, backend: str) -> tuple
         "policy_worker_project",
     ):
         if values[key]:
-            values[key] = str(Path(values[key]).expanduser())
+            values[key] = str(Path(str(values[key])).expanduser())
     if values["camera_calibration_file"]:
         load_calibration = importlib.import_module(
             "catbot_sim.camera_calibration"
         ).load_calibration
 
         calibration = load_calibration(
-            values["camera_calibration_file"],
-            (Path(values["run_directory"]) / "model.xml").read_text(),
+            str(values["camera_calibration_file"]),
+            (Path(str(values["run_directory"])) / "model.xml").read_text(),
         )
-        values.update(calibration)
+        values["body_from_camera_wxyz"] = calibration["body_from_camera_wxyz"]
+        values["body_to_camera_xyz"] = calibration["body_to_camera_xyz"]
         if description:
-            description["sensors"].update(calibration)
+            cast("dict[str, object]", description["sensors"]).update(calibration)
     if description:
-        values.update(description["sensors"])
+        values.update(cast("dict[str, SettingsValue]", description["sensors"]))
         values["robot_description"] = json.dumps(description)
     for device, project, environment, sync in (
         ("device", "rollout_repository", "worker_environment", "worker_sync"),
@@ -317,9 +354,14 @@ def _resolve_scenario_values(values: dict, share: object, backend: str) -> tuple
             "policy_worker_sync",
         ),
     ):
-        values[environment], values[sync] = worker_environment_options(
-            values[device], values[project], values[environment], values[sync]
+        resolved_environment, resolved_sync = worker_environment_options(
+            str(values[device]),
+            str(values[project]),
+            str(values[environment]),
+            cast("bool | str", values[sync]),
         )
+        values[environment] = resolved_environment
+        values[sync] = resolved_sync
         if sync != "worker_sync":
             # Policy nodes accept auto/true/false strings in every launch path.
             values[sync] = str(values[sync]).lower()
@@ -329,16 +371,16 @@ def _resolve_scenario_values(values: dict, share: object, backend: str) -> tuple
 
 @dataclass(frozen=True)
 class _ScenarioContext:
-    launch: object
+    launch: LaunchActions
     share: Path
     name: str
     backend: str
-    values: dict
-    description: dict | None
+    values: dict[str, SettingsValue]
+    description: dict[str, object] | None
     camera: bool
 
 
-def _scenario_actions(ctx: _ScenarioContext) -> list:
+def _scenario_actions(ctx: _ScenarioContext) -> list[object]:
     launch = ctx.launch
     share = ctx.share
     name = ctx.name
@@ -423,7 +465,7 @@ def _scenario_actions(ctx: _ScenarioContext) -> list:
             ],
         )
     )
-    policy_parameters = {
+    policy_parameters: dict[str, object] = {
         **{key: values[key] for key in POLICY_PARAMETERS if key != "simulation_mode"},
         "simulation_mode": backend == "simulation",
         "policy_python": launch.ParameterValue(values["policy_python"], value_type=str),
@@ -464,7 +506,7 @@ def _scenario_actions(ctx: _ScenarioContext) -> list:
         launch.Node(
             package="catbot_supervisor_orin" if backend == "hardware" else "catbot_sim",
             executable="orin" if backend == "hardware" else "supervisor",
-            prefix=shlex.quote(values["policy_ros_python"]),
+            prefix=shlex.quote(str(values["policy_ros_python"])),
             output="screen",
             on_exit=launch.Shutdown(),
             parameters=[policy_parameters],
@@ -509,34 +551,49 @@ def _scenario_actions(ctx: _ScenarioContext) -> list:
     return actions
 
 
-def build_launch(default_scenario: str = "physical_orin") -> object:
+def build_launch(default_scenario: str = "physical_orin") -> "LaunchDescription":
     get_package_share_directory = importlib.import_module(
         "ament_index_python.packages"
     ).get_package_share_directory
-    launch_description = importlib.import_module("launch").LaunchDescription
-    declare_launch_argument = importlib.import_module(
-        "launch.actions"
-    ).DeclareLaunchArgument
-    execute_process = importlib.import_module("launch.actions").ExecuteProcess
-    include_launch_description = importlib.import_module(
-        "launch.actions"
-    ).IncludeLaunchDescription
-    opaque_function = importlib.import_module("launch.actions").OpaqueFunction
-    shutdown = importlib.import_module("launch.actions").Shutdown
-    python_launch_description_source = importlib.import_module(
-        "launch.launch_description_sources"
-    ).PythonLaunchDescriptionSource
-    launch_configuration = importlib.import_module(
-        "launch.substitutions"
-    ).LaunchConfiguration
-    node = importlib.import_module("launch_ros.actions").Node
-    parameter_value = importlib.import_module(
-        "launch_ros.parameter_descriptions"
-    ).ParameterValue
+    launch_description = cast(
+        "type[LaunchDescription]", importlib.import_module("launch").LaunchDescription
+    )
+    declare_launch_argument = cast(
+        "type[DeclareLaunchArgument]",
+        importlib.import_module("launch.actions").DeclareLaunchArgument,
+    )
+    execute_process = cast(
+        "type[ExecuteProcess]", importlib.import_module("launch.actions").ExecuteProcess
+    )
+    include_launch_description = cast(
+        "type[IncludeLaunchDescription]",
+        importlib.import_module("launch.actions").IncludeLaunchDescription,
+    )
+    opaque_function = cast(
+        "type[OpaqueFunction]", importlib.import_module("launch.actions").OpaqueFunction
+    )
+    shutdown = cast(
+        "type[Shutdown]", importlib.import_module("launch.actions").Shutdown
+    )
+    python_launch_description_source = cast(
+        "type[PythonLaunchDescriptionSource]",
+        importlib.import_module(
+            "launch.launch_description_sources"
+        ).PythonLaunchDescriptionSource,
+    )
+    launch_configuration = cast(
+        "type[LaunchConfiguration]",
+        importlib.import_module("launch.substitutions").LaunchConfiguration,
+    )
+    node = cast("type[LaunchNode]", importlib.import_module("launch_ros.actions").Node)
+    parameter_value = cast(
+        "type[ParameterValue]",
+        importlib.import_module("launch_ros.parameter_descriptions").ParameterValue,
+    )
 
     share = Path(get_package_share_directory("catbot_launcher"))
     defaults = _launch_defaults(share)
-    launch = SimpleNamespace(
+    launch = LaunchActions(
         DeclareLaunchArgument=declare_launch_argument,
         ExecuteProcess=execute_process,
         IncludeLaunchDescription=include_launch_description,
@@ -547,12 +604,12 @@ def build_launch(default_scenario: str = "physical_orin") -> object:
     )
     declarations = _declarations(launch, defaults, default_scenario)
 
-    def start(context: object) -> list:
+    def start(context: object) -> list[object]:
         name = launch_configuration("scenario").perform(context)
         backend = SCENARIOS[name]
         raw = {key: launch_configuration(key).perform(context) for key in defaults}
         expanded = ExpandedSettings(raw)
-        values: dict[str, object] = {}
+        values: dict[str, SettingsValue] = {}
         for key, original in defaults.items():
             value = expanded[key]
             values[key] = decode_setting(original, value)
