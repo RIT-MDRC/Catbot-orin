@@ -10,12 +10,12 @@ from datetime import UTC, datetime
 REPORT_INTERVAL_SECONDS = 10
 
 
-def report(message):
+def report(message: object) -> None:
     sys.stdout.write(f"{datetime.now(UTC).isoformat()} {message}\n")
     sys.stdout.flush()
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fps", type=int, choices=(15, 30), default=30)
     parser.add_argument("--seconds", type=int, default=900)
@@ -40,7 +40,7 @@ def main():
     )
     frames = 0
 
-    def _capture():
+    def _capture() -> int | None:
         nonlocal frames
         status = camera.open(init)
         if status != sl.ERROR_CODE.SUCCESS:

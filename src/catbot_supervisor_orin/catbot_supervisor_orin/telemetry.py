@@ -8,18 +8,23 @@ from pathlib import Path
 MAX_GPU_PERCENT = 100
 
 
-def _read_scaled(path, divisor):
+def _read_scaled(path: Path, divisor: object) -> object:
     with contextlib.suppress(OSError, ValueError):
-        return float(path.read_text()) / divisor
+        return float(path.read_text(encoding="utf-8")) / divisor
     return None
 
 
 class Resources:
-    def __init__(self, disk_path="/", proc=Path("/proc"), sys=Path("/sys")):
+    def __init__(
+        self,
+        disk_path: str = "/",
+        proc: object = Path("/proc"),
+        sys: object = Path("/sys"),
+    ) -> None:
         self.proc, self.sys, self.disk_path = proc, sys, disk_path
         self.previous = None
 
-    def _sample_cpu_memory(self, result):
+    def _sample_cpu_memory(self, result: dict) -> None:
         counts = [
             int(v)
             for v in (self.proc / "stat").read_text().splitlines()[0].split()[1:9]
@@ -38,7 +43,7 @@ class Resources:
         result["memory_total_bytes"] = memory["MemTotal"]
         result["memory_used_bytes"] = memory["MemTotal"] - memory["MemAvailable"]
 
-    def sample(self):
+    def sample(self) -> object:
         result = {
             "cpu_percent": None,
             "gpu_percent": None,

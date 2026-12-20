@@ -37,7 +37,7 @@ POLICY_BUNDLE = str(
 )
 
 
-def _pi_gateway(context):
+def _pi_gateway(context: object) -> list:
     """Include the Pi gateway with explicit overrides only.
 
     Unset Pi launch arguments are omitted so the Pi launch applies
@@ -69,7 +69,7 @@ def _pi_gateway(context):
     ]
 
 
-def generate_launch_description():
+def generate_launch_description() -> LaunchDescription:
     return LaunchDescription(
         [
             DeclareLaunchArgument(

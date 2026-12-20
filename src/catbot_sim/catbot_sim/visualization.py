@@ -11,7 +11,7 @@ from visualization_msgs.msg import Marker, MarkerArray
 class ScenePublisher:
     """Render the selected backend in the dashboard TF tree."""
 
-    def __init__(self, node, prefix="sim"):
+    def __init__(self, node: object, prefix: str = "sim") -> None:
         self.prefix = prefix
         self.node = node
         self.tf = TransformBroadcaster(node)
@@ -24,7 +24,7 @@ class ScenePublisher:
         self.markers = None
         self.last_markers = float("-inf")
 
-    def frame(self, body):
+    def frame(self, body: object) -> str:
         if self.scene is None:
             raise RuntimeError("Model scene is not initialized")
         if body == 0:
@@ -33,7 +33,7 @@ class ScenePublisher:
         name = self.scene["bodies"][body]["name"].replace("/", "_")
         return f"{self.prefix}/body_{body}_{name}"
 
-    def build_markers(self):
+    def build_markers(self) -> object:
         if self.scene is None:
             raise RuntimeError("Model scene is not initialized")
         markers = []
@@ -93,7 +93,7 @@ class ScenePublisher:
                 markers.append(marker)
         return MarkerArray(markers=markers)
 
-    def publish(self, scene, poses):
+    def publish(self, scene: object, poses: object) -> None:
         if self.scene is None:
             self.scene = scene
             self.markers = self.build_markers()

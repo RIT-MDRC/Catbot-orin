@@ -19,7 +19,7 @@ class DiscardedError(Exception):
     """The host did not publish this result; leave action history unchanged."""
 
 
-def _parse_args():
+def _parse_args() -> tuple:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path)
     parser.add_argument("--preflight", action="store_true")
@@ -40,17 +40,17 @@ def _parse_args():
 
 
 class _ProtocolChannel:
-    def __init__(self, output):
+    def __init__(self, output: object) -> None:
         self.output = output
 
-    def send(self, message):
+    def send(self, message: dict) -> None:
         line = json.dumps({"version": VERSION, **message}, allow_nan=False) + "\n"
         if len(line.encode()) > MAX_LINE_BYTES:
             raise ValueError("Policy response exceeds protocol limit")
         self.output.write(line)
         self.output.flush()
 
-    def read(self):
+    def read(self) -> dict:
         line = sys.stdin.buffer.readline(MAX_LINE_BYTES + 1)
         if not line:
             raise EOFError("ROS host disconnected")
@@ -62,7 +62,7 @@ class _ProtocolChannel:
         return value
 
 
-def _preflight(args, channel):
+def _preflight(args: object, channel: object) -> None:
     torch = importlib.import_module("torch")
 
     device = torch.device(args.device)
@@ -75,7 +75,7 @@ def _preflight(args, channel):
     return
 
 
-def _start_runtime(args, channel, parser):
+def _start_runtime(args: object, channel: object, parser: object) -> object:
     policy_runtime = importlib.import_module("catbot_policy.runtime").PolicyRuntime
 
     if args.bundle is None:
@@ -107,7 +107,7 @@ def _start_runtime(args, channel, parser):
     return runtime
 
 
-def _serve(runtime, args, channel):
+def _serve(runtime: object, args: object, channel: object) -> None:
     while True:
         try:
             request = channel.read()
@@ -132,7 +132,7 @@ def _serve(runtime, args, channel):
         runtime.set_command(request["command"])
         started = time.monotonic()
 
-        def propose(names, targets, identity=identity):
+        def propose(names: list, targets: list, identity: int = identity) -> None:
             channel.send(
                 {
                     "type": "action",
@@ -173,7 +173,7 @@ def _serve(runtime, args, channel):
         )
 
 
-def main():
+def main() -> None:
     parser, args = _parse_args()
     output = os.fdopen(os.dup(sys.stdout.fileno()), "w", buffering=1)
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())

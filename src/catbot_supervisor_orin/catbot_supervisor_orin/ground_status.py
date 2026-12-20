@@ -6,7 +6,7 @@ import math
 MAX_STATUS_AGE_SECONDS = 2.0
 
 
-def _validate_ground_value(value):
+def _validate_ground_value(value: object) -> None:
     """Raise ValueError unless value is a well-formed tracker report."""
     if not isinstance(value, dict) or value.get("state") not in (
         "active",
@@ -45,12 +45,12 @@ def _validate_ground_value(value):
 
 
 class GroundStatus:
-    def __init__(self, enabled=False):
+    def __init__(self, enabled: bool = False) -> None:
         self.enabled = enabled
         self.received = None
         self.value = None
 
-    def receive(self, data, now):
+    def receive(self, data: str, now: float) -> None:
         try:
             value = json.loads(data)
             _validate_ground_value(value)
@@ -64,7 +64,7 @@ class GroundStatus:
             }
         self.value, self.received = value, now
 
-    def status(self, now):
+    def status(self, now: float) -> dict:
         if not self.enabled:
             return {
                 "enabled": False,

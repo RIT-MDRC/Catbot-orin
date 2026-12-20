@@ -8,7 +8,7 @@ import sys
 from catbot_supervisor_orin.process import run_process, validated_command
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(__doc__)
     parser.add_argument("--cpu-seconds", type=int, default=600)
     parser.add_argument("--memory-mib", type=int, default=2048)

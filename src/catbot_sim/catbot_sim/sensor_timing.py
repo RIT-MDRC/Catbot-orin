@@ -1,12 +1,12 @@
 """Pair delayed camera poses with measurements captured at the same time."""
 
 
-def stamp_seconds(message):
+def stamp_seconds(message: object) -> float:
     stamp = message.header.stamp if hasattr(message, "header") else message.stamp
     return stamp.sec + stamp.nanosec * 1e-9
 
 
-def align_samples(samples, history, now, timeout):
+def align_samples(samples: dict, history: dict, now: float, timeout: float) -> dict:
     """Keep odometry as the reference; existing snapshot gates validate the pair.
 
     Receipt freshness alone is insufficient: also bound capture age relative to

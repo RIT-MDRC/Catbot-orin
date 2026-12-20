@@ -7,13 +7,13 @@ from collections.abc import Sequence
 from pathlib import Path
 
 
-def _absolute(base, path):
+def _absolute(base: object, path: object) -> str:
     # Lexical normalization only: Path.resolve() would follow symlinks,
     # turning a venv python into the base interpreter and losing the venv.
     return os.path.normpath(Path(base, path).absolute())
 
 
-def resolve_executable(name, *, env=None, cwd=None):
+def resolve_executable(name: object, *, env: object = None, cwd: object = None) -> str:
     name = os.fspath(name)
     base = cwd or Path.cwd()
     if os.sep in name and not Path(name).is_absolute():
@@ -28,7 +28,7 @@ def resolve_executable(name, *, env=None, cwd=None):
     return _absolute(Path.cwd(), path)
 
 
-def validated_command(command, options):
+def validated_command(command: object, options: dict) -> list:
     if not isinstance(command, Sequence) or isinstance(command, (str, bytes)):
         raise TypeError("command must be a nonempty argv sequence")
     if not command or any(
@@ -45,10 +45,10 @@ def validated_command(command, options):
     ]
 
 
-def run_process(command, **kwargs):
+def run_process(command: object, **kwargs: object) -> object:
     check = kwargs.pop("check", False)
     return subprocess.run(validated_command(command, kwargs), check=check, **kwargs)
 
 
-def start_process(command, **kwargs):
+def start_process(command: object, **kwargs: object) -> object:
     return subprocess.Popen(validated_command(command, kwargs), **kwargs)

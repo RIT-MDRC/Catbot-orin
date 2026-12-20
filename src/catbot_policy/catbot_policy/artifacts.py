@@ -15,11 +15,13 @@ RUN_FILES = ("config.json", "model.xml", "manifest.json")
 RUN_PATH_PARTS = 3
 
 
-def policy_directory():
+def policy_directory() -> Path:
     return Path(__file__).resolve().parents[1] / "artifacts"
 
 
-def run_path(run_id, entity=DEFAULT_ENTITY, project=DEFAULT_PROJECT):
+def run_path(
+    run_id: str, entity: str = DEFAULT_ENTITY, project: str = DEFAULT_PROJECT
+) -> object:
     if not isinstance(run_id, str):
         raise TypeError("Run must be a string")
     parts = run_id.split("/") if "/" in run_id else [entity, project, run_id]
@@ -30,7 +32,7 @@ def run_path(run_id, entity=DEFAULT_ENTITY, project=DEFAULT_PROJECT):
     return "/".join(parts)
 
 
-def checkpoint_name(value):
+def checkpoint_name(value: object) -> str:
     value = str(value)
     if value.isascii() and value.isdecimal():
         return f"model_{int(value)}.pt"
@@ -39,7 +41,7 @@ def checkpoint_name(value):
     raise ValueError("Checkpoint must be a nonnegative number or model_N.pt")
 
 
-def downloaded_models(directory):
+def downloaded_models(directory: Path) -> list:
     """Ignore incomplete/staged downloads; source.json records immutable identities."""
     models = []
     for source in sorted(
@@ -51,9 +53,9 @@ def downloaded_models(directory):
     return models
 
 
-def _downloaded_model(source):
+def _downloaded_model(source: Path) -> tuple | None:
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
-        data = json.loads(source.read_text())
+        data = json.loads(source.read_text(encoding="utf-8"))
         path = run_path(data["run"])
         name = checkpoint_name(data["checkpoint"])
         root = source.parent.parent
@@ -65,20 +67,20 @@ def _downloaded_model(source):
     return None
 
 
-def available_models(directory):
+def available_models(directory: Path) -> str:
     models = downloaded_models(directory)
     lines = [f"  {run} checkpoint:={number} ({root})" for run, number, root in models]
     return "Downloaded models:\n" + ("\n".join(lines) if lines else "  (none)")
 
 
 def resolve_downloaded(
-    directory,
-    run_id="",
-    checkpoint="",
+    directory: Path,
+    run_id: str = "",
+    checkpoint: str = "",
     *,
-    entity=DEFAULT_ENTITY,
-    project=DEFAULT_PROJECT,
-):
+    entity: str = DEFAULT_ENTITY,
+    project: str = DEFAULT_PROJECT,
+) -> object:
     """No arguments retain selected; explicit run chooses highest LOCAL checkpoint."""
     directory = Path(directory).expanduser()
     try:
@@ -87,7 +89,9 @@ def resolve_downloaded(
         raise ValueError(f"{error}\n{available_models(directory)}") from error
 
 
-def _resolve_downloaded(directory, run_id, checkpoint, entity, project):
+def _resolve_downloaded(
+    directory: Path, run_id: str, checkpoint: str, entity: str, project: str
+) -> object:
     if not run_id and not checkpoint:
         selected = (directory / "selected").resolve()
         if all(

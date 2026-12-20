@@ -34,7 +34,7 @@ POLICY_DEFAULTS = {
 POLICY_PARAMETERS = tuple(POLICY_DEFAULTS)
 
 
-def inference_python(device, requested="auto"):
+def inference_python(device: str, requested: str = "auto") -> str:
     """Keep JetPack inference independent of the modern CPU/training interpreter."""
     if requested == "auto":
         return "3.10" if str(device).startswith("cuda") else "3.14"

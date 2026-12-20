@@ -32,7 +32,7 @@ class BridgeConfig:
     description_sha256: str = ""
 
     @classmethod
-    def from_parameters(cls, param):
+    def from_parameters(cls, param: object) -> "BridgeConfig":
         """Read and validate all bridge settings before creating ROS resources."""
         self = cls()
         self.backend = str(param("backend", "simulation"))
