@@ -3,8 +3,9 @@
 import argparse
 import os
 import resource
+import sys
 
-from catbot_supervisor_orin.process import validated_command
+from catbot_supervisor_orin.process import run_process, validated_command
 
 
 def main():
@@ -25,7 +26,10 @@ def main():
     memory = args.memory_mib * 1024 * 1024
     resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
     resource.setrlimit(resource.RLIMIT_CPU, (args.cpu_seconds, args.cpu_seconds))
-    os.execve(command[0], command, environment)
+    result = run_process(command, env=environment)
+    if result.returncode < 0:
+        sys.exit(128 - result.returncode)
+    sys.exit(result.returncode)
 
 
 if __name__ == "__main__":

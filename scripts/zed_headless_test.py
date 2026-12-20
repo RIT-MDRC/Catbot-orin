@@ -2,12 +2,15 @@
 """Exercise ZED SDK capture without ROS or a display; stop on the first error."""
 
 import argparse
+import importlib
+import sys
 import time
 from datetime import UTC, datetime
 
 
 def report(message):
-    print(f"{datetime.now(UTC).isoformat()} {message}", flush=True)
+    sys.stdout.write(f"{datetime.now(UTC).isoformat()} {message}\n")
+    sys.stdout.flush()
 
 
 def main():
@@ -20,7 +23,7 @@ def main():
     if args.seconds <= 0:
         parser.error("--seconds must be positive")
 
-    from pyzed import sl
+    sl = importlib.import_module("pyzed.sl")
 
     camera = sl.Camera()
     init = sl.InitParameters()

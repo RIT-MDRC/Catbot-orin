@@ -1,6 +1,7 @@
 """Provider identity checks for saved and profile-configured simulation models."""
 
 import copy
+import importlib
 import json
 import os
 import sys
@@ -140,7 +141,9 @@ def test_conditioned_provider_requires_valid_hardware(provider, hardware):
 
 
 def test_conditioned_provider_hardware_survives_feedback_validation(provider):
-    from catbot_policy.protocol import validate_feedback
+    validate_feedback = importlib.import_module(
+        "catbot_policy.protocol"
+    ).validate_feedback
 
     value, metadata, mapping, description = provider
     metadata["policy_contract"]["version"] = 6
@@ -162,7 +165,9 @@ def test_non_mapping_provider_contract_is_type_error():
 
 
 def test_non_mapping_feedback_is_type_error():
-    from catbot_policy.protocol import validate_feedback
+    validate_feedback = importlib.import_module(
+        "catbot_policy.protocol"
+    ).validate_feedback
 
     with pytest.raises(TypeError, match="named snapshot"):
         validate_feedback([])

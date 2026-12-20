@@ -1,5 +1,6 @@
 """Real ROS services, depth/TF geometry, stationary gate and save/load lifecycle."""
 
+import importlib
 import json
 import math
 import time
@@ -126,7 +127,8 @@ def test_four_foot_calibration_service_preview_save_and_motion_rejection(
     frames.sendTransform(transforms)
     state = {"policy": False, "velocity": 0.0, "encoder_fault": 0}
     received = {"mount": [], "heights": []}
-    from geometry_msgs.msg import PoseStamped, Vector3Stamped
+    pose_stamped = importlib.import_module("geometry_msgs.msg").PoseStamped
+    vector3_stamped = importlib.import_module("geometry_msgs.msg").Vector3Stamped
 
     _subscriptions = [
         peer.create_subscription(
@@ -135,7 +137,7 @@ def test_four_foot_calibration_service_preview_save_and_motion_rejection(
             lambda m, k=key: received[k].append(m),
             latched,
         )
-        for key, cls in [("mount", PoseStamped), ("heights", Vector3Stamped)]
+        for key, cls in [("mount", pose_stamped), ("heights", vector3_stamped)]
     ]
     clients = {
         op: peer.create_client(Trigger, "/camera/calibration/" + op)

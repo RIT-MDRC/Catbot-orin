@@ -79,7 +79,7 @@ enable_diagnostics: true
 # Health reporting thresholds, independent of the motion-control safety timeouts.
 diagnostics_stream_timeout: 2.0
 diagnostics_frame_timeout: 10.0
-foxglove_address: 0.0.0.0
+foxglove_address: 127.0.0.1
 foxglove_port: 8765
 
 # auto selects Python 3.10 for CUDA policy and 3.14 for CPU policy.

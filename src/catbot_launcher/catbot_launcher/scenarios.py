@@ -1,5 +1,6 @@
 """Single source of launch defaults, placement and topic wiring."""
 
+import importlib
 import json
 import math
 import os
@@ -151,19 +152,29 @@ def pi_launch_overrides(values):
 
 
 def build_launch(default_scenario="physical_orin"):
-    from ament_index_python.packages import get_package_share_directory
-    from launch import LaunchDescription
-    from launch.actions import (
-        DeclareLaunchArgument,
-        ExecuteProcess,
-        IncludeLaunchDescription,
-        OpaqueFunction,
-        Shutdown,
-    )
-    from launch.launch_description_sources import PythonLaunchDescriptionSource
-    from launch.substitutions import LaunchConfiguration
-    from launch_ros.actions import Node
-    from launch_ros.parameter_descriptions import ParameterValue
+    get_package_share_directory = importlib.import_module(
+        "ament_index_python.packages"
+    ).get_package_share_directory
+    launch_description = importlib.import_module("launch").LaunchDescription
+    declare_launch_argument = importlib.import_module(
+        "launch.actions"
+    ).DeclareLaunchArgument
+    execute_process = importlib.import_module("launch.actions").ExecuteProcess
+    include_launch_description = importlib.import_module(
+        "launch.actions"
+    ).IncludeLaunchDescription
+    opaque_function = importlib.import_module("launch.actions").OpaqueFunction
+    shutdown = importlib.import_module("launch.actions").Shutdown
+    python_launch_description_source = importlib.import_module(
+        "launch.launch_description_sources"
+    ).PythonLaunchDescriptionSource
+    launch_configuration = importlib.import_module(
+        "launch.substitutions"
+    ).LaunchConfiguration
+    node = importlib.import_module("launch_ros.actions").Node
+    parameter_value = importlib.import_module(
+        "launch_ros.parameter_descriptions"
+    ).ParameterValue
 
     share = Path(get_package_share_directory("catbot_launcher"))
     defaults_path = Path(
@@ -214,7 +225,7 @@ def build_launch(default_scenario="physical_orin"):
         "camera_info_topic", "/{camera_name}/zed_node/depth/camera_info"
     )
     declarations = [
-        DeclareLaunchArgument(
+        declare_launch_argument(
             "scenario", default_value=default_scenario, choices=list(SCENARIOS)
         )
     ]
@@ -225,7 +236,7 @@ def build_launch(default_scenario="physical_orin"):
             else value
         )
         declarations.append(
-            DeclareLaunchArgument(
+            declare_launch_argument(
                 key,
                 default_value=encoded,
                 description=(
@@ -238,9 +249,9 @@ def build_launch(default_scenario="physical_orin"):
         )
 
     def start(context):
-        name = LaunchConfiguration("scenario").perform(context)
+        name = launch_configuration("scenario").perform(context)
         backend = SCENARIOS[name]
-        raw = {key: LaunchConfiguration(key).perform(context) for key in defaults}
+        raw = {key: launch_configuration(key).perform(context) for key in defaults}
         expanded = ExpandedSettings(raw)
         values: dict[str, Any] = {}
         for key, original in defaults.items():
@@ -294,7 +305,9 @@ def build_launch(default_scenario="physical_orin"):
             if values[key]:
                 values[key] = str(Path(values[key]).expanduser())
         if values["camera_calibration_file"]:
-            from catbot_sim.camera_calibration import load_calibration
+            load_calibration = importlib.import_module(
+                "catbot_sim.camera_calibration"
+            ).load_calibration
 
             calibration = load_calibration(
                 values["camera_calibration_file"],
@@ -331,8 +344,8 @@ def build_launch(default_scenario="physical_orin"):
         else:
             raise ValueError("enable_camera must be auto, true or false")
         actions = [
-            IncludeLaunchDescription(
-                PythonLaunchDescriptionSource(str(share / "launch/main.launch.py")),
+            include_launch_description(
+                python_launch_description_source(str(share / "launch/main.launch.py")),
                 launch_arguments={
                     "enable_camera": str(camera).lower(),
                     "enable_diagnostics": str(values["enable_diagnostics"]).lower(),
@@ -363,7 +376,7 @@ def build_launch(default_scenario="physical_orin"):
         ]
         if backend == "hardware" and values["enable_camera_calibration"]:
             actions.append(
-                Node(
+                node(
                     package="catbot_sim",
                     executable="camera_calibration",
                     output="screen",
@@ -386,7 +399,7 @@ def build_launch(default_scenario="physical_orin"):
                                     "camera_height_frame",
                                 )
                             },
-                            "robot_description": ParameterValue(
+                            "robot_description": parameter_value(
                                 values["robot_description"], value_type=str
                             ),
                         }
@@ -394,17 +407,17 @@ def build_launch(default_scenario="physical_orin"):
                 )
             )
         actions.append(
-            Node(
+            node(
                 package="catbot_sim",
                 executable="bridge",
                 output="screen",
-                on_exit=Shutdown(),
+                on_exit=shutdown(),
                 parameters=[
                     {
                         "backend": backend,
                         "managed_policy": backend == "simulation",
                         **{key: values[key] for key in BRIDGE_KEYS if key in values},
-                        "robot_description": ParameterValue(
+                        "robot_description": parameter_value(
                             values["robot_description"], value_type=str
                         ),
                     }
@@ -418,16 +431,16 @@ def build_launch(default_scenario="physical_orin"):
                 if key != "simulation_mode"
             },
             "simulation_mode": backend == "simulation",
-            "policy_python": ParameterValue(values["policy_python"], value_type=str),
-            "policy_worker_environment": ParameterValue(
+            "policy_python": parameter_value(values["policy_python"], value_type=str),
+            "policy_worker_environment": parameter_value(
                 values["policy_worker_environment"], value_type=str
             ),
-            "policy_worker_sync": ParameterValue(
+            "policy_worker_sync": parameter_value(
                 values["policy_worker_sync"], value_type=str
             ),
         }
         policy_parameters.update(
-            robot_description=ParameterValue(
+            robot_description=parameter_value(
                 values["robot_description"], value_type=str
             ),
             # The shared command_timeout setting belongs to the bridge;
@@ -453,14 +466,14 @@ def build_launch(default_scenario="physical_orin"):
             # without a Pi peer or any synthesized hardware readiness.
             policy_parameters["action_timeout"] = values["command_timeout"]
         actions.append(
-            Node(
+            node(
                 package="catbot_supervisor_orin"
                 if backend == "hardware"
                 else "catbot_sim",
                 executable="orin" if backend == "hardware" else "supervisor",
                 prefix=shlex.quote(values["policy_ros_python"]),
                 output="screen",
-                on_exit=Shutdown(),
+                on_exit=shutdown(),
                 parameters=[policy_parameters],
             )
         )
@@ -471,9 +484,9 @@ def build_launch(default_scenario="physical_orin"):
                     "remote_mapping_file on the Pi"
                 )
             actions.append(
-                ExecuteProcess(
+                execute_process(
                     output="screen",
-                    on_exit=Shutdown(),
+                    on_exit=shutdown(),
                     cmd=[
                         "ros2",
                         "run",
@@ -502,4 +515,4 @@ def build_launch(default_scenario="physical_orin"):
             )
         return actions
 
-    return LaunchDescription([*declarations, OpaqueFunction(function=start)])
+    return launch_description([*declarations, opaque_function(function=start)])

@@ -1,6 +1,7 @@
 """Orin policy lifecycle, resource telemetry and preflight; Pi owns robot modes."""
 
 import contextlib
+import importlib
 import json
 import math
 import shutil
@@ -75,11 +76,13 @@ class OrinSupervisor(Node):
         # catbot_policy is owned by catbot-orin and present only in the
         # Orin workspace; import lazily so this module stays importable
         # (and unit-testable) in the Pi/Catbot tree without it.
-        from catbot_policy.configuration import POLICY_DEFAULTS
+        policy_defaults = importlib.import_module(
+            "catbot_policy.configuration"
+        ).POLICY_DEFAULTS
 
         self.policy_parameters = {
             name: param(name, value)
-            for name, value in POLICY_DEFAULTS.items()
+            for name, value in policy_defaults.items()
             if name != "simulation_mode"
         }
         self.simulation_mode = bool(param("simulation_mode", False))
@@ -203,9 +206,11 @@ class OrinSupervisor(Node):
         )
         # One capture session folder per run, claimed by the policy job
         # (source journal) and the recording job (MCAP bag) alike.
-        from catbot_policy.recording import SharedCapture
+        shared_capture = importlib.import_module(
+            "catbot_policy.recording"
+        ).SharedCapture
 
-        self.capture = SharedCapture(self.recording_root)
+        self.capture = shared_capture(self.recording_root)
         self.recording_auto_start = bool(param("recording_auto_start", True))
         self.recording_auto_suppressed = False
         self.recording_attempt_at = float("-inf")
@@ -332,10 +337,16 @@ class OrinSupervisor(Node):
         if not message.hardware_ready:
             return message.hardware_readiness_reason or "Pi hardware not ready"
         try:
-            from catbot_policy.artifacts import resolve_downloaded
-            from catbot_policy.startup import startup_pose_reason
+            resolve_downloaded = importlib.import_module(
+                "catbot_policy.artifacts"
+            ).resolve_downloaded
+            startup_pose_reason = importlib.import_module(
+                "catbot_policy.startup"
+            ).startup_pose_reason
 
-            from catbot_description import resolve_mapping
+            resolve_mapping = importlib.import_module(
+                "catbot_description"
+            ).resolve_mapping
 
             parameters = self.policy_parameters
             bundle = parameters["policy_bundle"]

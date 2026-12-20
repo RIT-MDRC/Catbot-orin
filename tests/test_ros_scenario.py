@@ -2,6 +2,7 @@
 
 import contextlib
 import copy
+import importlib
 import json
 import math
 import os
@@ -92,8 +93,10 @@ def test_colcon_discovers_one_copy_of_each_shared_package(tmp_path):
 def test_vertical_camera_mount_aligns_body_cloud_and_factory_imu(
     camera_aligned_odom, measured_camera_height
 ):
-    from catbot_sim.physical import PhysicalInputs, inverse, multiply
-    from catbot_sim.visualization import ScenePublisher
+    physical_inputs = importlib.import_module("catbot_sim.physical").PhysicalInputs
+    inverse = importlib.import_module("catbot_sim.physical").inverse
+    multiply = importlib.import_module("catbot_sim.physical").multiply
+    scene_publisher = importlib.import_module("catbot_sim.visualization").ScenePublisher
 
     # Right lens on top, pitched down 30 degrees; explicit inputs, independent
     # of deployment tuning. Native cloud and factory IMU frames stay camera-owned.
@@ -123,7 +126,7 @@ def test_vertical_camera_mount_aligns_body_cloud_and_factory_imu(
     )
     node.lock = threading.Lock()
     try:
-        inputs = PhysicalInputs(node, mapping)
+        inputs = physical_inputs(node, mapping)
         native_tf = StaticTransformBroadcaster(node)
 
         def transform(parent, child, position, quaternion):
@@ -244,7 +247,7 @@ def test_vertical_camera_mount_aligns_body_cloud_and_factory_imu(
             ],
             "geoms": [],
         }
-        display = ScenePublisher(node, prefix="robot")
+        display = scene_publisher(node, prefix="robot")
         display.publish(
             scene,
             [
@@ -294,7 +297,7 @@ def test_vertical_camera_mount_aligns_body_cloud_and_factory_imu(
             assert center.translation.z == pytest.approx(0.43)
             # Measured height establishes the floor once; it must not pin the
             # body at a constant height as odometry subsequently moves upward.
-            from catbot_sim.physical import rotate
+            rotate = importlib.import_module("catbot_sim.physical").rotate
 
             upward = rotate(inverse(odom_rotation), [0.0, 0.0, 0.1])
             camera_position[:] = [
@@ -312,10 +315,11 @@ def test_vertical_camera_mount_aligns_body_cloud_and_factory_imu(
 def test_depth_floor_live_tracking_reset_and_obstruction_preserve_feedback(
     depth_delay,
 ):
-    import numpy as np
-    from catbot_sim.physical import PhysicalInputs
-    from sensor_msgs.msg import CameraInfo, Image
-    from std_srvs.srv import Trigger
+    np = importlib.import_module("numpy")
+    physical_inputs = importlib.import_module("catbot_sim.physical").PhysicalInputs
+    camera_info = importlib.import_module("sensor_msgs.msg").CameraInfo
+    image_cls = importlib.import_module("sensor_msgs.msg").Image
+    trigger = importlib.import_module("std_srvs.srv").Trigger
 
     mapping = json.loads((FIXTURES / "contract.json").read_text())["mapping"]
     rclpy.init()
@@ -331,7 +335,7 @@ def test_depth_floor_live_tracking_reset_and_obstruction_preserve_feedback(
         ],
     )
     node.lock = threading.Lock()
-    inputs = PhysicalInputs(node, mapping)
+    inputs = physical_inputs(node, mapping)
     broadcaster = (
         TransformBroadcaster(node) if depth_delay else StaticTransformBroadcaster(node)
     )
@@ -423,7 +427,7 @@ def test_depth_floor_live_tracking_reset_and_obstruction_preserve_feedback(
             ),
         )
         if include_depth:
-            image = Image()
+            image = image_cls()
             delay = depth_delay if delay is None else delay
             image.header.stamp = Time(
                 nanoseconds=node.get_clock().now().nanoseconds - int(delay * 1e9)
@@ -433,7 +437,7 @@ def test_depth_floor_live_tracking_reset_and_obstruction_preserve_feedback(
             image.step = 512
             image.encoding = "32FC1"
             image.data = np.full((128, 128), distance, dtype="<f4").tobytes()
-            info = CameraInfo()
+            info = camera_info()
             info.header.frame_id = image.header.frame_id
             # Calibration remains valid even when its publication time differs
             # from the processed image and the latest control telemetry.
@@ -511,9 +515,9 @@ def test_depth_floor_live_tracking_reset_and_obstruction_preserve_feedback(
         assert corrected["qpos"][2] == pytest.approx(0.38, abs=1e-6)
         assert floor_z() == pytest.approx(-0.5, abs=1e-6)
 
-        client = node.create_client(Trigger, "/camera/ground/reset")
+        client = node.create_client(trigger, "/camera/ground/reset")
         spin_until(client.service_is_ready)
-        reset = client.call_async(Trigger.Request())
+        reset = client.call_async(trigger.Request())
         spin_until(reset.done)
         assert reset.result().success
         assert inputs.ground_ready and inputs.height == pytest.approx(0.5)
@@ -548,9 +552,10 @@ def test_depth_floor_live_tracking_reset_and_obstruction_preserve_feedback(
 )
 def test_orin_entrypoint(tmp_path, scenario, start_pi):
     simulation = scenario == "simulation_orin"
-    from mapping_fixture import profile_values
+    profile_values = importlib.import_module("mapping_fixture").profile_values
 
-    from catbot_description import load_profile, profile_hash
+    load_profile = importlib.import_module("catbot_description").load_profile
+    profile_hash = importlib.import_module("catbot_description").profile_hash
 
     fixture = json.loads((FIXTURES / "contract.json").read_text())
     profile = load_profile(profile_values(fixture["mapping"]))
@@ -942,21 +947,21 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
 
 
 def test_physical_snapshot_aligns_delayed_odometry_without_relaxing_freshness():
-    from builtin_interfaces.msg import Time as Stamp
-    from catbot_sim.physical import PhysicalInputs
+    stamp_cls = importlib.import_module("builtin_interfaces.msg").Time
+    physical_inputs = importlib.import_module("catbot_sim.physical").PhysicalInputs
 
     rclpy.init()
     node = rclpy.create_node("test_delayed_sensor_pairing")
     node.lock = threading.Lock()
     try:
-        inputs = PhysicalInputs(
+        inputs = physical_inputs(
             node, {"actuator_names": ["flf"], "signs": [1], "offsets_degrees": [0]}
         )
         now = node.get_clock().now().nanoseconds
         captured = now - 150_000_000
 
         def stamp(value):
-            return Stamp(sec=value // 1_000_000_000, nanosec=value % 1_000_000_000)
+            return stamp_cls(sec=value // 1_000_000_000, nanosec=value % 1_000_000_000)
 
         imu, odom = Imu(), Odometry()
         imu.header.stamp = odom.header.stamp = stamp(captured)
@@ -1000,9 +1005,9 @@ def test_physical_snapshot_aligns_delayed_odometry_without_relaxing_freshness():
 
 @pytest.mark.parametrize("use_profile", [False, True])
 def test_simulation_orin_entrypoint(tmp_path, use_profile):
-    from mapping_fixture import profile_values
+    profile_values = importlib.import_module("mapping_fixture").profile_values
 
-    from catbot_description import load_profile
+    load_profile = importlib.import_module("catbot_description").load_profile
 
     fixture = json.loads((FIXTURES / "contract.json").read_text())
     profile = load_profile(profile_values(fixture["mapping"])) if use_profile else None
@@ -1058,10 +1063,10 @@ def test_simulation_orin_entrypoint(tmp_path, use_profile):
     node = rclpy.create_node("scenario_test_probe")
     contracts, actions, diagnostics = [], [], []
     metrics, models, simulation_states = [], [], []
-    from visualization_msgs.msg import MarkerArray
+    marker_array = importlib.import_module("visualization_msgs.msg").MarkerArray
 
     node.create_subscription(
-        MarkerArray,
+        marker_array,
         "/body/model",
         models.append,
         QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
@@ -1144,7 +1149,10 @@ def test_simulation_orin_entrypoint(tmp_path, use_profile):
             assert all(s.level == DiagnosticStatus.OK for s in diagnostics[-1].status)
             contract = json.loads(contracts[-1].data)
             if profile:
-                from catbot_description import profile_hash, to_mapping
+                profile_hash = importlib.import_module(
+                    "catbot_description"
+                ).profile_hash
+                to_mapping = importlib.import_module("catbot_description").to_mapping
 
                 assert contract["robot_profile_sha256"] == profile_hash(profile)
                 assert contract["mapping"] == to_mapping(profile)

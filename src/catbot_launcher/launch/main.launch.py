@@ -36,7 +36,7 @@ def generate_launch_description():
             DeclareLaunchArgument("diagnostics_stream_timeout", default_value="2.0"),
             DeclareLaunchArgument("diagnostics_frame_timeout", default_value="10.0"),
             DeclareLaunchArgument("enable_foxglove", default_value="true"),
-            DeclareLaunchArgument("foxglove_address", default_value="0.0.0.0"),
+            DeclareLaunchArgument("foxglove_address", default_value="127.0.0.1"),
             DeclareLaunchArgument("foxglove_port", default_value="8765"),
             DeclareLaunchArgument(
                 "camera_model",

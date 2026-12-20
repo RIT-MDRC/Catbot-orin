@@ -3,12 +3,11 @@
 import hashlib
 import json
 import math
-import os
 import tempfile
 from pathlib import Path
 
 import numpy as np
-from defusedxml import ElementTree as ET
+from defusedxml import ElementTree
 
 
 def rotation(wxyz):
@@ -203,7 +202,7 @@ def measured_plane_offset(normal, world_rotation, measured_point, height):
 
 def foot_frames(model_xml):
     """Use the selected saved model's foot geometry and existing bridge TF names."""
-    root = ET.fromstring(model_xml)
+    root = ElementTree.fromstring(model_xml)
     bodies = list(root.findall("./worldbody//body"))
     base = next(
         (i for i, b in enumerate(bodies, 1) if b.get("name") == "quadruped"), None
@@ -308,7 +307,7 @@ def save_calibration(path, result, model_xml):
             json.dump(data, stream, indent=2, allow_nan=False)
             stream.write("\n")
         load_calibration(temporary)
-        os.replace(temporary, path)
+        Path(temporary).replace(path)
     finally:
-        if temporary and os.path.exists(temporary):
-            os.unlink(temporary)
+        if temporary and Path(temporary).exists():
+            Path(temporary).unlink()

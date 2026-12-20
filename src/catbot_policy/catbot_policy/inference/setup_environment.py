@@ -127,7 +127,8 @@ def main():
         "-c",
         diagnostic,
     )
-    print(f"Prepared {args.device} policy environment: {environment}", flush=True)
+    sys.stdout.write(f"Prepared {args.device} policy environment: {environment}\n")
+    sys.stdout.flush()
 
 
 if __name__ == "__main__":

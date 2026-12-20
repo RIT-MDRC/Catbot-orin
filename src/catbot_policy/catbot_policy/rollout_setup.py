@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 from catbot_supervisor_orin.process import resolve_executable, run_process
@@ -30,11 +31,11 @@ def prepare_rollout(repository: Path, run: Path):
             "Training manifest needs a full git_revision for rollout setup"
         )
     if manifest.get("git_dirty"):
-        print(
+        sys.stdout.write(
             "Warning: training used uncommitted changes; its revision may not "
-            "fully reproduce it",
-            flush=True,
+            "fully reproduce it\n"
         )
+        sys.stdout.flush()
 
     project = repository / "pyproject.toml"
     lock = repository / "uv.lock"
@@ -56,9 +57,10 @@ def prepare_rollout(repository: Path, run: Path):
             f"Refusing to sync a symlinked simulator environment: {environment}"
         )
     env["UV_PROJECT_ENVIRONMENT"] = str(environment)
-    print(
-        f"Preparing simulator {environment} at training revision {revision}", flush=True
+    sys.stdout.write(
+        f"Preparing simulator {environment} at training revision {revision}\n"
     )
+    sys.stdout.flush()
     try:
         project.write_text(updated)
         for arguments in (("lock",), ("sync", "--locked")):

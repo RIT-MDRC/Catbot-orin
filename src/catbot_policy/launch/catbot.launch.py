@@ -8,7 +8,6 @@ standalone Pi gateway entry point, not as a way to run policy on the
 Pi. The simulation backend keeps its local (Orin) policy path.
 """
 
-import os
 from importlib.util import find_spec
 from pathlib import Path
 
@@ -55,10 +54,10 @@ def _pi_gateway(context):
     return [
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
-                os.path.join(
-                    get_package_share_directory("catbot_supervisor_pi"),
-                    "launch",
-                    "rpi.launch.py",
+                str(
+                    Path(get_package_share_directory("catbot_supervisor_pi"))
+                    / "launch"
+                    / "rpi.launch.py"
                 )
             ),
             launch_arguments={

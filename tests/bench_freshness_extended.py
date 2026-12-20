@@ -25,6 +25,7 @@ Method notes:
   gate's own cost (which the distribution rows already cover).
 """
 
+import importlib
 import json
 import math
 import sys
@@ -149,7 +150,7 @@ def load_orin_module():
         module.__dict__.update(attrs)
         sys.modules[name] = module
     try:
-        from catbot_supervisor import orin
+        orin = importlib.import_module("catbot_supervisor.orin")
     finally:
         for name, previous in saved.items():
             if previous is None:
@@ -231,7 +232,7 @@ def orin_section():
     values, note = sample_latencies(supervisor.policy_start_reason, SAMPLES)
     describe("orin policy_start_reason (no status yet)", values, note)
 
-    from catbot_supervisor import preflight
+    preflight = importlib.import_module("catbot_supervisor.preflight")
 
     wait_out = getattr(preflight, "wait_out_refusal", None)
     if wait_out is None:
@@ -321,9 +322,10 @@ def pi_section():
 
 def json_section():
     print("== policy worker JSON-lines serialization ==")
-    from catbot_policy.protocol import FEEDBACK_FIELDS, VERSION
+    feedback_fields = importlib.import_module("catbot_policy.protocol").FEEDBACK_FIELDS
+    version = importlib.import_module("catbot_policy.protocol").VERSION
 
-    feedback = {name: [0.0] * size for name, size in FEEDBACK_FIELDS}
+    feedback = {name: [0.0] * size for name, size in feedback_fields}
     feedback["base_height_quaternion"] = [0.4, 1.0, 0.0, 0.0, 0.0]
     request = {
         "type": "step",
@@ -344,7 +346,7 @@ def json_section():
 
     def encode(message):
         return (
-            json.dumps({"version": VERSION, **message}, allow_nan=False) + "\n"
+            json.dumps({"version": version, **message}, allow_nan=False) + "\n"
         ).encode()
 
     request_line = encode(request)
@@ -430,7 +432,7 @@ def allocation_section():
     peak live traced bytes while the loop runs.
     """
     print("== allocation per gate heartbeat+check cycle (tracemalloc) ==")
-    import gc
+    gc = importlib.import_module("gc")
 
     gate = base.healthy_gate()
     state = {"now": 10.02, "sequence": 1}

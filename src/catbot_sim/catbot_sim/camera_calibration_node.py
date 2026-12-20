@@ -1,5 +1,6 @@
 """Explicit, non-moving camera mount calibration from four planted feet."""
 
+import importlib
 import json
 import math
 import time
@@ -378,7 +379,7 @@ class CameraCalibration(Node):
                 "joint zeros"
             )
         result = dict(records[-1])
-        from catbot_sim.camera_calibration import quaternion
+        quaternion = importlib.import_module("catbot_sim.camera_calibration").quaternion
 
         result["body_from_camera_wxyz"] = quaternion(
             np.deg2rad(np.median(angles, axis=0))

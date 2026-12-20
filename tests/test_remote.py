@@ -1,5 +1,6 @@
 """Verify SSH command construction, lease renewal and local teardown."""
 
+import importlib
 import json
 import os
 import shlex
@@ -62,9 +63,10 @@ def test_remote_supervisor_and_quoting(ssh):
 
 
 def test_resolved_profile_is_forwarded_to_remote_supervisor(ssh):
-    from mapping_fixture import profile_values
+    profile_values = importlib.import_module("mapping_fixture").profile_values
 
-    from catbot_description import load_profile, profile_hash
+    load_profile = importlib.import_module("catbot_description").load_profile
+    profile_hash = importlib.import_module("catbot_description").profile_hash
 
     argv, _, spawn = ssh
     argv[argv.index("--mapping-file") + 1] = ""

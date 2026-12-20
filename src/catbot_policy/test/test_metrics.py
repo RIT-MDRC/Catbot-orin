@@ -1,5 +1,6 @@
 """Window accounting and missing measurements without ROS bindings."""
 
+import importlib
 import importlib.util
 import json
 import math
@@ -206,7 +207,7 @@ def test_hardware_provider_contract_mismatch_blocks_readiness(adapter):
 
 
 def test_recording_health_is_published_without_changing_policy_accounting(adapter):
-    import json
+    json = importlib.import_module("json")
 
     report, node = adapter
     report.__globals__["String"] = SimpleNamespace

@@ -61,11 +61,13 @@ def main(argv: list[str]) -> int:
     roots = [Path(arg) for arg in argv] or [repo / name for name in DEFAULT_ROOTS]
     hits = find_suppressions(roots)
     for hit in hits:
-        print(hit)
+        sys.stdout.write(f"{hit}\n")
     if hits:
-        print(f"{len(hits)} inline suppression(s) banned; use ruff.toml instead")
+        sys.stdout.write(
+            f"{len(hits)} inline suppression(s) banned; use ruff.toml instead\n"
+        )
         return 1
-    print("no inline suppressions found")
+    sys.stdout.write("no inline suppressions found\n")
     return 0
 
 

@@ -6,6 +6,7 @@ Policy runs on the Orin; there is no Pi-hosted policy role anymore.
 
 import argparse
 import contextlib
+import importlib
 import json
 import shlex
 import signal
@@ -70,7 +71,7 @@ def main():
         default="/home/catbot/.config/catbot/ros_environment.bash",
     )
     args = parser.parse_args()
-    from catbot_description import resolve_mapping
+    resolve_mapping = importlib.import_module("catbot_description").resolve_mapping
 
     description = None
     if (

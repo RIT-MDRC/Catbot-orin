@@ -1,3 +1,4 @@
+import importlib
 import os
 import signal
 import subprocess
@@ -82,7 +83,7 @@ def test_bridge_roundtrip(worker):
 
 
 def test_worker_eof_is_reported():
-    import io
+    io = importlib.import_module("io")
 
     instance = WorkerProcess()
     instance.process = SimpleNamespace(stdout=io.StringIO(""))

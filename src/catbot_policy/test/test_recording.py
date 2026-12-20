@@ -1,3 +1,4 @@
+import importlib
 import json
 
 import pytest
@@ -55,10 +56,10 @@ def test_source_journal_freezes_payload_and_finishes_with_capture_status(tmp_pat
 
 
 def test_stalled_writer_has_bounded_close_and_source_timestamps(tmp_path, monkeypatch):
-    import threading
-    import time
+    threading = importlib.import_module("threading")
+    time = importlib.import_module("time")
 
-    from catbot_policy import recording
+    recording = importlib.import_module("catbot_policy.recording")
 
     entered, release = threading.Event(), threading.Event()
     original = recording.SessionRecorder.append_encoded

@@ -1,6 +1,7 @@
 """Supervise a dedicated ZED launch process using raw image health."""
 
 import argparse
+import importlib
 import math
 import os
 import signal
@@ -131,10 +132,14 @@ def main(argv=None):
             "green threshold must be in (0, 1]; max restarts must be nonnegative"
         )
 
-    import rclpy
-    from rclpy.executors import ExternalShutdownException
-    from rclpy.qos import qos_profile_sensor_data
-    from sensor_msgs.msg import Image
+    rclpy = importlib.import_module("rclpy")
+    external_shutdown_exception = importlib.import_module(
+        "rclpy.executors"
+    ).ExternalShutdownException
+    qos_profile_sensor_data = importlib.import_module(
+        "rclpy.qos"
+    ).qos_profile_sensor_data
+    image = importlib.import_module("sensor_msgs.msg").Image
 
     command = [
         "ros2",
@@ -171,7 +176,7 @@ def main(argv=None):
                 args.green_threshold,
             )
             subscription = node.create_subscription(
-                Image,
+                image,
                 topic,
                 lambda msg, health=health: health.observe(msg, time.monotonic()),
                 qos_profile_sensor_data,
@@ -202,7 +207,7 @@ def main(argv=None):
             deadline = time.monotonic() + args.cooldown
             while rclpy.ok() and time.monotonic() < deadline:
                 rclpy.spin_once(node, timeout_sec=0.2)
-    except (KeyboardInterrupt, ExternalShutdownException):
+    except (KeyboardInterrupt, external_shutdown_exception):
         pass
     finally:
         signal.signal(signal.SIGTERM, previous_sigterm)

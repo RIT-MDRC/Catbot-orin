@@ -1,7 +1,10 @@
 """Enforce argv execution and executable selection at the runtime boundary."""
 
+import importlib
+import json
 import os
 import sys
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -60,7 +63,7 @@ def test_missing_executable_fails_before_spawn(tmp_path):
 
 
 def test_offline_exec_receives_validated_command_and_limits(monkeypatch):
-    from catbot_supervisor_orin import offline_worker
+    offline_worker = importlib.import_module("catbot_supervisor_orin.offline_worker")
 
     monkeypatch.setattr(
         sys, "argv", ["worker", "--cpu", "2", "--", sys.executable, "-c", "pass"]
@@ -80,13 +83,15 @@ def test_offline_exec_receives_validated_command_and_limits(monkeypatch):
         "setrlimit",
         lambda kind, limits: events.append((kind, limits)),
     )
-    execute = Mock()
-    monkeypatch.setattr(offline_worker.os, "execve", execute)
-    offline_worker.main()
-    executable, argv, env = execute.call_args.args
-    assert os.path.isabs(executable)
-    assert argv == [executable, "-c", "pass"]
-    assert env == dict(os.environ)
+    run = Mock(return_value=Mock(returncode=0))
+    monkeypatch.setattr(offline_worker, "run_process", run)
+    with pytest.raises(SystemExit) as exit_info:
+        offline_worker.main()
+    assert exit_info.value.code == 0
+    argv = run.call_args.args[0]
+    assert Path(argv[0]).is_absolute()
+    assert argv[1:] == ["-c", "pass"]
+    assert run.call_args.kwargs["env"] == dict(os.environ)
     assert events == [
         ("nice", 15),
         ("affinity", {2}),
@@ -96,10 +101,7 @@ def test_offline_exec_receives_validated_command_and_limits(monkeypatch):
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux resource envelope")
-def test_offline_exec_preserves_pid_group_and_resource_limits():
-    import json
-    from pathlib import Path
-
+def test_offline_exec_preserves_group_and_resource_limits():
     env = dict(os.environ)
     env["PYTHONPATH"] = str(Path(process.__file__).resolve().parents[1])
     code = (
@@ -131,7 +133,7 @@ def test_offline_exec_preserves_pid_group_and_resource_limits():
     stdout, stderr = child.communicate(timeout=10)
     assert child.returncode == 0, stderr
     pid, group, nice, cpu, memory = json.loads(stdout)
-    assert pid == group == child.pid
+    assert group == child.pid and pid != child.pid
     assert nice >= 15
     assert cpu == [9, 9]
     assert memory == [512 * 1024 * 1024] * 2

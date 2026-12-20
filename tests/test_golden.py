@@ -1,3 +1,4 @@
+import importlib
 import json
 from pathlib import Path
 
@@ -47,7 +48,7 @@ def test_unknown_actuator_is_rejected():
 
 @pytest.mark.parametrize("sign,target", [(1, 42), (-1, -18)])
 def test_sparse_mapping_uses_configured_sign_and_offset(sign, target):
-    import math
+    math = importlib.import_module("math")
 
     mapping = {
         "signs": [sign] * 12,
