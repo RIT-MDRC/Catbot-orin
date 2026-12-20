@@ -19,6 +19,7 @@ composition (update_feedback + step).
 
 import hashlib
 import json
+import logging
 import math
 import sys
 import tempfile
@@ -41,6 +42,8 @@ from catbot_policy.runtime import (
     PolicyRuntime,
 )
 from mapping_fixture import write_mapping
+
+logger = logging.getLogger(__name__)
 
 SAMPLES = 2000
 WARMUP = 200
@@ -127,10 +130,15 @@ def percentile(sorted_values, q):
 def describe(name, values_ms):
     values = sorted(values_ms)
     mean = sum(values) / len(values)
-    print(
-        f"{name:44s} n={len(values):6d} mean={mean:8.3f} "
-        f"p50={percentile(values, 50):8.3f} p95={percentile(values, 95):8.3f} "
-        f"p99={percentile(values, 99):8.3f} max={values[-1]:8.3f} ms"
+    logger.info(
+        "%-44s n=%6d mean=%8.3f p50=%8.3f p95=%8.3f p99=%8.3f max=%8.3f ms",
+        name,
+        len(values),
+        mean,
+        percentile(values, 50),
+        percentile(values, 95),
+        percentile(values, 99),
+        values[-1],
     )
 
 
@@ -187,8 +195,11 @@ def bench_runtime(label: str, actor: torch.nn.Module, version: int):
 
 
 def main():
-    print(f"source root: {ROOT}")
-    print(f"torch {torch.__version__}, threads={torch.get_num_threads()}, device=cpu")
+    logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
+    logger.info("source root: %s", ROOT)
+    logger.info(
+        "torch %s, threads=%s, device=cpu", torch.__version__, torch.get_num_threads()
+    )
     bench_runtime("v3 90-dim constant actor", ConstantActor(), 3)
     bench_runtime("v3 90-dim MLP [256,128,64]", MlpActor(90), 3)
     bench_runtime("v6 124-dim MLP [256,128,64]", MlpActor(124), 6)

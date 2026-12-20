@@ -27,6 +27,7 @@ Method notes:
 
 import importlib
 import json
+import logging
 import math
 import sys
 import time
@@ -61,6 +62,8 @@ from catbot_supervisor.script_errors import ERROR_FIELDS
 from catbot_supervisor_orin.preflight import ClockMonitor, verdict
 from catbot_supervisor_pi.homing import fault_reason, readiness_reason
 
+logger = logging.getLogger(__name__)
+
 SAMPLES = 20000
 
 
@@ -74,10 +77,16 @@ def percentile(sorted_values, q):
 def describe(name, values_us, note=""):
     values = sorted(values_us)
     mean = sum(values) / len(values)
-    print(
-        f"{name:44s} n={len(values):6d} mean={mean:9.2f} "
-        f"p50={percentile(values, 50):9.2f} p95={percentile(values, 95):9.2f} "
-        f"p99={percentile(values, 99):9.2f} max={values[-1]:9.2f} us {note}"
+    logger.info(
+        "%-44s n=%6d mean=%9.2f p50=%9.2f p95=%9.2f p99=%9.2f max=%9.2f us %s",
+        name,
+        len(values),
+        mean,
+        percentile(values, 50),
+        percentile(values, 95),
+        percentile(values, 99),
+        values[-1],
+        note,
     )
 
 
@@ -102,7 +111,7 @@ def sample_latencies(loop, number):
 
 
 def distribution_section():
-    print("== per-call latency distributions ==")
+    logger.info("== per-call latency distributions ==")
     paths = [
         ("gate.check (healthy)", base.gate_check(), SAMPLES),
         ("gate.action (accept)", base.gate_action(), SAMPLES),
@@ -172,7 +181,7 @@ def primed_clock():
 
 
 def orin_section():
-    print("== Orin start-gate derivations ==")
+    logger.info("== Orin start-gate derivations ==")
     resources = healthy_resources()
     clock = primed_clock()
     compute = SimpleNamespace(available=True, reason="")
@@ -186,7 +195,9 @@ def orin_section():
         ImportError,
         AttributeError,
     ) as error:  # baseline trees may import differently
-        print(f"orin supervisor methods unavailable: {type(error).__name__}: {error}")
+        logger.info(
+            "orin supervisor methods unavailable: %s: %s", type(error).__name__, error
+        )
         return
     supervisor = object.__new__(orin.OrinSupervisor)
     message = SimpleNamespace(
@@ -236,7 +247,7 @@ def orin_section():
 
     wait_out = getattr(preflight, "wait_out_refusal", None)
     if wait_out is None:
-        print("orin wait_out_refusal polling             n/a (not in this tree)")
+        logger.info("orin wait_out_refusal polling             n/a (not in this tree)")
     else:
         interval = 0.05
         timeout = 5.0
@@ -282,7 +293,7 @@ def orin_section():
 
 
 def pi_section():
-    print("== Pi per-tick health/fault helpers ==")
+    logger.info("== Pi per-tick health/fault helpers ==")
     sample = {
         "errors": [],
         "interface_state": "up",
@@ -321,7 +332,7 @@ def pi_section():
 
 
 def json_section():
-    print("== policy worker JSON-lines serialization ==")
+    logger.info("== policy worker JSON-lines serialization ==")
     feedback_fields = importlib.import_module("catbot_policy.protocol").FEEDBACK_FIELDS
     version = importlib.import_module("catbot_policy.protocol").VERSION
 
@@ -351,9 +362,10 @@ def json_section():
 
     request_line = encode(request)
     response_line = encode(response)
-    print(
-        f"payload sizes: step request {len(request_line)} bytes, "
-        f"action response {len(response_line)} bytes"
+    logger.info(
+        "payload sizes: step request %s bytes, action response %s bytes",
+        len(request_line),
+        len(response_line),
     )
     values, note = sample_latencies(lambda: encode(request), SAMPLES)
     describe("json encode step request", values, note)
@@ -376,7 +388,7 @@ def json_section():
 
 
 def jitter_section():
-    print(f"== sustained 50 Hz gate cycle (jitter, {JITTER_SECONDS:.0f} s) ==")
+    logger.info("== sustained 50 Hz gate cycle (jitter, %.0f s) ==", JITTER_SECONDS)
     gate = base.healthy_gate()
     state = {"now": 10.02, "sequence": 1}
     period = 0.02
@@ -414,7 +426,9 @@ def jitter_section():
         for late, busy in zip(lateness, work, strict=False)
         if late + busy > period * 1e6
     )
-    print(f"ticks={len(lateness)} deadline_misses(lateness+work>period)={misses}")
+    logger.info(
+        "ticks=%s deadline_misses(lateness+work>period)=%s", len(lateness), misses
+    )
     describe("tick lateness vs schedule", lateness)
     describe("tick work (heartbeat+check)", work)
     describe("inter-tick interval", intervals)
@@ -431,7 +445,7 @@ def allocation_section():
     growth (the leak/accumulation question for a 50 Hz loop) plus the
     peak live traced bytes while the loop runs.
     """
-    print("== allocation per gate heartbeat+check cycle (tracemalloc) ==")
+    logger.info("== allocation per gate heartbeat+check cycle (tracemalloc) ==")
     gc = importlib.import_module("gc")
 
     gate = base.healthy_gate()
@@ -458,14 +472,17 @@ def allocation_section():
     gc.collect()
     after, _ = tracemalloc.get_traced_memory()
     tracemalloc.stop()
-    print(
-        f"cycles={cycles} retained_growth={(after - before) / cycles:.2f} B/cycle "
-        f"peak_traced_live={peak} B"
+    logger.info(
+        "cycles=%s retained_growth=%.2f B/cycle peak_traced_live=%s B",
+        cycles,
+        (after - before) / cycles,
+        peak,
     )
 
 
 def main():
-    print(f"source root: {ROOT}")
+    logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
+    logger.info("source root: %s", ROOT)
     distribution_section()
     orin_section()
     pi_section()

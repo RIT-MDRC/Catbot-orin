@@ -13,8 +13,8 @@ select = ["I", "UP", "RUF", "B", "BLE", "S", "TRY", "DTZ", "LOG", "G", "E", "W",
 ignore = ["TRY003"]
 
 [lint.per-file-ignores]
-"tests/**" = ["S101", "E402", "T20", "SLF"]
-"**/test_*.py" = ["S101", "E402", "T20", "SLF"]
-"**/test/**" = ["S101", "E402", "T20", "SLF"]
+"tests/**" = ["S101", "E402", "SLF"]
+"**/test_*.py" = ["S101", "E402", "SLF"]
+"**/test/**" = ["S101", "E402", "SLF"]
 "src/catbot_supervisor_orin/catbot_supervisor_orin/process.py" = ["S603"]
 "src/catbot_sim/catbot_sim/remote_supervisor.py" = ["S603"]
