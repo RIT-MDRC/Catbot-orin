@@ -17,13 +17,13 @@ class WorkerLaunchOptions:
 
 @dataclass(frozen=True)
 class WorkerLaunchSpec:
-    command: list
-    environment: dict
+    command: list[str]
+    environment: dict[str, str]
 
     @staticmethod
     def resolve(
-        device: str, project: object, environment: str, sync: bool | str
-    ) -> tuple:
+        device: str, project: str | Path, environment: str, sync: bool | str
+    ) -> tuple[str, bool]:
         """Resolve defaults without inspecting possibly remote filesystem paths."""
         cuda = str(device).startswith("cuda")
         if environment == "auto":
@@ -39,9 +39,9 @@ class WorkerLaunchSpec:
     @classmethod
     def build(
         cls,
-        project: object,
-        uv: object,
-        arguments: list,
+        project: str | Path,
+        uv: str,
+        arguments: list[str],
         options: WorkerLaunchOptions | None = None,
     ) -> "WorkerLaunchSpec":
         options = options or WorkerLaunchOptions()

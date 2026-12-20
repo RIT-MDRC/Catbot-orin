@@ -31,7 +31,7 @@ OBSERVATION_FIELDS = (
 HARDWARE_DIMENSION = 34
 
 
-def observation_fields(contract: dict) -> tuple:
+def observation_fields(contract: dict[str, object]) -> tuple[tuple[str, int], ...]:
     """Only the two explicitly supported training layouts are deployable."""
     version = contract["version"]
     if type(version) is not int or version not in (3, 6):
@@ -45,7 +45,7 @@ def observation_fields(contract: dict) -> tuple:
     )
 
 
-def hardware_values(values: object) -> list:
+def hardware_values(values: object) -> list[float]:
     checked = finite_values(values, HARDWARE_DIMENSION, "hardware")
     if any(not 0 <= value <= 1 for value in checked):
         raise ValueError("Hardware observations must be normalized to [0, 1]")
@@ -68,7 +68,7 @@ FEEDBACK_FIELDS = tuple(
 )
 
 
-def validate_feedback(values: object) -> dict:
+def validate_feedback(values: object) -> dict[str, object]:
     if not isinstance(values, dict):
         raise TypeError("Feedback must be a named snapshot")
     result = {}
@@ -90,7 +90,10 @@ OBSERVATION_DIMENSION = sum(size for _, size in OBSERVATION_FIELDS)
 
 
 def validate_provider_contract(
-    value: object, metadata: dict, mapping: str, description: dict | None = None
+    value: object,
+    metadata: dict[str, object],
+    mapping: object,
+    description: dict[str, object] | None = None,
 ) -> None:
     """Check checkpoint provenance and the effective robot configuration."""
     error = "Provider model, policy contract, settings or mapping mismatch"
@@ -99,7 +102,11 @@ def validate_provider_contract(
     version = value.get("version")
     if type(version) is not int or version not in (1, 2):
         raise ValueError(error)
-    if metadata["policy_contract"].get("version") == HARDWARE_CONTRACT_VERSION:
+    contract = metadata["policy_contract"]
+    if (
+        isinstance(contract, dict)
+        and contract.get("version") == HARDWARE_CONTRACT_VERSION
+    ):
         hardware_values(value.get("hardware"))
     configured = bool(
         description and (description.get("geometry") or description.get("model"))

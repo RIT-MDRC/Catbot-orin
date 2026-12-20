@@ -7,17 +7,20 @@ import json
 import math
 import time
 import warnings
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict, cast
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
     from pathlib import Path
+
+    from typing_extensions import NotRequired
 
 import torch
 
 from catbot_description import default_mapping_path
 from catbot_policy.configuration import REQUIRED_SETTINGS, validate_mapping
 from catbot_policy.files import sha256_file
-from catbot_policy.mapping import joint_to_actuator_degrees
+from catbot_policy.mapping import MappingData, joint_to_actuator_degrees
 from catbot_policy.protocol import (
     ACTION_NAMES,
     FEEDBACK_FIELDS,
@@ -29,12 +32,30 @@ from catbot_policy.protocol import (
 )
 
 __all__ = ["OBSERVATION_FIELDS"]
+
+
+class PolicySettings(TypedDict):
+    """Numeric deployment settings validated from bundle metadata."""
+
+    action_smoothing: float
+    trot_speed: float
+    bound_speed: float
+    gait_transition_seconds: float
+    air_time_limit: float
+    startup_blend_steps: NotRequired[int]
+
+
 ACTUATOR_COUNT = 12
 COMMAND_DEADBAND = 0.1
 
 
 def finite_tensor(
-    values: dict, size: int, name: str, *, device: str = "cpu", allow_bool: bool = False
+    values: Sequence[float | bool] | torch.Tensor,
+    size: int,
+    name: str,
+    *,
+    device: str | torch.device = "cpu",
+    allow_bool: bool = False,
 ) -> torch.Tensor:
     """Validate a flat numeric vector before it enters inference or mapping."""
     if (
@@ -61,12 +82,14 @@ def finite_tensor(
 class ActuatorMapping:
     """Map model angles to provisional, bounded hardware logical degrees."""
 
-    def __init__(self, path: Path | None = None, device: str = "cpu") -> None:
+    def __init__(
+        self, path: Path | MappingData | None = None, device: str | torch.device = "cpu"
+    ) -> None:
         if isinstance(path, dict):
             data = path
         else:
-            path = path or default_mapping_path()
-            data = json.loads(path.read_text())
+            selected = path or cast("Path", default_mapping_path())
+            data = cast("MappingData", json.loads(selected.read_text()))
         self.metadata = data
         self.names = data["actuator_names"]
         validate_mapping(data)
@@ -87,8 +110,8 @@ class ActuatorMapping:
 
 
 def validate_metadata(
-    metadata: dict, *, torch_compatibility: str = "exact"
-) -> tuple[dict, dict]:
+    metadata: dict[str, object], *, torch_compatibility: str = "exact"
+) -> tuple[dict[str, object], PolicySettings]:
     """Reject malformed or incompatible metadata with a consistent ValueError."""
     try:
         return _validate_metadata(metadata, torch_compatibility=torch_compatibility)
@@ -96,7 +119,9 @@ def validate_metadata(
         raise ValueError("Malformed policy bundle metadata") from error
 
 
-def _validate_torch_version(metadata: dict, torch_compatibility: str) -> None:
+def _validate_torch_version(
+    metadata: dict[str, object], torch_compatibility: str
+) -> None:
     version = metadata["torch_version"]
     if not isinstance(version, str) or not version.strip():
         raise ValueError("Invalid policy PyTorch version")
@@ -112,7 +137,7 @@ def _validate_torch_version(metadata: dict, torch_compatibility: str) -> None:
         )
 
 
-def _validate_digests(metadata: dict) -> None:
+def _validate_digests(metadata: dict[str, object]) -> None:
     for key in ("model_sha256", "policy_sha256"):
         digest = metadata[key]
         if not isinstance(digest, str) or len(digest) != SHA256_HEX_LENGTH:
@@ -123,7 +148,9 @@ def _validate_digests(metadata: dict) -> None:
             raise ValueError(f"Invalid {key}") from error
 
 
-def _validate_settings(contract: dict, settings: dict) -> None:
+def _validate_settings(
+    contract: dict[str, object], settings: dict[str, object]
+) -> None:
     dt = contract["control_timestep"]
     for name in REQUIRED_SETTINGS:
         value = settings[name]
@@ -133,15 +160,16 @@ def _validate_settings(contract: dict, settings: dict) -> None:
             or not math.isfinite(value)
         ):
             raise ValueError(f"Invalid deployment setting: {name}")
+    numeric = {name: float(cast("float", settings[name])) for name in REQUIRED_SETTINGS}
     if (
         isinstance(dt, bool)
         or not isinstance(dt, (float, int))
         or not math.isfinite(dt)
         or dt <= 0
-        or not 0 <= settings["action_smoothing"] < 1
-        or not 0 <= settings["trot_speed"] < settings["bound_speed"]
-        or settings["gait_transition_seconds"] <= 0
-        or settings["air_time_limit"] <= 0
+        or not 0 <= numeric["action_smoothing"] < 1
+        or not 0 <= numeric["trot_speed"] < numeric["bound_speed"]
+        or numeric["gait_transition_seconds"] <= 0
+        or numeric["air_time_limit"] <= 0
     ):
         raise ValueError("Invalid policy timing, smoothing, or gait settings")
     # Optional: bundles exported before the startup blend have no key and
@@ -156,8 +184,8 @@ def _validate_settings(contract: dict, settings: dict) -> None:
 
 
 def _validate_metadata(
-    metadata: dict, *, torch_compatibility: str = "exact"
-) -> tuple[dict, dict]:
+    metadata: dict[str, object], *, torch_compatibility: str = "exact"
+) -> tuple[dict[str, object], PolicySettings]:
     """Reject incompatible interfaces before loading the trusted actor."""
     if type(metadata["schema_version"]) is not int or metadata["schema_version"] != 1:
         raise ValueError("Unsupported policy bundle schema")
@@ -165,7 +193,7 @@ def _validate_metadata(
         raise ValueError("torch_compatibility must be exact or load")
     _validate_torch_version(metadata, torch_compatibility)
     _validate_digests(metadata)
-    contract = metadata["policy_contract"]
+    contract = cast("dict[str, object]", metadata["policy_contract"])
     fields = observation_fields(contract)
     expected = {
         "version": contract["version"],
@@ -183,20 +211,21 @@ def _validate_metadata(
         for key, value in expected.items()
     ):
         raise ValueError("Incompatible policy observation/action contract")
-    ranges = contract["control_ranges"]
+    ranges = cast("list[list[float]]", contract["control_ranges"])
     if not isinstance(ranges, list) or len(ranges) != ACTUATOR_COUNT:
         raise ValueError("Expected 12 actuator control ranges")
     for limits in ranges:
         finite_tensor(limits, 2, "control range")
         if limits[0] > limits[1]:
             raise ValueError("Control ranges must be ordered")
-    if any(type(i) is not int for i in contract["locked_channels"]) or contract[
-        "locked_channels"
-    ] != [i for i, (lo, hi) in enumerate(ranges) if lo == hi]:
+    locked = cast("list[int]", contract["locked_channels"])
+    if any(type(i) is not int for i in locked) or locked != [
+        i for i, (lo, hi) in enumerate(ranges) if lo == hi
+    ]:
         raise ValueError("Locked channels do not match control ranges")
-    settings = metadata["settings"]
+    settings = cast("dict[str, object]", metadata["settings"])
     _validate_settings(contract, settings)
-    return contract, settings
+    return contract, cast("PolicySettings", settings)
 
 
 def validate_action(action: object) -> None:
@@ -211,7 +240,7 @@ def validate_action(action: object) -> None:
 class PolicyRuntime:
     """Assemble observations, publish one command, then advance local history."""
 
-    def _resolve_device(self, device: str) -> object:
+    def _resolve_device(self, device: str) -> torch.device:
         resolved = torch.device(device)
         if resolved.type not in ("cpu", "cuda"):
             raise ValueError("policy_device must be cpu or cuda[:index]")
@@ -225,22 +254,28 @@ class PolicyRuntime:
             )
         return resolved
 
-    def _init_state(self, mapping: object, feedback_timeout: float) -> None:
+    def _init_state(
+        self, mapping: Path | MappingData | None, feedback_timeout: float
+    ) -> None:
         self.mapping = ActuatorMapping(mapping, device=self.device)
-        self.dt = self.contract["control_timestep"]
+        self.dt = float(cast("float", self.contract["control_timestep"]))
         ranges = torch.tensor(
-            self.contract["control_ranges"], dtype=torch.float32, device=self.device
+            cast("list[list[float]]", self.contract["control_ranges"]),
+            dtype=torch.float32,
+            device=self.device,
         )
         self.center = ranges.mean(dim=1)
         self.half_range = (ranges[:, 1] - ranges[:, 0]) / 2
         self.command = torch.zeros(3, device=self.device)
         self.command_values = (0.0, 0.0, 0.0)
         self.observation_fields = observation_fields(self.contract)
-        self.observation_dimension = self.contract["observation_dimension"]
+        self.observation_dimension = int(
+            cast("int", self.contract["observation_dimension"])
+        )
         self.observation_buffer = torch.empty(
             1, self.observation_dimension, device=self.device
         )
-        self.observation_slices = {}
+        self.observation_slices: dict[str, slice] = {}
         offset = 0
         for name, size in self.observation_fields:
             self.observation_slices[name] = slice(offset, offset + size)
@@ -255,7 +290,7 @@ class PolicyRuntime:
         self.startup_hold_published = False
         self.gait_phase = 0.0
         self.gait_blend = 0.0
-        self.feedback = None
+        self.feedback: dict[str, torch.Tensor] | None = None
         self.feedback_received = float("-inf")
         self.feedback_timeout = feedback_timeout
         with torch.inference_mode():
@@ -306,19 +341,23 @@ class PolicyRuntime:
             ) from error
         self._init_state(mapping, feedback_timeout)
 
-    def set_command(self, values: object) -> None:
+    def set_command(self, values: Sequence[float]) -> None:
         command = finite_tensor(values, 3, "velocity command")
-        self.command_values = tuple(command.tolist())
+        self.command_values = cast(
+            "tuple[float, float, float]", tuple(command.tolist())
+        )
         self.command.copy_(command)
 
-    def update_feedback(self, values: dict, now: float) -> None:
+    def update_feedback(self, values: dict[str, object], now: float) -> None:
         # An invalid replacement invalidates the previous sample immediately.
-        self.feedback = None
-        blocks = {}
+        self.feedback: dict[str, torch.Tensor] | None = None
+        blocks: dict[str, torch.Tensor] = {}
         for name, size in FEEDBACK_FIELDS:
             value = values[name]
             blocks[name] = finite_tensor(
-                [value] if name == "motion_progress" else value,
+                [cast("float", value)]
+                if name == "motion_progress"
+                else cast("Sequence[float | bool]", value),
                 size,
                 name,
                 device=self.device,
@@ -359,7 +398,7 @@ class PolicyRuntime:
         over startup_blend_steps, mirroring the training-time startup
         transient. Runs once, on the first step with valid feedback.
         """
-        positions = self.feedback["joint_positions"]
+        positions = cast("dict[str, torch.Tensor]", self.feedback)["joint_positions"]
         span = torch.where(
             self.half_range > 0, self.half_range, torch.ones_like(self.half_range)
         )
@@ -370,7 +409,7 @@ class PolicyRuntime:
         self.previous_action_delta = torch.zeros(12, device=self.device)
         self.startup_step = 0
 
-    def _begin_startup_blend(self, action: object) -> None:
+    def _begin_startup_blend(self, action: torch.Tensor) -> None:
         """Explicitly engage the cosine startup blend from a measured pose.
 
         Hiro's decision: keep training's startup blend (bundles
@@ -391,12 +430,13 @@ class PolicyRuntime:
         # this one if the runtime is ever reused across activations.
         self.startup_hold_published = False
 
-    def measured_startup(self) -> tuple:
-        joint_pose_reason = importlib.import_module(
-            "catbot_policy.startup"
-        ).joint_pose_reason
+    def measured_startup(self) -> tuple[torch.Tensor, list[float]]:
+        joint_pose_reason = cast(
+            "Callable[..., str]",
+            importlib.import_module("catbot_policy.startup").joint_pose_reason,
+        )
 
-        positions = self.feedback["joint_positions"]
+        positions = cast("dict[str, torch.Tensor]", self.feedback)["joint_positions"]
         targets = (
             joint_to_actuator_degrees(
                 positions, self.mapping.signs, self.mapping.offsets
@@ -422,7 +462,9 @@ class PolicyRuntime:
         action = ((positions - self.center) / span) * (self.half_range > 0)
         return action, targets
 
-    def step(self, now: float, publish: object) -> bool:
+    def step(
+        self, now: float, publish: Callable[[list[str], list[float]], None]
+    ) -> bool:
         """Publish if feedback is fresh; commit history only after successful send."""
         if (
             self.feedback is None

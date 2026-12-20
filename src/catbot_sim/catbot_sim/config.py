@@ -3,9 +3,10 @@
 import math
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol, TypedDict, TypeVar
+from typing import Protocol, TypeVar
 
 from catbot_policy.configuration import validate_mapping
+from catbot_policy.mapping import MappingData
 
 from catbot_description import (
     COMMAND_TIMEOUT_SECONDS,
@@ -20,16 +21,6 @@ class ParameterReader(Protocol):
     """Reads a named parameter, returning the default's type."""
 
     def __call__(self, name: str, default: _ValueT) -> _ValueT: ...
-
-
-class MappingData(TypedDict):
-    """Actuator mapping lists produced by ``catbot_description.to_mapping``."""
-
-    actuator_names: list[str]
-    signs: list[float]
-    offsets_degrees: list[float]
-    minimum_degrees: list[float]
-    maximum_degrees: list[float]
 
 
 @dataclass

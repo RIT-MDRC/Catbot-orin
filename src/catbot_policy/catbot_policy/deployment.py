@@ -14,8 +14,12 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING, Protocol, cast
 
 import torch
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable
 
 from catbot_policy.artifacts import (
     CHECKPOINT_PATTERN,
@@ -36,7 +40,69 @@ from catbot_policy.rollout_setup import find_rollout_repository, prepare_rollout
 from catbot_policy.runtime import PolicyRuntime, validate_action, validate_metadata
 
 
-def latest_checkpoint(files: dict) -> str | None:
+class _Download(Protocol):
+    def close(self) -> None: ...
+
+
+class WandbFile(Protocol):
+    """One file in a W&B run, as used by checkpoint selection."""
+
+    name: str
+
+    def download(self, *, root: str, replace: bool) -> _Download: ...
+
+
+class WandbRun(Protocol):
+    """One W&B run, as used by checkpoint selection."""
+
+    id: str
+
+    def files(self) -> Iterable[WandbFile]: ...
+
+
+class WandbApi(Protocol):
+    """W&B API surface used to select and download checkpoints."""
+
+    default_entity: str | None
+
+    def run(self, path: str) -> WandbRun: ...
+
+    def runs(self, path: str, *, order: str) -> Iterable[WandbRun]: ...
+
+
+class _TensorDict(Protocol):
+    """TensorDict construction result passed to the RSL-RL actor."""
+
+
+class _JitActor(Protocol):
+    def cpu(self) -> _JitActor: ...
+
+    def eval(self) -> _JitActor: ...
+
+
+class _Actor(Protocol):
+    """RSL-RL actor surface used by checkpoint export."""
+
+    def load_state_dict(self, state: object, *, strict: bool) -> object: ...
+
+    def eval(self) -> _Actor: ...
+
+    def as_jit(self) -> _JitActor: ...
+
+    def __call__(self, observations: _TensorDict) -> torch.Tensor: ...
+
+
+class _WandbModule(Protocol):
+    """W&B module surface used by the deployment CLI."""
+
+    Error: type[Exception]
+
+    def login(self) -> None: ...
+
+    Api: Callable[[], WandbApi]
+
+
+def latest_checkpoint(files: Iterable[str]) -> str | None:
     checkpoints = (
         (int(match[1]), name)
         for name in files
@@ -46,12 +112,12 @@ def latest_checkpoint(files: dict) -> str | None:
 
 
 def select_run(
-    api: object,
+    api: WandbApi,
     run_path: str | None,
     entity: str | None,
     project: str,
     checkpoint: str | None,
-) -> tuple:
+) -> tuple[str, dict[str, WandbFile], str]:
     if run_path:
         run = api.run(run_path)
         files = {file.name: file for file in run.files()}
@@ -77,11 +143,15 @@ def select_run(
     raise ValueError(f"No complete training runs found in {entity}/{project}")
 
 
-def checkpoint_metadata(checkpoint: Path) -> tuple[dict, dict]:
+def checkpoint_metadata(
+    checkpoint: Path,
+) -> tuple[dict[str, object], dict[str, object]]:
     """Check the saved manifest before deserializing any checkpoint weights."""
     root = checkpoint.parent
-    config = json.loads((root / "config.json").read_text())
-    manifest = json.loads((root / "manifest.json").read_text())
+    config = cast("dict[str, object]", json.loads((root / "config.json").read_text()))
+    manifest = cast(
+        "dict[str, object]", json.loads((root / "manifest.json").read_text())
+    )
     if manifest["schema_version"] != 1:
         raise ValueError("Unsupported training manifest version")
     if "robot" not in config:
@@ -90,7 +160,7 @@ def checkpoint_metadata(checkpoint: Path) -> tuple[dict, dict]:
         raise ValueError("Saved model checksum does not match the training manifest")
     if any(config[key] != manifest[key] for key in ("environment", "robot", "runner")):
         raise ValueError("Saved configuration does not match the training manifest")
-    versions = manifest["dependency_versions"]
+    versions = cast("dict[str, object]", manifest["dependency_versions"])
     if versions["rsl-rl-lib"] != importlib.metadata.version("rsl-rl-lib"):
         raise ValueError(
             "Checkpoint RSL-RL version differs from the deployment exporter"
@@ -108,9 +178,9 @@ def checkpoint_metadata(checkpoint: Path) -> tuple[dict, dict]:
         "model_sha256": manifest["model_sha256"],
         "policy_contract": manifest["policy_contract"],
         "settings": {
-            name: config["environment"][name]
+            name: cast("dict[str, object]", config["environment"])[name]
             for name in SETTINGS
-            if name in config["environment"]
+            if name in cast("dict[str, object]", config["environment"])
         },
     }
     validate_metadata(metadata)
@@ -122,26 +192,44 @@ def export_checkpoint(checkpoint: Path, output: Path) -> Path:
     if output.exists():
         raise ValueError(f"Output already exists: {output}")
     config, metadata = checkpoint_metadata(checkpoint)
-    actor_config = copy.deepcopy(config["runner"]["actor"])
+    runner = cast("dict[str, object]", config["runner"])
+    actor_config = copy.deepcopy(cast("dict[str, object]", runner["actor"]))
     if actor_config.pop("class_name") != "MLPModel":
         raise ValueError("Only the current MLPModel actor is supported")
-    if config["runner"]["obs_groups"]["actor"] != ["actor"]:
+    if cast("dict[str, object]", runner["obs_groups"])["actor"] != ["actor"]:
         raise ValueError("Unsupported actor observation groups")
-    distribution = actor_config.get("distribution_cfg")
+    distribution = cast(
+        "dict[str, object] | None", actor_config.get("distribution_cfg")
+    )
     if (
         distribution is not None
         and distribution["class_name"] != "GaussianDistribution"
     ):
         raise ValueError("Unsupported actor output distribution")
 
-    mlp_model = importlib.import_module("rsl_rl.models").MLPModel
-    tensor_dict = importlib.import_module("tensordict").TensorDict
+    mlp_model = cast(
+        "Callable[..., _Actor]", importlib.import_module("rsl_rl.models").MLPModel
+    )
+    tensor_dict = cast(
+        "Callable[..., _TensorDict]",
+        importlib.import_module("tensordict").TensorDict,
+    )
 
     torch.set_num_threads(1)
-    dimension = metadata["policy_contract"]["observation_dimension"]
+    dimension = int(
+        cast(
+            "int",
+            cast("dict[str, object]", metadata["policy_contract"])[
+                "observation_dimension"
+            ],
+        )
+    )
     observations = tensor_dict({"actor": torch.zeros(1, dimension)}, batch_size=[1])
     actor = mlp_model(observations, {"actor": ["actor"]}, "actor", 12, **actor_config)
-    weights = torch.load(checkpoint, map_location="cpu", weights_only=True)
+    weights = cast(
+        "dict[str, object]",
+        torch.load(checkpoint, map_location="cpu", weights_only=True),
+    )
     actor.load_state_dict(weights["actor_state_dict"], strict=True)
     actor.eval()
     exported = torch.jit.script(actor.as_jit().cpu().eval())
@@ -175,7 +263,7 @@ class PreparePolicyRequest:
     rollout_repository: Path | None = None
 
 
-def prepare_policy(api: object, request: PreparePolicyRequest | None = None) -> Path:
+def prepare_policy(api: WandbApi, request: PreparePolicyRequest | None = None) -> Path:
     request = request or PreparePolicyRequest()
     run_path, files, checkpoint = select_run(
         api,
@@ -235,7 +323,7 @@ def prepare_policy(api: object, request: PreparePolicyRequest | None = None) -> 
     return bundle
 
 
-def _resolve_args(parser: object, args: object) -> None:
+def _resolve_args(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     if args.run_id:
         if args.run:
             parser.error("Use either positional run or --run-id")
@@ -250,20 +338,24 @@ def _resolve_args(parser: object, args: object) -> None:
         parser.error("Choose an explicit run or --latest, not both")
     try:
         if args.run:
-            args.run = normalize_run_path(args.run, args.entity, args.project)
+            args.run = normalize_run_path(
+                cast("str", args.run),
+                cast("str", args.entity),
+                cast("str", args.project),
+            )
         if args.checkpoint:
             args.checkpoint = checkpoint_name(args.checkpoint)
     except ValueError as error:
-        parser.error(f"{error}\n{available_models(args.directory)}")
-    if not NAME_PATTERN.fullmatch(args.project):
+        parser.error(f"{error}\n{available_models(cast('Path', args.directory))}")
+    if not NAME_PATTERN.fullmatch(cast("str", args.project)):
         parser.error("project must be a W&B project name")
     if args.checkpoint and (
-        not args.run or not CHECKPOINT_PATTERN.fullmatch(args.checkpoint)
+        not args.run or not CHECKPOINT_PATTERN.fullmatch(cast("str", args.checkpoint))
     ):
         parser.error("checkpoint must be model_N.pt and requires an explicit run")
 
 
-def main(argv: list | None = None) -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", nargs="?", help="RUN_ID or ENTITY/PROJECT/RUN_ID")
     parser.add_argument(
@@ -310,7 +402,7 @@ def main(argv: list | None = None) -> None:
     args = parser.parse_args(argv)
     _resolve_args(parser, args)
 
-    wandb = importlib.import_module("wandb")
+    wandb = cast("_WandbModule", importlib.import_module("wandb"))
 
     try:
         if args.login:
@@ -318,15 +410,16 @@ def main(argv: list | None = None) -> None:
         bundle = prepare_policy(
             wandb.Api(),
             PreparePolicyRequest(
-                run_path=args.run,
-                entity=args.entity,
-                project=args.project,
-                checkpoint=args.checkpoint,
-                directory=args.directory,
+                run_path=cast("str | None", args.run),
+                entity=cast("str | None", args.entity),
+                project=cast("str", args.project),
+                checkpoint=cast("str | None", args.checkpoint),
+                directory=cast("Path", args.directory),
                 rollout_repository=(
                     None
                     if args.skip_rollout_setup
-                    else args.rollout_repository or find_rollout_repository()
+                    else cast("Path | None", args.rollout_repository)
+                    or find_rollout_repository()
                 ),
             ),
         )
@@ -341,12 +434,14 @@ def main(argv: list | None = None) -> None:
     ) as error:
         parser.exit(
             1,
-            f"Policy preparation failed: {error}\n{available_models(args.directory)}\n",
+            "Policy preparation failed: "
+            f"{error}\n{available_models(cast('Path', args.directory))}\n",
         )
     sys.stdout.write(f"run_directory: {bundle.parent}\n")
     sys.stdout.write(f"policy_bundle: {bundle}\n")
     sys.stdout.write(
-        f"Selected local run: {args.directory.expanduser().resolve() / 'selected'}\n"
+        "Selected local run: "
+        f"{cast('Path', args.directory).expanduser().resolve() / 'selected'}\n"
     )
     sys.stdout.write(f"Ready: {bundle}\n")
     sys.stdout.write("Run in a built, sourced ROS workspace:\n")

@@ -300,15 +300,12 @@ def _resolve_scenario_values(
         values["robot_description"] = json.dumps(description)
         values["robot_profile"] = values["robot_calibration"] = ""
     if values["run_id"] or values["checkpoint"]:
-        selected = cast(
-            "Path",
-            resolve_downloaded(
-                Path(str(values["policy_artifacts_directory"])),
-                str(values["run_id"]),
-                str(values["checkpoint"]),
-                entity=str(values["policy_entity"]),
-                project=str(values["policy_project"]),
-            ),
+        selected = resolve_downloaded(
+            Path(str(values["policy_artifacts_directory"])),
+            str(values["run_id"]),
+            str(values["checkpoint"]),
+            entity=str(values["policy_entity"]),
+            project=str(values["policy_project"]),
         )
         values["run_directory"] = str(selected)
         values["policy_bundle"] = str(selected / "bundle")

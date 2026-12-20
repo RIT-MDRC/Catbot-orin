@@ -8,7 +8,7 @@ Use a zero offset for angular velocities.
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, overload
+from typing import TYPE_CHECKING, TypedDict, overload
 
 if TYPE_CHECKING:
     from torch import Tensor
@@ -40,3 +40,13 @@ def actuator_to_joint_radians(
     degrees: float | Tensor, sign: float, offset: float = 0.0
 ) -> float | Tensor:
     return ((degrees - offset) / sign) * (math.pi / 180.0)
+
+
+class MappingData(TypedDict):
+    """Actuator mapping lists produced by ``catbot_description.to_mapping``."""
+
+    actuator_names: list[str]
+    signs: list[float]
+    offsets_degrees: list[float]
+    minimum_degrees: list[float]
+    maximum_degrees: list[float]

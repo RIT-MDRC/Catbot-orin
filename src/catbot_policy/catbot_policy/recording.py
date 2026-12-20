@@ -18,7 +18,7 @@ class SessionOptions:
     segment_bytes: int = 16777216
     min_free_bytes: int = 1073741824
     retain: int = 10
-    path: object = None
+    path: str | Path | None = None
     metadata_name: str = "metadata.json"
     complete_on_close: bool = True
 
@@ -37,7 +37,10 @@ class SessionRecorder:
     """
 
     def __init__(
-        self, root: Path, metadata: dict, options: SessionOptions | None = None
+        self,
+        root: Path,
+        metadata: dict[str, object],
+        options: SessionOptions | None = None,
     ) -> None:
         options = options or SessionOptions()
         segment_bytes = options.segment_bytes
@@ -95,12 +98,12 @@ class SessionRecorder:
             for old in completed[: max(0, len(completed) - retain + 1)]:
                 shutil.rmtree(old)
 
-    def update_metadata(self, metadata: dict) -> None:
+    def update_metadata(self, metadata: dict[str, object]) -> None:
         """Merge fields into the session metadata.json in place."""
         target = self.path / "metadata.json"
-        merged = {}
+        merged: dict[str, object] = {}
         if target.is_file():
-            existing = {}
+            existing: dict[str, object] = {}
             with contextlib.suppress(ValueError):
                 existing = json.loads(target.read_text())
             if isinstance(existing, dict):
@@ -108,7 +111,7 @@ class SessionRecorder:
         merged.update(metadata)
         target.write_text(json.dumps(merged, allow_nan=False, indent=2))
 
-    def append(self, kind: str, payload: dict) -> None:
+    def append(self, kind: str, payload: dict[str, object]) -> None:
         self.append_encoded(encode_event(kind, payload, self.sequence))
 
     def append_encoded(self, data: bytes) -> None:
@@ -136,8 +139,8 @@ class SessionRecorder:
             (self.path / "complete").touch()
 
     def mcap_command(
-        self, topics: list, *, duration: int = 60, size: int = 268435456
-    ) -> list:
+        self, topics: list[str], *, duration: int = 60, size: int = 268435456
+    ) -> list[str]:
         if not topics or any(
             not isinstance(t, str) or not t.startswith("/") for t in topics
         ):
@@ -187,7 +190,7 @@ class SharedCapture:
     def path(self) -> Path | None:
         return self.recorder.path if self.recorder is not None else None
 
-    def claim(self, name: str, metadata: dict) -> SessionRecorder:
+    def claim(self, name: str, metadata: dict[str, object]) -> SessionRecorder:
         if self.recorder is None:
             self.recorder = SessionRecorder(self.root, metadata)
         else:
@@ -208,7 +211,7 @@ class SharedCapture:
             self.recorder = None
 
 
-def encode_event(kind: str, payload: dict, sequence: int) -> bytes:
+def encode_event(kind: str, payload: dict[str, object], sequence: int) -> bytes:
     """Freeze source values and capture clocks before any writer queue delay."""
     return (
         json.dumps(
@@ -232,7 +235,7 @@ class SourceJournal:
     def __init__(
         self,
         root: Path,
-        metadata: dict,
+        metadata: dict[str, object],
         capacity: int = 1024,
         options: SessionOptions | None = None,
     ) -> None:
@@ -249,7 +252,7 @@ class SourceJournal:
         self.thread = threading.Thread(target=self._write, daemon=True)
         self.thread.start()
 
-    def submit(self, kind: str, payload: dict) -> bool:
+    def submit(self, kind: str, payload: dict[str, object]) -> bool:
         if self.closed or self.error or self.queue.full():
             self.dropped += 1
             return False
@@ -262,7 +265,7 @@ class SourceJournal:
         self.high_watermark = max(self.high_watermark, self.queue.qsize())
         return True
 
-    def status(self) -> dict:
+    def status(self) -> dict[str, object]:
         return {
             "submitted": self.sequence,
             "written_records": self.recorder.sequence,
