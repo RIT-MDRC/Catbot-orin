@@ -88,7 +88,7 @@ class ActuatorMapping:
         if isinstance(path, dict):
             data = path
         else:
-            selected = path or cast("Path", default_mapping_path())
+            selected = cast("Path", path) or cast("Path", default_mapping_path())
             data = cast("MappingData", json.loads(selected.read_text()))
         self.metadata = data
         self.names = data["actuator_names"]

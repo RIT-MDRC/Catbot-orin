@@ -24,7 +24,7 @@ class Resources:
         self.proc, self.sys, self.disk_path = proc, sys, disk_path
         self.previous = None
 
-    def _sample_cpu_memory(self, result: dict) -> None:
+    def _sample_cpu_memory(self, result: dict[str, object]) -> None:
         counts = [
             int(v)
             for v in (self.proc / "stat").read_text().splitlines()[0].split()[1:9]
@@ -43,7 +43,7 @@ class Resources:
         result["memory_total_bytes"] = memory["MemTotal"]
         result["memory_used_bytes"] = memory["MemTotal"] - memory["MemAvailable"]
 
-    def sample(self) -> dict:
+    def sample(self) -> dict[str, object]:
         result = {
             "cpu_percent": None,
             "gpu_percent": None,

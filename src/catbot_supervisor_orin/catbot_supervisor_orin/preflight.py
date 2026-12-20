@@ -1,5 +1,7 @@
 """Clock offset bounds and a bounded compute probe in the inference environment."""
 
+from __future__ import annotations
+
 import contextlib
 import importlib
 import json
@@ -10,6 +12,12 @@ import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING, Protocol, cast
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from builtin_interfaces.msg import Time
 
 from catbot_supervisor_orin.process import start_process
 
@@ -44,11 +52,11 @@ def pi_lease_lost(
 
 
 def wait_out_refusal(
-    probe: object,
+    probe: Callable[[], str],
     timeout: float,
     *,
-    clock: object,
-    sleep: object,
+    clock: Callable[[], float],
+    sleep: Callable[[float], None],
     interval: float = 0.05,
 ) -> str:
     """Re-check a start-gate refusal probe for a bounded wait.
@@ -67,7 +75,9 @@ def wait_out_refusal(
         sleep(interval)
 
 
-def name_ground_acquisition(lifecycle: dict, ground: dict) -> dict:
+def name_ground_acquisition(
+    lifecycle: dict[str, object], ground: dict[str, object]
+) -> dict[str, object]:
     """Surface ground acquisition behind an unavailable action stream.
 
     The hardware bridge withholds policy feedback until the depth
@@ -80,7 +90,7 @@ def name_ground_acquisition(lifecycle: dict, ground: dict) -> dict:
         return lifecycle
     if not ground or not ground.get("enabled") or ground.get("state") != "starting":
         return lifecycle
-    age = ground.get("source_age_seconds")
+    age = cast("float | None", ground.get("source_age_seconds"))
     if age is None or not 0 <= age <= MAX_CLOCK_AGE_SECONDS:
         return lifecycle
     detail = ground.get("detail") or "waiting for depth ground reference"
@@ -88,7 +98,9 @@ def name_ground_acquisition(lifecycle: dict, ground: dict) -> dict:
     return {**lifecycle, "fault": reason, "detail": reason}
 
 
-def pi_link_status(received: float, now: float, timeout: float) -> dict:
+def pi_link_status(
+    received: float | None, now: float, timeout: float
+) -> dict[str, object]:
     """Report observed supervisor availability without guessing physical power state."""
     age = None if received is None else now - received
     available = age is not None and 0 <= age <= timeout
@@ -142,7 +154,7 @@ class PolicyLifecycleFacts:
     first_action_timeout: float = POLICY_FIRST_ACTION_TIMEOUT
 
 
-def policy_lifecycle(facts: PolicyLifecycleFacts) -> dict:
+def policy_lifecycle(facts: PolicyLifecycleFacts) -> dict[str, object]:
     present = facts.present
     stopping = facts.stopping
     pending = facts.pending
@@ -259,13 +271,13 @@ def recording_auto_start_reason(facts: RecordingAutoStartFacts) -> str:
     return ""
 
 
-def seconds(stamp: object) -> float:
+def seconds(stamp: Time) -> float:
     return stamp.sec + stamp.nanosec * 1e-9
 
 
 @dataclass(frozen=True)
 class ClockExchange:
-    identity: object
+    identity: int
     origin: float
     received: float
     sent: float
@@ -280,8 +292,10 @@ class ClockMonitor:
         if not all(math.isfinite(v) and v > 0 for v in (tolerance, max_age, max_rtt)):
             raise ValueError("Clock limits must be positive and finite")
         self.tolerance, self.max_age, self.max_rtt = tolerance, max_age, max_rtt
-        self.pending = {}
-        self.offset = self.uncertainty = self.received = None
+        self.pending: dict[int, tuple[float, float]] = {}
+        self.offset: float | None = None
+        self.uncertainty: float | None = None
+        self.received: float | None = None
         self.reason = "clock exchange unavailable"
 
     def sent(self, identity: int, wall: float, now: float) -> None:
@@ -333,7 +347,7 @@ class ClockMonitor:
             return "Pi clock skew bound exceeds tolerance"
         return ""
 
-    def status(self, now: float) -> dict:
+    def status(self, now: float) -> dict[str, object]:
         reason = self.verdict(now)
         bound = (
             abs(self.offset) + self.uncertainty
@@ -351,7 +365,7 @@ class ClockMonitor:
         }
 
 
-def _preflight_project(project: Path, device: str, sync: object) -> Path:
+def _preflight_project(project: Path, device: str, sync: bool) -> Path:
     """CUDA preflight runs from the prepared cuda subproject, unsynced."""
     if device.startswith("cuda"):
         if sync:
@@ -360,15 +374,42 @@ def _preflight_project(project: Path, device: str, sync: object) -> Path:
     return project
 
 
+class _WorkerLaunchOptions(Protocol):
+    """catbot_policy worker launch options, imported lazily."""
+
+
+class _WorkerLaunchSpec(Protocol):
+    """catbot_policy worker launch spec, imported lazily."""
+
+    command: list[str]
+    environment: dict[str, str]
+
+    @staticmethod
+    def resolve(
+        device: str, project: Path, environment: str, sync: bool | str
+    ) -> tuple[str, bool]: ...
+
+    @classmethod
+    def build(
+        cls,
+        project: Path,
+        uv: str,
+        arguments: list[str],
+        options: _WorkerLaunchOptions,
+    ) -> _WorkerLaunchSpec: ...
+
+
 class ComputeProbe:
     """One finite probe. No PyTorch import or blocking wait in the ROS process."""
 
-    def __init__(self, parameters: dict, timeout: float = 30.0) -> None:
+    def __init__(self, parameters: dict[str, object], timeout: float = 30.0) -> None:
         self.parameters, self.timeout = parameters, timeout
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("Compute probe timeout must be positive and finite")
         self.files = contextlib.ExitStack()
-        self.child = self.output = self.started = None
+        self.child: subprocess.Popen[bytes] | None = None
+        self.output = None
+        self.started: float | None = None
         self.available = False
         self.reason = "compute probe pending"
 
@@ -377,17 +418,25 @@ class ComputeProbe:
         # catbot_policy is owned by catbot-orin; only the Orin workspace
         # has it. Import lazily so Pi-side supervisor code and Catbot's
         # standalone tests work without the policy package.
-        inference_python = importlib.import_module(
-            "catbot_policy.configuration"
-        ).inference_python
+        inference_python = cast(
+            "Callable[[str, str], str]",
+            importlib.import_module("catbot_policy.configuration").inference_python,
+        )
         worker_launch = importlib.import_module("catbot_policy.worker_launch")
-        worker_launch_spec = worker_launch.WorkerLaunchSpec
-        worker_launch_options = worker_launch.WorkerLaunchOptions
+        worker_launch_spec = cast(
+            "type[_WorkerLaunchSpec]", worker_launch.WorkerLaunchSpec
+        )
+        worker_launch_options = cast(
+            "Callable[..., _WorkerLaunchOptions]", worker_launch.WorkerLaunchOptions
+        )
 
         project = Path(str(p["policy_worker_project"])).expanduser()
         device = str(p["policy_device"])
         environment, sync = worker_launch_spec.resolve(
-            device, project, p["policy_worker_environment"], p["policy_worker_sync"]
+            device,
+            project,
+            str(p["policy_worker_environment"]),
+            cast("bool | str", p["policy_worker_sync"]),
         )
         project = _preflight_project(project, device, sync)
         spec = worker_launch_spec.build(
@@ -431,7 +480,7 @@ class ComputeProbe:
         if self.child is None:
             return
         code = self.child.poll()
-        if code is None and now - self.started < self.timeout:
+        if code is None and now - cast("float", self.started) < self.timeout:
             return
         if code is None:
             self.reason = "compute probe timed out"
@@ -442,7 +491,7 @@ class ComputeProbe:
         self.output.seek(0)
         raw = self.output.read(131073)
         try:
-            result = json.loads(raw)
+            result = cast("dict[str, object]", json.loads(raw))
             self.available = (
                 code == 0
                 and result.get("type") == "preflight"
@@ -472,7 +521,7 @@ class PreflightLimits:
 
 
 def verdict(
-    resources: dict | None,
+    resources: dict[str, object] | None,
     clock: ClockMonitor,
     compute: ComputeProbe,
     now: float,
@@ -483,26 +532,30 @@ def verdict(
     if resources is None:
         return "resource sample unavailable"
     errors = [
-        error for error in resources["errors"] if not error.startswith("cpu/memory:")
+        error
+        for error in cast("list[str]", resources["errors"])
+        if not error.startswith("cpu/memory:")
     ]
     if errors:
         return "; ".join(errors)
-    if (
-        resources["temperature_c"] is None
-        or resources["temperature_c"] >= max_temperature
-    ):
+    temperature = cast("float | None", resources["temperature_c"])
+    if temperature is None or temperature >= max_temperature:
         return "Orin temperature exceeds limit"
-    if resources["disk_free_bytes"] < min_disk:
+    if cast("float", resources["disk_free_bytes"]) < min_disk:
         return "Orin disk space below limit"
     return clock.verdict(now)
 
 
-def compute_warning(resources: dict | None, compute: ComputeProbe) -> str:
+def compute_warning(resources: dict[str, object] | None, compute: ComputeProbe) -> str:
     """Report compute probe and CPU telemetry issues without blocking startup."""
     issues = (
         []
         if resources is None
-        else [error for error in resources["errors"] if error.startswith("cpu/memory:")]
+        else [
+            error
+            for error in cast("list[str]", resources["errors"])
+            if error.startswith("cpu/memory:")
+        ]
     )
     if not compute.available and compute.reason != "compute probe pending":
         issues.append(compute.reason or "compute device unavailable")

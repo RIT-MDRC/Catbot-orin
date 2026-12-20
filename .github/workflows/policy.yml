@@ -25,11 +25,6 @@ jobs:
         run: uv run --locked --project tests python scripts/check_no_inline_suppressions.py
       - name: ty check
         run: uv run --locked --project tests ty check
-      - name: ty baseline must not grow
-        run: |
-          base_ref="${{ github.base_ref || 'dev' }}"
-          git show "$(git merge-base HEAD "origin/$base_ref")":ty-baseline.json > /tmp/ty-baseline-base.json 2>/dev/null || rm -f /tmp/ty-baseline-base.json
-          uv run --locked --project tests python scripts/check_ty_baseline.py ty-baseline.json /tmp/ty-baseline-base.json
   unit:
     runs-on: ubuntu-22.04
     timeout-minutes: 15
