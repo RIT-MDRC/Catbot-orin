@@ -475,7 +475,7 @@ def test_lazy_graph_preparation_finishes_before_startup_hold_release(
     runtime = PolicyRuntime(bundle, mapping=write_mapping(tmp_path))
     # Preparation must not consume feedback, publish targets, or advance an episode.
     assert runtime.feedback is None
-    assert runtime.gait_phase == 0.0
+    assert runtime.gait_phase == pytest.approx(0.0, rel=0, abs=0)
     torch.testing.assert_close(runtime.previous_action, torch.zeros(12))
     torch.testing.assert_close(runtime.previous_action_delta, torch.zeros(12))
     actor.live = True
@@ -489,7 +489,7 @@ def test_lazy_graph_preparation_finishes_before_startup_hold_release(
 
     runtime.update_feedback(feedback, 0.0)
     assert runtime.step(0.0, publish)
-    assert runtime.gait_phase == 0.0
+    assert runtime.gait_phase == pytest.approx(0.0, rel=0, abs=0)
     assert len(commands) == 1
     # This is the first real inference after Pi acknowledges the held pose.
     runtime.startup_hold = False

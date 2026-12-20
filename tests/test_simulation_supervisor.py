@@ -185,7 +185,7 @@ def test_standby_start_run_pause_stop_and_fresh_session(supervisor):
     assert not node.ack.publish.call_args.args[0].forwarded
     node.positions.publish.assert_called_once()
     assert invoke(node, "policy_stop").success
-    assert node.session == ""
+    assert len(node.session) == 0
     node.tick()
     assert node.mode == "holding"
 

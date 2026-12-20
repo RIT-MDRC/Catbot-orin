@@ -8,6 +8,14 @@ import catbot_description
 
 
 @dataclass(frozen=True)
+class WorkerLaunchOptions:
+    device: str = "cpu"
+    environment: str = ""
+    sync: bool | str = True
+    python: str | None = None
+
+
+@dataclass(frozen=True)
 class WorkerLaunchSpec:
     command: list
     environment: dict
@@ -27,19 +35,13 @@ class WorkerLaunchSpec:
         return environment, sync
 
     @classmethod
-    def build(
-        cls,
-        project,
-        uv,
-        arguments,
-        *,
-        device="cpu",
-        environment="",
-        sync=True,
-        python=None,
-    ):
+    def build(cls, project, uv, arguments, options=None):
+        options = options or WorkerLaunchOptions()
+        device, python = options.device, options.python
         project = Path(project).expanduser().resolve()
-        environment, sync = cls.resolve(device, project, environment, sync)
+        environment, sync = cls.resolve(
+            device, project, options.environment, options.sync
+        )
         env = os.environ.copy()
         for name in (
             "PYTHONPATH",

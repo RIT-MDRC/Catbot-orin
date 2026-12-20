@@ -5,6 +5,8 @@ import math
 import shutil
 from pathlib import Path
 
+MAX_GPU_PERCENT = 100
+
 
 def _read_scaled(path, divisor):
     with contextlib.suppress(OSError, ValueError):
@@ -16,6 +18,25 @@ class Resources:
     def __init__(self, disk_path="/", proc=Path("/proc"), sys=Path("/sys")):
         self.proc, self.sys, self.disk_path = proc, sys, disk_path
         self.previous = None
+
+    def _sample_cpu_memory(self, result):
+        counts = [
+            int(v)
+            for v in (self.proc / "stat").read_text().splitlines()[0].split()[1:9]
+        ]
+        total, idle = sum(counts), counts[3] + counts[4]
+        if self.previous is not None and total > self.previous[0]:
+            result["cpu_percent"] = 100 * (
+                1 - (idle - self.previous[1]) / (total - self.previous[0])
+            )
+        self.previous = total, idle
+        memory = {
+            line.split(":")[0]: int(line.split()[1]) * 1024
+            for line in (self.proc / "meminfo").read_text().splitlines()
+            if line.startswith(("MemTotal:", "MemAvailable:"))
+        }
+        result["memory_total_bytes"] = memory["MemTotal"]
+        result["memory_used_bytes"] = memory["MemTotal"] - memory["MemAvailable"]
 
     def sample(self):
         result = {
@@ -29,23 +50,7 @@ class Resources:
             "errors": [],
         }
         try:
-            counts = [
-                int(v)
-                for v in (self.proc / "stat").read_text().splitlines()[0].split()[1:9]
-            ]
-            total, idle = sum(counts), counts[3] + counts[4]
-            if self.previous is not None and total > self.previous[0]:
-                result["cpu_percent"] = 100 * (
-                    1 - (idle - self.previous[1]) / (total - self.previous[0])
-                )
-            self.previous = total, idle
-            memory = {
-                line.split(":")[0]: int(line.split()[1]) * 1024
-                for line in (self.proc / "meminfo").read_text().splitlines()
-                if line.startswith(("MemTotal:", "MemAvailable:"))
-            }
-            result["memory_total_bytes"] = memory["MemTotal"]
-            result["memory_used_bytes"] = memory["MemTotal"] - memory["MemAvailable"]
+            self._sample_cpu_memory(result)
         except (OSError, ValueError, KeyError, IndexError) as error:
             result["errors"].append(f"cpu/memory: {error}")
         try:
@@ -73,7 +78,11 @@ class Resources:
         ]
         for path in candidates:
             value = _read_scaled(path, 10)
-            if value is not None and math.isfinite(value) and 0 <= value <= 100:
+            if (
+                value is not None
+                and math.isfinite(value)
+                and 0 <= value <= MAX_GPU_PERCENT
+            ):
                 result["gpu_percent"] = value
                 break
         return result

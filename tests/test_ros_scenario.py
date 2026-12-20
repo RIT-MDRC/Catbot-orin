@@ -889,11 +889,15 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
                 operator_cmd.publish(requested)
                 deadline = time.monotonic() + 2
                 while (
-                    not effective_commands or effective_commands[-1].linear.x != 0.25
+                    not effective_commands
+                    or effective_commands[-1].linear.x
+                    != pytest.approx(0.25, rel=0, abs=0)
                 ) and time.monotonic() < deadline:
                     rclpy.spin_once(node, timeout_sec=0.02)
                 assert effective_commands
-                assert effective_commands[-1].linear.x == 0.25
+                assert effective_commands[-1].linear.x == pytest.approx(
+                    0.25, rel=0, abs=0
+                )
             assert metrics, log.read_text()
             assert metrics[-1].published_hz > 0, log.read_text()
             assert metrics[-1].sample_count > 0

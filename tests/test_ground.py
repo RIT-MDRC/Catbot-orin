@@ -1,9 +1,32 @@
 """Ground tracker contracts through observations, reset and reported status."""
 
 import pytest
-from catbot_sim.ground import GroundTracker
+from catbot_sim.ground import (
+    DEFAULT_OBSTRUCTION_GRACE_SECONDS,
+    GROUND_FILTER_DEFAULTS,
+    GroundFilterSettings,
+    GroundTracker,
+)
 
 QUALITY = {"inlier_fraction": 0.95, "rms_m": 0.002}
+
+
+def test_ground_filter_defaults_derive_from_settings():
+    settings = GroundFilterSettings()
+    assert list(GROUND_FILTER_DEFAULTS.items()) == [
+        ("ground_filter_window", settings.window),
+        ("ground_filter_alpha", settings.alpha),
+        ("ground_max_jump", settings.max_jump),
+        ("ground_reacquire_samples", settings.reacquire_samples),
+        ("ground_reacquire_seconds", settings.reacquire_seconds),
+        ("ground_reacquire_tolerance_m", settings.reacquire_tolerance_m),
+        ("ground_reacquire_max_gap_seconds", settings.reacquire_max_gap_seconds),
+        ("ground_repeat_window_seconds", settings.repeat_window_seconds),
+        ("ground_repeat_verification_seconds", settings.repeat_verification_seconds),
+        ("ground_obstruction_grace_seconds", DEFAULT_OBSTRUCTION_GRACE_SECONDS),
+        ("ground_max_drift_rate_m_s", settings.max_drift_rate_m_s),
+    ]
+    assert GroundTracker().grace_seconds == DEFAULT_OBSTRUCTION_GRACE_SECONDS
 
 
 def observe(tracker, height, times, quality=QUALITY):
@@ -115,7 +138,7 @@ def test_verified_shift_replaces_floor_and_reports_signed_correction(
     assert verified["state"] == "active"
     assert verified["ground_world_z"] == pytest.approx(floor)
     assert verified["correction_cm"] == pytest.approx(correction)
-    assert verified["confidence_percent"] == 95.0
+    assert verified["confidence_percent"] == pytest.approx(95.0, rel=0, abs=0)
     assert not verified["operator_cmd_overridden"]
     assert not verified["using_previous_correction"]
 
@@ -290,14 +313,14 @@ def test_obstruction_grace_retains_floor_then_inhibits_until_verified(tracker):
     expired = tracker.status(8.0)
     assert expired["state"] == "error"
     assert expired["operator_cmd_overridden"]
-    assert expired["obstruction_seconds"] == 5.0
+    assert expired["obstruction_seconds"] == pytest.approx(5.0, rel=0, abs=0)
     assert expired["ground_world_z"] == pytest.approx(-0.4)
     verified = observe(tracker, 0.4, (9.0, 9.5, 10.0, 10.5, 11.0))
     assert verified["state"] == "active"
     assert not verified["operator_cmd_overridden"]
     assert not verified["using_previous_correction"]
     assert verified["obstruction_seconds"] == 0
-    assert verified["error"] == ""
+    assert len(verified["error"]) == 0
 
 
 def test_manual_reset_starts_fresh_after_error_even_without_first_floor():
@@ -308,7 +331,7 @@ def test_manual_reset_starts_fresh_after_error_even_without_first_floor():
     tracker.reset()
     reset = tracker.status(5.1)
     assert reset["state"] == "resetting"
-    assert reset["error"] == ""
+    assert len(reset["error"]) == 0
     assert reset["confidence_percent"] == 0
     assert reset["ground_world_z"] is None
     assert reset["operator_cmd_overridden"]

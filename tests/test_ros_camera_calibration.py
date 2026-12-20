@@ -241,7 +241,9 @@ def test_four_foot_calibration_service_preview_save_and_motion_rejection(
         )
         if measured_height:
             assert node.result["depth_camera_height_m"] > 0.42
-            assert node.result["measured_point_height_m"] == 0.44
+            assert node.result["measured_point_height_m"] == pytest.approx(
+                0.44, rel=0, abs=0
+            )
         assert received["mount"]
         assert received["heights"]
         assert received["mount"][-1].pose.position.z == pytest.approx(0.05, abs=1e-5)

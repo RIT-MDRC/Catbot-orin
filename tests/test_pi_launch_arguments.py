@@ -119,4 +119,4 @@ def test_standalone_launch_declares_unset_overrides_only():
             if keyword.arg == "default_value"
         )
         assert isinstance(default, ast.Constant)
-        assert default.value == ""
+        assert len(default.value) == 0

@@ -76,7 +76,10 @@ def benchmark(rec, floor):
     )
     fit = measure(
         lambda: floor.ground_reference(
-            image, info, [0, 1, 0, 0], [0, 0, 0], [0, 0, 0], gravity_up=[0, 0, 1]
+            image,
+            info,
+            floor.GroundPose([0, 1, 0, 0], [0, 0, 0], [0, 0, 0]),
+            gravity_up=[0, 0, 1],
         ),
         200,
     )

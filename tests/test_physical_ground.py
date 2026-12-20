@@ -124,11 +124,11 @@ def test_reset_preserves_feedback_floor_and_ignores_pre_reset_result(inputs):
     response = inputs.reset_ground(None, SimpleNamespace())
     assert response.success
     assert inputs.ground_ready
-    assert inputs.height == 0.4
+    assert inputs.height == pytest.approx(0.4, rel=0, abs=0)
     inputs.command_override.assert_called_with(True)
     inputs.update_ground(inputs.samples, 100)
-    assert inputs.height == 0.4
-    assert inputs.ground_filter.height == 0.4
+    assert inputs.height == pytest.approx(0.4, rel=0, abs=0)
+    assert inputs.ground_filter.height == pytest.approx(0.4, rel=0, abs=0)
     assert not inputs.ground_filter.candidates
     inputs.ground_executor.submit.assert_not_called()
     report = json.loads(inputs.ground_status.publish.call_args.args[0].data)
@@ -173,11 +173,11 @@ def test_future_extrapolation_skips_frame_without_unavailable(inputs):
         ),
     )
     inputs.update_ground(inputs.samples, 100)
-    assert inputs.height == 0.4
+    assert inputs.height == pytest.approx(0.4, rel=0, abs=0)
     assert inputs.ground_ready
-    assert inputs.ground_filter.height == 0.4
+    assert inputs.ground_filter.height == pytest.approx(0.4, rel=0, abs=0)
     assert inputs.ground_tracker.failure_started is None
-    assert inputs.ground_tracker.error == ""
+    assert len(inputs.ground_tracker.error) == 0
     inputs.node.get_logger.return_value.warning.assert_not_called()
     inputs.command_override.assert_called_with(False)
     report = json.loads(inputs.ground_status.publish.call_args.args[0].data)
@@ -196,7 +196,7 @@ def test_past_extrapolation_still_reports_unavailable(inputs):
     inputs.update_ground(inputs.samples, 100)
     assert inputs.ground_tracker.failure_started is not None
     inputs.node.get_logger.return_value.warning.assert_called_once()
-    assert inputs.height == 0.4
+    assert inputs.height == pytest.approx(0.4, rel=0, abs=0)
     assert inputs.ground_ready
 
 
@@ -231,9 +231,9 @@ def test_fit_waits_half_a_second_for_capture_time_tf(inputs, monkeypatch):
         "intrinsics": (Mock(), 0),
     }
     height, *_ = inputs.fit_ground_sample(samples)
-    assert height == 0.4
+    assert height == pytest.approx(0.4, rel=0, abs=0)
     duration = sys.modules["rclpy.duration"].Duration
-    assert duration.call_args.kwargs["seconds"] == 0.5
+    assert duration.call_args.kwargs["seconds"] == pytest.approx(0.5, rel=0, abs=0)
     assert inputs.tf_buffer.lookup_transform.call_count == 2
     for call in inputs.tf_buffer.lookup_transform.call_args_list:
         assert call.kwargs["timeout"] is duration.return_value
@@ -246,7 +246,7 @@ def test_expired_results_and_missing_depth_keep_feedback_floor(inputs):
     report = json.loads(inputs.ground_status.publish.call_args.args[0].data)
     assert report["state"] == "error"
     assert report["operator_cmd_overridden"]
-    assert inputs.height == 0.4
+    assert inputs.height == pytest.approx(0.4, rel=0, abs=0)
     assert inputs.ground_ready
     inputs.node.get_logger.return_value.warning.assert_called_once()
     inputs.node.get_logger.return_value.error.assert_called_once()

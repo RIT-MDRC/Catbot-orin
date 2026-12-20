@@ -29,12 +29,15 @@ from catbot_policy.artifacts import available_models, resolve_downloaded
 from catbot_policy.configuration import POLICY_DEFAULTS, POLICY_PARAMETERS
 from catbot_policy.protocol import (
     FEEDBACK_FIELDS,
+    HARDWARE_CONTRACT_VERSION,
     finite_values,
     validate_feedback,
     validate_provider_contract,
 )
-from catbot_policy.recording import SourceJournal
-from catbot_policy.worker_client import WorkerClient
+from catbot_policy.recording import SessionOptions, SourceJournal
+from catbot_policy.worker_client import WorkerClient, WorkerClientConfig
+
+HARDWARE_STARTUP_VERSION = 3
 
 
 class PolicyNode(Node):
@@ -141,21 +144,23 @@ class PolicyNode(Node):
         ):
             raise ValueError("Policy timeouts must be positive and finite")
         self.worker = WorkerClient(
-            str(param("policy_worker_project")),
-            str(param("policy_python")),
-            str(param("policy_uv_executable")),
-            str(Path(bundle).expanduser()),
-            str(Path(mapping).expanduser()) if mapping else "",
-            self.feedback_timeout,
-            self.worker_timeout,
-            startup_timeout,
-            device=str(param("policy_device")),
-            environment=str(param("policy_worker_environment")),
-            sync=str(param("policy_worker_sync")),
-            torch_compatibility=str(param("policy_torch_compatibility")),
-            mapping_json=json.dumps(to_mapping(self.description))
-            if self.description and not mapping
-            else "",
+            WorkerClientConfig(
+                project=str(param("policy_worker_project")),
+                python=str(param("policy_python")),
+                uv=str(param("policy_uv_executable")),
+                bundle=str(Path(bundle).expanduser()),
+                mapping=str(Path(mapping).expanduser()) if mapping else "",
+                feedback_timeout=self.feedback_timeout,
+                ack_timeout=self.worker_timeout,
+                startup_timeout=startup_timeout,
+                device=str(param("policy_device")),
+                environment=str(param("policy_worker_environment")),
+                sync=str(param("policy_worker_sync")),
+                torch_compatibility=str(param("policy_torch_compatibility")),
+                mapping_json=json.dumps(to_mapping(self.description))
+                if self.description and not mapping
+                else "",
+            )
         )
         try:
             self._require_hardware_startup_support()
@@ -167,7 +172,8 @@ class PolicyNode(Node):
     def _require_hardware_startup_support(self):
         if (
             self.hardware_startup
-            and self.worker.ready.get("hardware_startup_version") != 3
+            and self.worker.ready.get("hardware_startup_version")
+            != HARDWARE_STARTUP_VERSION
         ):
             raise ValueError("Policy worker lacks measured-pose cosine startup support")
 
@@ -189,11 +195,15 @@ class PolicyNode(Node):
                     "worker": self.worker.ready,
                     "parameters": self.policy_parameters,
                 },
-                path=session_directory or None,
-                metadata_name=(
-                    "journal-metadata.json" if session_directory else "metadata.json"
+                options=SessionOptions(
+                    path=session_directory or None,
+                    metadata_name=(
+                        "journal-metadata.json"
+                        if session_directory
+                        else "metadata.json"
+                    ),
+                    complete_on_close=not session_directory,
                 ),
-                complete_on_close=not session_directory,
             )
             if directory or session_directory
             else None
@@ -219,7 +229,7 @@ class PolicyNode(Node):
         self.sequence = 0
         self.provider_hardware = None
         if (
-            self.metadata["policy_contract"]["version"] == 6
+            self.metadata["policy_contract"]["version"] == HARDWARE_CONTRACT_VERSION
             and not self.requires_contract
         ):
             raise ValueError(
@@ -293,40 +303,43 @@ class PolicyNode(Node):
         self.contract_ready = True
         self._publish_ready(True, "ready")
 
+    def _accept_feedback(self, message):
+        values = {}
+        for name, _ in FEEDBACK_FIELDS:
+            raw = getattr(message, name)
+            if name == "motion_progress":
+                values[name] = float(raw)
+            elif name in ("previous_contact", "has_stance"):
+                values[name] = [bool(value) for value in raw]
+            else:
+                values[name] = [float(value) for value in raw]
+        if self.metadata["policy_contract"]["version"] == HARDWARE_CONTRACT_VERSION:
+            values["hardware"] = self.provider_hardware
+        self.feedback = validate_feedback(values)
+        if getattr(self, "journal", None) is not None:
+            self.journal.submit(
+                "feedback",
+                {
+                    "stamp": {
+                        "sec": message.stamp.sec,
+                        "nanosec": message.stamp.nanosec,
+                    },
+                    "values": self.feedback,
+                },
+            )
+        self.received = time.monotonic()
+        if self.pending is None:
+            # Run the step on this fresh sample instead of waiting
+            # for the next 20 ms timer boundary: the timer's phase is
+            # unrelated to feedback arrival, so it otherwise adds up
+            # to a full control period of feedback age to every step.
+            self.tick()
+
     def feedback_callback(self, message):
         if not self.contract_ready:
             return
         try:
-            values = {}
-            for name, _ in FEEDBACK_FIELDS:
-                raw = getattr(message, name)
-                if name == "motion_progress":
-                    values[name] = float(raw)
-                elif name in ("previous_contact", "has_stance"):
-                    values[name] = [bool(value) for value in raw]
-                else:
-                    values[name] = [float(value) for value in raw]
-            if self.metadata["policy_contract"]["version"] == 6:
-                values["hardware"] = self.provider_hardware
-            self.feedback = validate_feedback(values)
-            if getattr(self, "journal", None) is not None:
-                self.journal.submit(
-                    "feedback",
-                    {
-                        "stamp": {
-                            "sec": message.stamp.sec,
-                            "nanosec": message.stamp.nanosec,
-                        },
-                        "values": self.feedback,
-                    },
-                )
-            self.received = time.monotonic()
-            if self.pending is None:
-                # Run the step on this fresh sample instead of waiting
-                # for the next 20 ms timer boundary: the timer's phase is
-                # unrelated to feedback arrival, so it otherwise adds up
-                # to a full control period of feedback age to every step.
-                self.tick()
+            self._accept_feedback(message)
         except (KeyError, TypeError, ValueError) as error:
             self.feedback = None
             self.epoch += 1
@@ -386,6 +399,125 @@ class PolicyNode(Node):
             }
         )
 
+    def _expire_gate_pending(self, now):
+        for sequence, (_, published_at) in list(self.gate_pending.items()):
+            if now - published_at > self.worker_timeout:
+                del self.gate_pending[sequence]
+                self.startup_sequences.discard(sequence)
+                self.discarded += 1
+                self.get_logger().warning(
+                    f"Gate acknowledgement for action {sequence} timed out; "
+                    "counted as not forwarded"
+                )
+
+    def _publish_action(self, names, targets, sample):
+        message = ActuatorPositionCommand()
+        message.actuator_names, message.positions_degrees = names, targets
+        if self.supervised:
+            self.action_sequence += 1
+            self.publisher.publish(
+                PolicyAction(
+                    # Stamp at publish, not at step send: the
+                    # Pi gate's stamp-age budget must not be
+                    # spent on inference and transport time
+                    # during which the action did not exist.
+                    stamp=self.get_clock().now().to_msg(),
+                    session=self.action_session,
+                    sequence=self.action_sequence,
+                    startup_hold=self.startup_hold,
+                    command=message,
+                )
+            )
+            if self.startup_hold:
+                self.startup_sequences.add(self.action_sequence)
+            self.gate_pending[self.action_sequence] = (
+                sample,
+                time.monotonic(),
+            )
+        else:
+            self.publisher.publish(message)
+            self.published += 1
+            self.samples.append((*sample, math.nan))
+
+    def _handle_action(self, result, pending):
+        if pending["action_seen"]:
+            raise RuntimeError("Duplicate policy action")
+        pending["action_seen"] = True
+        names = result["actuator_names"]
+        targets = finite_values(result["positions_degrees"], 12, "targets")
+        if names != self.mapping["actuator_names"] or any(
+            value < lo - 1e-5 or value > hi + 1e-5
+            for value, lo, hi in zip(
+                targets,
+                self.mapping["minimum_degrees"],
+                self.mapping["maximum_degrees"],
+                strict=True,
+            )
+        ):
+            raise ValueError("Worker returned an invalid actuator command")
+        # Float32 tensor limits may round slightly past JSON decimal bounds.
+        targets = [
+            float(min(hi, max(lo, value)))
+            for value, lo, hi in zip(
+                targets,
+                self.mapping["minimum_degrees"],
+                self.mapping["maximum_degrees"],
+                strict=True,
+            )
+        ]
+        inference = float(result["inference_seconds"])
+        if not math.isfinite(inference) or inference < 0:
+            raise ValueError("Invalid inference timing")
+        now = time.monotonic()
+        accepted = (
+            self.contract_ready
+            and self.feedback is not None
+            and self.epoch == pending["epoch"]
+            and 0 <= now - pending["received"] <= self.feedback_timeout
+        )
+        if getattr(self, "journal", None) is not None:
+            self.journal.submit(
+                "action",
+                {
+                    "id": pending["id"],
+                    "accepted": accepted,
+                    "actuator_names": names,
+                    "positions_degrees": targets,
+                },
+            )
+        if accepted:
+            sample = (
+                inference * 1000,
+                (time.monotonic() - pending["started"]) * 1000,
+                (now - pending["received"]) * 1000,
+            )
+            self._publish_action(names, targets, sample)
+        else:
+            self.discarded += 1
+        pending["accepted"] = accepted
+        # Release the worker's history commit as soon as the action
+        # is published locally. Waiting for the Pi gate's
+        # acknowledgement here serialized two network traversals
+        # (~20 ms each) into every step and roughly halved the
+        # control rate. The gate still decides what reaches the
+        # actuators; its verdict is counted when it arrives, in
+        # action_ack, and no longer blocks the policy.
+        self.worker.send({"type": "ack", "id": pending["id"], "published": accepted})
+
+    def _handle_done(self, result, pending):
+        if result["published"] != pending["accepted"]:
+            raise RuntimeError("Policy action-history acknowledgement mismatch")
+        if not pending["action_seen"] and not result["published"]:
+            self.discarded += 1
+        self.worker_cpu = result.get("cpu_seconds", self.worker_cpu)
+        self.worker_rss = result.get("peak_rss_kib", self.worker_rss)
+        self.pending = None
+        # Start the next step now rather than at the next timer
+        # tick: with one step in flight at a time, waiting for the
+        # 20 ms boundary would add up to a full control period of
+        # dead time between steps.
+        self.tick()
+
     def poll(self):
         now = time.monotonic()
         if (
@@ -398,15 +530,7 @@ class PolicyNode(Node):
         # Gate acknowledgements are bookkeeping now, but an entry whose ack
         # never arrives (Pi unreachable) must not linger: count it as not
         # forwarded once it is older than the worker timeout.
-        for sequence, (_, published_at) in list(self.gate_pending.items()):
-            if now - published_at > self.worker_timeout:
-                del self.gate_pending[sequence]
-                self.startup_sequences.discard(sequence)
-                self.discarded += 1
-                self.get_logger().warning(
-                    f"Gate acknowledgement for action {sequence} timed out; "
-                    "counted as not forwarded"
-                )
+        self._expire_gate_pending(now)
         while True:
             try:
                 result = self.worker.events.get_nowait()
@@ -419,110 +543,9 @@ class PolicyNode(Node):
             if pending is None or result.get("id") != pending["id"]:
                 raise RuntimeError("Unexpected policy worker response")
             if result["type"] == "action":
-                if pending["action_seen"]:
-                    raise RuntimeError("Duplicate policy action")
-                pending["action_seen"] = True
-                names = result["actuator_names"]
-                targets = finite_values(result["positions_degrees"], 12, "targets")
-                if names != self.mapping["actuator_names"] or any(
-                    value < lo - 1e-5 or value > hi + 1e-5
-                    for value, lo, hi in zip(
-                        targets,
-                        self.mapping["minimum_degrees"],
-                        self.mapping["maximum_degrees"],
-                        strict=True,
-                    )
-                ):
-                    raise ValueError("Worker returned an invalid actuator command")
-                # Float32 tensor limits may round slightly past JSON decimal bounds.
-                targets = [
-                    float(min(hi, max(lo, value)))
-                    for value, lo, hi in zip(
-                        targets,
-                        self.mapping["minimum_degrees"],
-                        self.mapping["maximum_degrees"],
-                        strict=True,
-                    )
-                ]
-                inference = float(result["inference_seconds"])
-                if not math.isfinite(inference) or inference < 0:
-                    raise ValueError("Invalid inference timing")
-                now = time.monotonic()
-                accepted = (
-                    self.contract_ready
-                    and self.feedback is not None
-                    and self.epoch == pending["epoch"]
-                    and 0 <= now - pending["received"] <= self.feedback_timeout
-                )
-                if getattr(self, "journal", None) is not None:
-                    self.journal.submit(
-                        "action",
-                        {
-                            "id": pending["id"],
-                            "accepted": accepted,
-                            "actuator_names": names,
-                            "positions_degrees": targets,
-                        },
-                    )
-                if accepted:
-                    message = ActuatorPositionCommand()
-                    message.actuator_names, message.positions_degrees = names, targets
-                    sample = (
-                        inference * 1000,
-                        (time.monotonic() - pending["started"]) * 1000,
-                        (now - pending["received"]) * 1000,
-                    )
-                    if self.supervised:
-                        self.action_sequence += 1
-                        self.publisher.publish(
-                            PolicyAction(
-                                # Stamp at publish, not at step send: the
-                                # Pi gate's stamp-age budget must not be
-                                # spent on inference and transport time
-                                # during which the action did not exist.
-                                stamp=self.get_clock().now().to_msg(),
-                                session=self.action_session,
-                                sequence=self.action_sequence,
-                                startup_hold=self.startup_hold,
-                                command=message,
-                            )
-                        )
-                        if self.startup_hold:
-                            self.startup_sequences.add(self.action_sequence)
-                        self.gate_pending[self.action_sequence] = (
-                            sample,
-                            time.monotonic(),
-                        )
-                    else:
-                        self.publisher.publish(message)
-                        self.published += 1
-                        self.samples.append((*sample, math.nan))
-                else:
-                    self.discarded += 1
-                pending["accepted"] = accepted
-                # Release the worker's history commit as soon as the action
-                # is published locally. Waiting for the Pi gate's
-                # acknowledgement here serialized two network traversals
-                # (~20 ms each) into every step and roughly halved the
-                # control rate. The gate still decides what reaches the
-                # actuators; its verdict is counted when it arrives, in
-                # action_ack, and no longer blocks the policy.
-                self.worker.send(
-                    {"type": "ack", "id": pending["id"], "published": accepted}
-                )
+                self._handle_action(result, pending)
             elif result["type"] == "done":
-                if result["published"] != pending["accepted"]:
-                    raise RuntimeError("Policy action-history acknowledgement mismatch")
-                if not pending["action_seen"] and not result["published"]:
-                    self.discarded += 1
-                self.worker_cpu = result.get("cpu_seconds", self.worker_cpu)
-                self.worker_rss = result.get("peak_rss_kib", self.worker_rss)
-                self.pending = None
-                # Start the next step now rather than at the next timer
-                # tick: with one step in flight at a time, waiting for the
-                # 20 ms boundary would add up to a full control period of
-                # dead time between steps.
-                self.tick()
+                self._handle_done(result, pending)
             else:
                 raise RuntimeError("Unknown policy worker response")
 

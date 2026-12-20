@@ -2,7 +2,13 @@ import importlib
 from types import SimpleNamespace
 
 import pytest
-from catbot_supervisor_orin.preflight import ClockMonitor, compute_warning, verdict
+from catbot_supervisor_orin.preflight import (
+    ClockExchange,
+    ClockMonitor,
+    PreflightLimits,
+    compute_warning,
+    verdict,
+)
 
 
 @pytest.mark.parametrize(
@@ -36,12 +42,14 @@ def test_clock_status_warning_and_rejection(offset, uncertainty, warning, reject
 def test_clock_exchange_bounds_skew_in_both_directions(offset, passes):
     clock = ClockMonitor()
     clock.sent(1, 100, 10)
-    assert clock.reply(1, 100, 100.002 + offset, 100.003 + offset, 100.005, 10.005)
+    assert clock.reply(
+        ClockExchange(1, 100, 100.002 + offset, 100.003 + offset, 100.005, 10.005)
+    )
     assert clock.offset == pytest.approx(offset)
     assert clock.uncertainty == pytest.approx(0.002)
     assert bool(not clock.verdict(10.01)) == passes
     assert clock.verdict(13) == "clock exchange stale"
-    assert not clock.reply(1, 100, 100, 100, 100, 10)
+    assert not clock.reply(ClockExchange(1, 100, 100, 100, 100, 10))
 
 
 @pytest.mark.parametrize(
@@ -56,7 +64,7 @@ def test_clock_exchange_bounds_skew_in_both_directions(offset, passes):
 def test_invalid_or_delayed_clock_exchange_cannot_pass(origin, rx, tx, end, now):
     clock = ClockMonitor()
     clock.sent(1, 100, 10)
-    assert not clock.reply(1, origin, rx, tx, end, now)
+    assert not clock.reply(ClockExchange(1, origin, rx, tx, end, now))
     assert clock.verdict(now)
 
 
@@ -65,27 +73,29 @@ def test_preflight_rejects_temperature_disk_and_unknown():
     compute = SimpleNamespace(available=True, reason="no CUDA")
     clock = ClockMonitor()
     clock.sent(1, 100, 10)
-    clock.reply(1, 100, 100.001, 100.001, 100.002, 10.002)
-    assert not verdict(resources, clock, compute, 10.01, 80, 10)
-    assert verdict(None, clock, compute, 10.01, 80, 10)
+    clock.reply(ClockExchange(1, 100, 100.001, 100.001, 100.002, 10.002))
+    assert not verdict(resources, clock, compute, 10.01, PreflightLimits(80, 10))
+    assert verdict(None, clock, compute, 10.01, PreflightLimits(80, 10))
     resources["temperature_c"] = 81
-    assert "temperature" in verdict(resources, clock, compute, 10.01, 80, 10)
+    assert "temperature" in verdict(
+        resources, clock, compute, 10.01, PreflightLimits(80, 10)
+    )
     resources["temperature_c"] = 50
-    assert "disk" in verdict(resources, clock, compute, 10.01, 80, 101)
+    assert "disk" in verdict(resources, clock, compute, 10.01, PreflightLimits(80, 101))
     compute.available = False
-    assert not verdict(resources, clock, compute, 10.01, 80, 10)
+    assert not verdict(resources, clock, compute, 10.01, PreflightLimits(80, 10))
     assert "CUDA" in compute_warning(resources, compute)
     resources["errors"] = ["cpu/memory: unavailable"]
-    assert not verdict(resources, clock, compute, 10.01, 80, 10)
+    assert not verdict(resources, clock, compute, 10.01, PreflightLimits(80, 10))
     assert "cpu/memory" in compute_warning(resources, compute)
     resources["errors"] = ["disk: unavailable"]
-    assert "disk" in verdict(resources, clock, compute, 10.01, 80, 10)
+    assert "disk" in verdict(resources, clock, compute, 10.01, PreflightLimits(80, 10))
 
 
 def _lifecycle(**overrides):
-    policy_lifecycle = importlib.import_module(
-        "catbot_supervisor_orin.preflight"
-    ).policy_lifecycle
+    preflight = importlib.import_module("catbot_supervisor_orin.preflight")
+    policy_lifecycle = preflight.policy_lifecycle
+    policy_lifecycle_facts = preflight.PolicyLifecycleFacts
 
     state = {
         "present": True,
@@ -100,7 +110,7 @@ def _lifecycle(**overrides):
         "timeout": 0.25,
     }
     state.update(overrides)
-    return policy_lifecycle(**state)
+    return policy_lifecycle(policy_lifecycle_facts(**state))
 
 
 def test_policy_stopped_is_standby_and_failed_surfaces_the_error():
@@ -108,7 +118,7 @@ def test_policy_stopped_is_standby_and_failed_surfaces_the_error():
     assert stopped["state"] == "stopped"
     assert not stopped["active"]
     assert not stopped["present"]
-    assert stopped["fault"] == ""
+    assert len(stopped["fault"]) == 0
 
     failed = _lifecycle(present=False, error="job exited (1)", started_at=None)
     assert failed["state"] == "failed"
@@ -122,7 +132,7 @@ def test_policy_starting_is_not_active_and_not_degraded_within_grace():
     assert starting["state"] == "starting"
     assert starting["present"]
     assert not starting["active"]
-    assert starting["fault"] == ""
+    assert len(starting["fault"]) == 0
 
 
 def test_policy_starting_past_ready_grace_is_degraded_not_ready():
@@ -137,7 +147,7 @@ def test_policy_awaiting_first_action_within_grace_is_not_degraded():
     assert awaiting["state"] == "awaiting_action"
     assert awaiting["present"]
     assert not awaiting["active"]
-    assert awaiting["fault"] == ""
+    assert len(awaiting["fault"]) == 0
 
 
 def test_policy_awaiting_first_action_past_grace_reports_stream_unavailable():
@@ -152,7 +162,7 @@ def test_policy_active_requires_ready_and_a_fresh_action_stream():
     assert active["state"] == "active"
     assert active["active"]
     assert active["present"]
-    assert active["fault"] == ""
+    assert len(active["fault"]) == 0
 
 
 def test_policy_established_stream_going_stale_is_degraded_as_before():
@@ -166,7 +176,7 @@ def test_policy_stopping_is_neither_active_nor_degraded():
     assert stopping["state"] == "stopping"
     assert stopping["present"]
     assert not stopping["active"]
-    assert stopping["fault"] == ""
+    assert len(stopping["fault"]) == 0
 
 
 def test_policy_stopping_after_a_crash_keeps_the_error_visible():
@@ -181,7 +191,7 @@ def test_policy_pending_restart_counts_as_present_but_not_active():
     assert restarting["state"] == "starting"
     assert restarting["present"]
     assert not restarting["active"]
-    assert restarting["fault"] == ""
+    assert len(restarting["fault"]) == 0
 
 
 def test_pi_lease_boot_grace():
@@ -211,7 +221,7 @@ def test_wait_out_refusal_returns_as_soon_as_the_probe_clears():
         clock=lambda: clock["now"],
         sleep=lambda seconds: clock.__setitem__("now", clock["now"] + seconds),
     )
-    assert result == ""
+    assert len(result) == 0
     assert clock["now"] == pytest.approx(0.1)
 
 
@@ -342,13 +352,13 @@ def test_pi_absence_has_actionable_reason_and_recovery(received, now, state):
         assert "powered off" in status["reason"]
         assert "motion remain blocked" in status["reason"]
     else:
-        assert status["reason"] == ""
+        assert len(status["reason"]) == 0
 
 
 def _auto_start_reason(**overrides):
-    recording_auto_start_reason = importlib.import_module(
-        "catbot_supervisor_orin.preflight"
-    ).recording_auto_start_reason
+    preflight = importlib.import_module("catbot_supervisor_orin.preflight")
+    recording_auto_start_reason = preflight.recording_auto_start_reason
+    recording_auto_start_facts = preflight.RecordingAutoStartFacts
 
     state = {
         "enabled": True,
@@ -361,11 +371,11 @@ def _auto_start_reason(**overrides):
         "attempt_age": 60.0,
     }
     state.update(overrides)
-    return recording_auto_start_reason(**state)
+    return recording_auto_start_reason(recording_auto_start_facts(**state))
 
 
 def test_recording_auto_start_runs_with_a_healthy_policy():
-    assert _auto_start_reason() == ""
+    assert len(_auto_start_reason()) == 0
 
 
 @pytest.mark.parametrize(
@@ -386,8 +396,8 @@ def test_recording_auto_start_refusals(overrides, fragment):
 
 
 def test_recording_auto_start_attempt_interval_boundary():
-    assert _auto_start_reason(attempt_age=10.0) == ""
-    assert _auto_start_reason(attempt_age=5.0, interval=5.0) == ""
+    assert len(_auto_start_reason(attempt_age=10.0)) == 0
+    assert len(_auto_start_reason(attempt_age=5.0, interval=5.0)) == 0
 
 
 def test_recording_auto_start_is_the_supervisor_default():

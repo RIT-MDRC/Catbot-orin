@@ -4,7 +4,7 @@ import json
 import sys
 from pathlib import Path
 
-report = json.loads(Path(sys.argv[1]).read_text())["files"]
+report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))["files"]
 for requirement in sys.argv[2:]:
     suffix, floor = requirement.rsplit("=", 1)
     matches = [

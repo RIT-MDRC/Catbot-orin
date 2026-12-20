@@ -34,7 +34,9 @@ for package in (
 
 from catbot_supervisor.core import ActionGate, Limits, Mode
 from catbot_supervisor_orin.preflight import (
+    ClockExchange,
     ClockMonitor,
+    PolicyLifecycleFacts,
     pi_link_status,
     policy_lifecycle,
 )
@@ -110,16 +112,18 @@ def gate_heartbeat():
 def lifecycle():
     def loop():
         policy_lifecycle(
-            present=True,
-            stopping=False,
-            pending=False,
-            error="",
-            ready=True,
-            action_at=10.0,
-            started_at=9.0,
-            ready_at=9.5,
-            now=10.1,
-            timeout=0.5,
+            PolicyLifecycleFacts(
+                present=True,
+                stopping=False,
+                pending=False,
+                error="",
+                ready=True,
+                action_at=10.0,
+                started_at=9.0,
+                ready_at=9.5,
+                now=10.1,
+                timeout=0.5,
+            )
         )
 
     return loop
@@ -132,7 +136,7 @@ def link_status():
 def clock_status():
     monitor = ClockMonitor()
     monitor.sent(1, 100.0, 10.0)
-    monitor.reply(1, 100.0, 100.01, 100.02, 100.03, 10.01)
+    monitor.reply(ClockExchange(1, 100.0, 100.01, 100.02, 100.03, 10.01))
 
     def loop():
         monitor.verdict(10.02)

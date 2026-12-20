@@ -325,11 +325,15 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
         assert status["version"] == 1
         assert status["policy"]["ready"]
         assert status["ground"]["state"] == "error"
-        assert status["ground"]["confidence_percent"] == 12.0
-        assert status["ground"]["correction_cm"] == -4.0
+        assert status["ground"]["confidence_percent"] == pytest.approx(
+            12.0, rel=0, abs=0
+        )
+        assert status["ground"]["correction_cm"] == pytest.approx(-4.0, rel=0, abs=0)
         until(lambda: ground_reports and ground_reports[-1].state == "error")
-        assert ground_reports[-1].confidence_percent == 12.0
-        assert ground_reports[-1].correction_cm == -4.0
+        assert ground_reports[-1].confidence_percent == pytest.approx(
+            12.0, rel=0, abs=0
+        )
+        assert ground_reports[-1].correction_cm == pytest.approx(-4.0, rel=0, abs=0)
         assert ground_reports[-1].error == "Floor view obstructed"
         assert status["policy"]["verified"]
         assert status["policy"]["bundle_id"] == fixture["metadata"]["policy_sha256"]
@@ -354,7 +358,8 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
         until(lambda: pi.gate.mode == Mode.IDLE)
         call(RunScript, "/rpi/supervisor/script", RunScript.Request(name="home_robot"))
         until(lambda: pi.runner.prompt is not None, timeout=60)
-        assert positions["flf"] == positions["frf"] == 30.0
+        assert positions["flf"] == pytest.approx(30.0, rel=0, abs=0)
+        assert positions["frf"] == pytest.approx(30.0, rel=0, abs=0)
         assert [
             ns for op, state, ns in operations if op == "state" and state == 11
         ] == [["flk", "frk", "blk", "brk", "flf", "frf", "blf", "brf"]]
@@ -379,7 +384,9 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
         # Rejected starts do not automatically retry; the next operator start rechecks.
         previous_angle = positions["flf"]
         positions["flf"] = 100.0
-        until(lambda: orin.pi_positions.get("flf") == 100.0)
+        until(
+            lambda: orin.pi_positions.get("flf") == pytest.approx(100.0, rel=0, abs=0)
+        )
         rejected = call(
             Trigger, "/rpi/supervisor/run", Trigger.Request(), expected_success=False
         )
@@ -702,7 +709,7 @@ def test_local_homing_without_orin_or_policy():
             RunScript.Request(name="move_check"), RunScript.Response()
         ).success
         until(lambda: pi.runner.prompt is not None)
-        assert positions["flf"] == 12.0
+        assert positions["flf"] == pytest.approx(12.0, rel=0, abs=0)
         assert states["flf"] == 8
         assert all(states[name] == 1 for name in names if name != "flf")
         assert not any(op == "state" and state == 8 for op, state, ns in operations)
@@ -762,8 +769,10 @@ def test_local_homing_without_orin_or_policy():
             ["fla", "fra"],
         ]
         assert all(state == 8 for state in states.values())
-        assert positions[names[-1]] == 7.0
-        assert all(positions[name] == 0.0 for name in names[:-1])
+        assert positions[names[-1]] == pytest.approx(7.0, rel=0, abs=0)
+        assert all(
+            positions[name] == pytest.approx(0.0, rel=0, abs=0) for name in names[:-1]
+        )
         assert zero_moves == [dict.fromkeys(names, 0.0)]
         for _ in range(20):
             executor.spin_once(timeout_sec=0.01)
@@ -775,7 +784,10 @@ def test_local_homing_without_orin_or_policy():
             -1
         ] == ["fla", "fra"]
         assert all(state == 8 for state in states.values())
-        assert all(position == 0.0 for position in positions.values())
+        assert all(
+            position == pytest.approx(0.0, rel=0, abs=0)
+            for position in positions.values()
+        )
         assert not pi.jobs.service_is_ready()
         # A single actuator fault holds every other healthy axis, with no peer.
         faults["bra"] = 256
@@ -836,7 +848,8 @@ def test_local_homing_without_orin_or_policy():
         operations.clear()
         script()
         until(lambda: pi.runner.prompt is not None, timeout=60)
-        assert positions["flf"] == positions["frf"] == 30.0
+        assert positions["flf"] == pytest.approx(30.0, rel=0, abs=0)
+        assert positions["frf"] == pytest.approx(30.0, rel=0, abs=0)
         assert not any(
             op == "state" and state == 11 and ns == ["fla"]
             for op, state, ns in operations
@@ -1023,7 +1036,7 @@ def test_cpu_health_warning_is_advisory_and_rate_limited(monkeypatch):
     assert "headroom low" in logger.warning.call_args.args[0]
     health_reason = importlib.import_module("catbot_supervisor.health").health_reason
 
-    assert health_reason(recorded[-1]) == ""
+    assert len(health_reason(recorded[-1])) == 0
     clock[0] = 101.0
     RpiSupervisor.sample_health(node)
     assert logger.warning.call_count == 1
@@ -1810,7 +1823,7 @@ def test_pi_launch_passes_profile_to_foundation_and_uses_its_axis_order(monkeypa
     foundation, supervisor = module.nodes(context)
     parameters = foundation["parameters"][0]
     assert parameters["robot_description"].evaluate(context) == description
-    assert parameters["hardware_config_file"] == ""
+    assert len(parameters["hardware_config_file"]) == 0
     parameters = supervisor["parameters"][0]
     assert parameters["actuator_names"] == to_mapping(profile)["actuator_names"]
     assert parameters["actuator_axis_ids"] == [

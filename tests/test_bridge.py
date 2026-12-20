@@ -298,7 +298,7 @@ def test_operator_command_timeout_drops_stale_command(node, clock):
     node.operator_command_timeout = 0.5
     message = Message(linear=Message(x=0.5, y=0.2), angular=Message(z=0.1))
     node.velocity(message)
-    assert node.command_received == 100.0
+    assert node.command_received == pytest.approx(100.0, rel=0, abs=0)
     clock["value"] = 100.4
     node.publish_operator_cmd()
     assert published_command(node) == [0.5, 0.2, 0.1]
@@ -317,7 +317,7 @@ def test_operator_command_timeout_drops_stale_command(node, clock):
     assert published_command(node) == [0, 0, 0]
     # A genuinely new message restores forwarding.
     node.velocity(message)
-    assert node.command_received == 105.0
+    assert node.command_received == pytest.approx(105.0, rel=0, abs=0)
     node.publish_operator_cmd()
     assert published_command(node) == [0.5, 0.2, 0.1]
 
@@ -410,7 +410,7 @@ def test_hardware_drops_stale_sample(node):
     node.feedback_pub.publish.assert_not_called()
     node.latest({"feedback": GOLDEN["feedback"], "sample_time": 99.9})
     node.publish()
-    assert node.last_feedback == 99.9
+    assert node.last_feedback == pytest.approx(99.9, rel=0, abs=0)
     node.state_pub.publish.assert_not_called()
 
 
@@ -495,7 +495,7 @@ def test_worker_loop(node, backend, targets):
         assert request["targets"] == node.targets
         assert node.sim_steps == 1
     if backend == "hardware":
-        assert payload["sample_time"] == 99.9
+        assert payload["sample_time"] == pytest.approx(99.9, rel=0, abs=0)
         assert node.request_started is None
 
 

@@ -185,8 +185,8 @@ def test_launch_applies_overrides_and_routes_workers(
         for call in declarations.call_args_list[1:]
     }
     # Pi overrides declare unset; Pi defaults are not vendored here.
-    assert defaults["rpi_heartbeat_timeout_seconds"] == ""
-    assert defaults["rpi_encoder_timeout_seconds"] == ""
+    assert len(defaults["rpi_heartbeat_timeout_seconds"]) == 0
+    assert len(defaults["rpi_encoder_timeout_seconds"]) == 0
     # Execute the deferred callback, checking the wiring in every scenario.
     (tmp_path / "config.json").write_text("{}")
     raw = {
@@ -259,9 +259,9 @@ def test_launch_applies_overrides_and_routes_workers(
     assert bridge["backend"] == (
         "hardware" if scenario.startswith("physical") else "simulation"
     )
-    assert bridge["worker_timeout"] == 7.5
-    assert bridge["command_timeout_seconds"] == 0.9
-    assert bridge["camera_ground_height"] == 0.28
+    assert bridge["worker_timeout"] == pytest.approx(7.5, rel=0, abs=0)
+    assert bridge["command_timeout_seconds"] == pytest.approx(0.9, rel=0, abs=0)
+    assert bridge["camera_ground_height"] == pytest.approx(0.28, rel=0, abs=0)
     assert bridge["camera_height_frame"] == "front_center"
     assert bridge["body_to_camera_xyz"] == expected_xyz
     assert bridge["estimate_contacts"] is True
@@ -293,17 +293,17 @@ def test_launch_applies_overrides_and_routes_workers(
     assert owner["prefix"] == "/test/python3"
     policy = owner["parameters"][0]
     assert policy["policy_bundle"] == "/test workspace/bundle"
-    assert policy["feedback_timeout"] == 0.6
-    assert policy["policy_startup_timeout"] == 17.5
+    assert policy["feedback_timeout"] == pytest.approx(0.6, rel=0, abs=0)
+    assert policy["policy_startup_timeout"] == pytest.approx(17.5, rel=0, abs=0)
     # The policy command timeout comes from policy_command_timeout,
     # not the bridge's shared command_timeout setting (0.4 here).
-    assert policy["command_timeout"] == 0.7
+    assert policy["command_timeout"] == pytest.approx(0.7, rel=0, abs=0)
     assert policy["simulation_mode"] is scenario.startswith("simulation")
     assert policy["scenario"] == scenario
     if scenario == "physical_orin":
         assert "supervised_actions" not in policy
     else:
-        assert policy["action_timeout"] == 0.4
+        assert policy["action_timeout"] == pytest.approx(0.4, rel=0, abs=0)
         assert bridge["managed_policy"] is True
     processes = modules["launch.actions"]["ExecuteProcess"].call_args_list
     if scenario == "physical_orin" and start_pi:

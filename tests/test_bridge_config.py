@@ -62,7 +62,9 @@ def test_configuration_preserves_settings(parameters, backend):
         0.9,
         45.0,
     )
-    assert config.mapping == json.loads(Path(parameters["mapping_file"]).read_text())
+    assert config.mapping == json.loads(
+        Path(parameters["mapping_file"]).read_text(encoding="utf-8")
+    )
     assert (config.environment, config.sync, config.device, config.uv) == (
         "/env",
         False,
@@ -103,9 +105,9 @@ def test_uninitialized_repository(parameters, missing):
 
 def test_invalid_mapping(parameters):
     mapping_file = Path(parameters["mapping_file"])
-    mapping = json.loads(mapping_file.read_text())
+    mapping = json.loads(mapping_file.read_text(encoding="utf-8"))
     mapping["signs"] = [0] * 12
-    mapping_file.write_text(json.dumps(mapping))
+    mapping_file.write_text(json.dumps(mapping), encoding="utf-8")
     with pytest.raises(ValueError, match="Mapping signs"):
         BridgeConfig.from_parameters(parameters.get)
 
