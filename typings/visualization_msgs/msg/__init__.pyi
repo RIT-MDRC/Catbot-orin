@@ -1,5 +1,7 @@
 """Type declarations for ``visualization_msgs.msg``."""
 
+from typing import Final
+
 from geometry_msgs.msg import Point, Pose, Vector3
 from std_msgs.msg import Header
 
@@ -11,6 +13,11 @@ class ColorRGBA:
     def __init__(self, **kwargs: object) -> None: ...
 
 class Marker:
+    ADD: Final[int]
+    DELETEALL: Final[int]
+    CUBE: Final[int]
+    SPHERE: Final[int]
+    CYLINDER: Final[int]
     header: Header
     ns: str
     id: int
@@ -21,6 +28,7 @@ class Marker:
     color: ColorRGBA
     points: list[Point]
     text: str
+    frame_locked: bool
     def __init__(self, **kwargs: object) -> None: ...
 
 class MarkerArray:

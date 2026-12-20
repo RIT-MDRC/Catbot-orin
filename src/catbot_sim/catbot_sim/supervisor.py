@@ -9,6 +9,7 @@ import math
 import sys
 import time
 import uuid
+from typing import Protocol
 
 import rclpy
 from catbot_policy.configuration import POLICY_DEFAULTS
@@ -31,6 +32,13 @@ from catbot_interfaces.srv import GetSupervisorStatus, SupervisorJob
 from catbot_sim.mapping import apply_positions
 
 SHA256_HEX_LENGTH = 64
+
+
+class SuccessResponse(Protocol):
+    """Service response carrying success/message (Trigger, SupervisorJob)."""
+
+    success: bool
+    message: str
 
 
 class SimulationSupervisor(Node):
@@ -57,7 +65,8 @@ class SimulationSupervisor(Node):
         self.parameters = parameters
         self.session = ""
         self.sequence = 0
-        self.action_at = self.started_at = None
+        self.action_at: float | None = None
+        self.started_at: float | None = None
         self.physics_ready = False
         self.ready = self.verified = False
         self.bundle_id = ""
@@ -147,7 +156,7 @@ class SimulationSupervisor(Node):
         self.fault_reason = reason
         self.mode, self.reason = "fault", reason
 
-    def readiness(self, message: object) -> None:
+    def readiness(self, message: PolicyReady) -> None:
         if message.session != self.session or not self.jobs.running("policy"):
             return
         self.verified = bool(
@@ -163,7 +172,7 @@ class SimulationSupervisor(Node):
         ):
             self.fault(message.detail or "Policy bundle not verified")
 
-    def action(self, message: object) -> None:
+    def action(self, message: PolicyAction) -> None:
         if (
             message.session != self.session
             or message.sequence <= self.sequence
@@ -220,7 +229,9 @@ class SimulationSupervisor(Node):
             self.start_policy(restart=operation == "restart")
         response.success, response.message = True, self.reason
 
-    def job(self, request: object, response: object) -> object:
+    def job(
+        self, request: SupervisorJob.Request, response: SupervisorJob.Response
+    ) -> SupervisorJob.Response:
         # Request validation is not a fault: a wrong job name or operation
         # is refused without latching fault_reason, matching the physical
         # Orin supervisor. Only operational failures below latch a fault.
@@ -244,7 +255,9 @@ class SimulationSupervisor(Node):
             response.success, response.message = False, str(error)
         return response
 
-    def run(self, request: object, response: object) -> object:
+    def run(
+        self, request: Trigger.Request, response: Trigger.Response
+    ) -> Trigger.Response:
         try:
             if self.mode != "running":
                 self.start_policy(restart=True)
@@ -258,13 +271,17 @@ class SimulationSupervisor(Node):
             response.success, response.message = False, str(error)
         return response
 
-    def idle(self, request: object, response: object) -> object:
+    def idle(
+        self, request: Trigger.Request, response: Trigger.Response
+    ) -> Trigger.Response:
         if not self.fault_reason:
             self.mode, self.reason = "holding", "Paused; holding last targets"
         response.success, response.message = True, self.reason
         return response
 
-    def policy_stop(self, request: object, response: object) -> object:
+    def policy_stop(
+        self, request: Trigger.Request, response: SuccessResponse
+    ) -> SuccessResponse:
         try:
             self.stop_policy()
             if self.fault_reason:
@@ -275,12 +292,16 @@ class SimulationSupervisor(Node):
             response.success, response.message = False, str(error)
         return response
 
-    def emergency(self, request: object, response: object) -> object:
+    def emergency(
+        self, request: Trigger.Request, response: Trigger.Response
+    ) -> Trigger.Response:
         self.fault("Simulation emergency hold; recover before enabling")
         response.success, response.message = True, self.reason
         return response
 
-    def recover(self, request: object, response: object) -> object:
+    def recover(
+        self, request: Trigger.Request, response: SuccessResponse
+    ) -> SuccessResponse:
         response = self.policy_stop(request, response)
         if response.success:
             self.fault_reason = ""
@@ -289,7 +310,7 @@ class SimulationSupervisor(Node):
             response.message = self.reason
         return response
 
-    def physics_initialized(self, message: object) -> None:
+    def physics_initialized(self, message: String) -> None:
         if message.data == "ready" and not self.physics_ready:
             self.physics_ready = True
             # The first physics step may compile kernels; begin the normal
@@ -303,13 +324,20 @@ class SimulationSupervisor(Node):
         error = self.jobs.errors.get("policy")
         if error:
             self.fault(error)
-        if self.mode == "starting" and now - self.started_at > self.startup_timeout:
+        if (
+            self.mode == "starting"
+            and self.started_at is not None
+            and now - self.started_at > self.startup_timeout
+        ):
             self.fault("Policy startup timed out")
         if self.mode == "running":
             if self.physics_ready:
                 if self.action_at is None or now - self.action_at > self.timeout:
                     self.fault("Policy actions timed out")
-            elif now - self.started_at > self.startup_timeout:
+            elif (
+                self.started_at is not None
+                and now - self.started_at > self.startup_timeout
+            ):
                 self.fault("Initial physics step timed out")
         self.heartbeat.publish(
             OrinHeartbeat(
@@ -353,7 +381,11 @@ class SimulationSupervisor(Node):
             )
         )
 
-    def get_status(self, request: object, response: object) -> object:
+    def get_status(
+        self,
+        request: GetSupervisorStatus.Request,
+        response: GetSupervisorStatus.Response,
+    ) -> GetSupervisorStatus.Response:
         try:
             jobs = self.jobs.status(request.name)
             response.status_json = json.dumps(
@@ -376,12 +408,12 @@ class SimulationSupervisor(Node):
             response.success, response.message = False, str(error)
         return response
 
-    def destroy_node(self) -> object:
+    def destroy_node(self) -> bool:
         self.jobs.close()
         return super().destroy_node()
 
 
-def main(args: object = None) -> None:
+def main(args: list[str] | None = None) -> None:
     rclpy.init(args=args)
     node = None
     try:

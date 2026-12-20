@@ -29,6 +29,23 @@ class MountEstimate(TypedDict):
     retained: list[str]
 
 
+class CalibrationRecord(MountEstimate, total=False):
+    """Mount estimate plus collection quality and provenance."""
+
+    inlier_fraction: float
+    rms_m: float
+    height_source: str
+    measured_point_height_m: float | None
+    depth_camera_height_m: float
+    camera_height_m: float
+    body_height_m: float
+    ground_height_offset_at_capture: float
+    samples: int
+    captured_at: str
+    assumptions: str
+    world_frame: str
+
+
 class CalibrationParameters(TypedDict):
     """Saved mount parameters."""
 
@@ -249,7 +266,7 @@ def estimate_mount(
 def measured_plane_offset(
     normal: Sequence[float] | np.ndarray,
     world_rotation: np.ndarray,
-    measured_point: Sequence[float],
+    measured_point: Sequence[float] | np.ndarray,
     height: float,
 ) -> float:
     """Convert a measured point's vertical floor clearance to camera-link plane D."""
@@ -362,7 +379,9 @@ def load_calibration(
     }
 
 
-def save_calibration(path: Path, result: MountEstimate, model_xml: str) -> None:
+def save_calibration(
+    path: Path | str, result: CalibrationRecord, model_xml: str
+) -> None:
     """Atomically save mount parameters only.
 
     World ground height is session-specific.

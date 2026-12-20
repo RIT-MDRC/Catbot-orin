@@ -7,6 +7,7 @@ import queue
 import subprocess
 import threading
 import time
+from typing import IO, cast
 
 import rclpy
 from catbot_policy.mapping import joint_to_actuator_degrees
@@ -24,18 +25,18 @@ from catbot_interfaces.msg import (
     BodyKinematicState,
     PolicyFeedback,
 )
-from catbot_sim.config import BridgeConfig
+from catbot_sim.config import BridgeConfig, MappingData, ParameterReader
 from catbot_sim.mapping import apply_positions
 from catbot_sim.physical import PhysicalInputs
-from catbot_sim.visualization import ScenePublisher
+from catbot_sim.visualization import BodyPose, Scene, ScenePublisher
 from catbot_sim.worker_process import WorkerProcess
 
 
 class Bridge(WorkerProcess, Node):
-    def _apply_config(self, config: BridgeConfig, param: object) -> None:
+    def _apply_config(self, config: BridgeConfig, param: ParameterReader) -> None:
         self.backend = config.backend
         self.managed_policy = bool(param("managed_policy", False))
-        self.mapping = config.mapping
+        self.mapping = cast("MappingData", config.mapping)
         self.names = self.mapping["actuator_names"]
         self.name_indices = {name: i for i, name in enumerate(self.names)}
         self.worker_timeout = config.worker_timeout
@@ -84,19 +85,20 @@ class Bridge(WorkerProcess, Node):
 
     def _init_state(self) -> None:
         self.command = [0.0] * 3
-        self.command_received = None
+        self.command_received: float | None = None
         self.operator_cmd_overridden = False
         self.effective_command_pub = (
             self.create_publisher(Twist, "/policy/effective_cmd_vel", 1)
             if self.backend == "hardware"
             else None
         )
-        self.targets = None
-        self.received = None
-        self.messages = queue.Queue(maxsize=1)
+        self.targets: list[float] | None = None
+        self.received: float | None = None
+        self.messages: queue.Queue[dict[str, object]] = queue.Queue(maxsize=1)
         self.feedback_overwritten = 0
-        self.errors = queue.Queue()
-        self.request_started = None
+        self.errors: queue.Queue[Exception] = queue.Queue()
+        self.request_started: float | None = None
+        self.contract_sent = False
         self.stopping = threading.Event()
         self.lock = threading.Lock()
 
@@ -150,7 +152,9 @@ class Bridge(WorkerProcess, Node):
             PhysicalInputs(
                 self,
                 self.mapping,
-                sensors=config.description["sensors"] if config.description else None,
+                sensors=cast("dict[str, object]", config.description["sensors"])
+                if config.description
+                else None,
                 command_override=self.set_ground_override,
             )
             if self.backend == "hardware"
@@ -167,9 +171,9 @@ class Bridge(WorkerProcess, Node):
         if self.backend == "hardware":
             self.create_timer(0.05, self.publish_operator_cmd)
         self.visualization = ScenePublisher(self, prefix="robot")
-        self.visual_scene = None
-        self.visual_poses = None
-        self.last_visual_sample = None
+        self.visual_scene: Scene | None = None
+        self.visual_poses: list[BodyPose] | None = None
+        self.last_visual_sample: float | None = None
         self.create_timer(1 / self.visualization_rate, self.publish_visualization)
 
     def __init__(self) -> None:
@@ -178,8 +182,9 @@ class Bridge(WorkerProcess, Node):
         def param(name: str, default: object) -> object:
             return self.declare_parameter(name, default).value
 
-        config = BridgeConfig.from_parameters(param)
-        self._apply_config(config, param)
+        read_param = cast("ParameterReader", param)
+        config = BridgeConfig.from_parameters(read_param)
+        self._apply_config(config, read_param)
         spec = self._worker_spec(config)
         self._init_state()
         self._init_ros_interfaces(config)
@@ -194,7 +199,7 @@ class Bridge(WorkerProcess, Node):
         )
         self.thread = threading.Thread(target=self.run_worker, daemon=True)
         self.started = time.monotonic()
-        self.last_feedback = None
+        self.last_feedback: float | None = None
         self.sim_steps = 0
         self.simulation_started = False
         self.sim_elapsed = 0.0
@@ -204,7 +209,7 @@ class Bridge(WorkerProcess, Node):
         self.create_timer(0.002, self.publish)
         self.thread.start()
 
-    def position(self, message: object) -> None:
+    def position(self, message: ActuatorPositionCommand) -> None:
         names, values = list(message.actuator_names), list(message.positions_degrees)
         if not names or len(names) != len(values) or len(set(names)) != len(names):
             raise ValueError("Malformed actuator command")
@@ -217,14 +222,14 @@ class Bridge(WorkerProcess, Node):
             )
             self.targets, self.received = targets, time.monotonic()
 
-    def hardware_description(self, message: object) -> None:
+    def hardware_description(self, message: String) -> None:
         self.hardware_profile_ready = message.data == self.robot_profile_sha256
         if not self.hardware_profile_ready:
             self.get_logger().error(
                 "Pi and Orin robot profiles differ; feedback is blocked"
             )
 
-    def velocity(self, message: object) -> None:
+    def velocity(self, message: Twist) -> None:
         values = [message.linear.x, message.linear.y, message.angular.z]
         if not all(math.isfinite(v) for v in values):
             raise ValueError("Non-finite velocity command")
@@ -244,7 +249,8 @@ class Bridge(WorkerProcess, Node):
     def publish_operator_cmd_locked(self) -> None:
         message = Twist()
         message.linear.x, message.linear.y, message.angular.z = self.command
-        self.effective_command_pub.publish(message)
+        if self.effective_command_pub is not None:
+            self.effective_command_pub.publish(message)
 
     def publish_operator_cmd(self) -> None:
         with self.lock:
@@ -259,24 +265,28 @@ class Bridge(WorkerProcess, Node):
                 self.command = [0.0] * 3
             self.publish_operator_cmd_locked()
 
-    def latest(self, payload: dict) -> None:
+    def latest(self, payload: dict[str, object]) -> None:
         # Keep visualization independently: physics feedback uses a latest-only queue.
         with self.lock:
             if "scene" in payload:
-                self.visual_scene = payload["scene"]
+                self.visual_scene = cast("Scene", payload["scene"])
             if "poses" in payload and (
                 self.backend == "simulation" or "contract" not in payload
             ):
-                self.visual_poses = payload["poses"]
+                self.visual_poses = cast("list[BodyPose]", payload["poses"])
         with contextlib.suppress(queue.Empty):
             self.messages.get_nowait()
             self.feedback_overwritten = getattr(self, "feedback_overwritten", 0) + 1
         self.messages.put_nowait(payload)
 
     def publish_visualization(self) -> None:
-        if self.backend == "hardware" and (
-            self.last_visual_sample is None
-            or time.monotonic() - self.last_visual_sample > self.physical.timeout
+        if (
+            self.backend == "hardware"
+            and self.physical is not None
+            and (
+                self.last_visual_sample is None
+                or time.monotonic() - self.last_visual_sample > self.physical.timeout
+            )
         ):
             return
         with self.lock:
@@ -284,12 +294,12 @@ class Bridge(WorkerProcess, Node):
         if scene is not None and poses is not None:
             self.visualization.publish(scene, poses)
 
-    def _validate_worker_contract(self, first: dict) -> float:
+    def _validate_worker_contract(self, first: dict[str, object]) -> float:
         if "scene" not in first or "poses" not in first:
             raise ValueError(
                 "Update the rollout submodule: worker lacks visualization data"
             )
-        contract = first["contract"]
+        contract = cast("dict[str, object]", first["contract"])
         if (
             self.robot_profile_sha256
             and contract.get("robot_profile_sha256") != self.robot_profile_sha256
@@ -308,7 +318,8 @@ class Bridge(WorkerProcess, Node):
             raise ValueError("Rollout model configuration mismatch")
         contract["mapping"] = self.mapping
         self.contract = contract
-        dt = float(contract["policy_contract"]["control_timestep"])
+        policy_contract = cast("dict[str, object]", contract["policy_contract"])
+        dt = float(cast("float", policy_contract["control_timestep"]))
         if not math.isfinite(dt) or dt <= 0:
             raise ValueError("Invalid simulation timestep")
         return dt
@@ -317,38 +328,42 @@ class Bridge(WorkerProcess, Node):
         if not self.managed_policy and time.monotonic() - received > self.timeout:
             raise RuntimeError("Policy commands timed out; restart the entire launch")
 
-    def _hardware_step(self, command: list) -> None:
+    def _hardware_step(self, command: list[float]) -> None:
         request = (
-            self.physical.snapshot(command) if self.hardware_profile_ready else None
+            cast("PhysicalInputs", self.physical).snapshot(command)
+            if self.hardware_profile_ready
+            else None
         )
         if request is not None:
             with self.lock:
                 request["command"] = list(self.command)
             preview_only = request.pop("preview_only", False)
             self.request_started = time.monotonic()
-            self.process.stdin.write(json.dumps(request, allow_nan=False) + "\n")
-            self.process.stdin.flush()
+            stdin = cast("IO[str]", self.process.stdin)
+            stdin.write(json.dumps(request, allow_nan=False) + "\n")
+            stdin.flush()
             response = self.read_worker()
             response["sample_time"] = request["sample_time"]
             if preview_only:
                 with self.lock:
                     if "poses" in response:
-                        self.visual_poses = response["poses"]
-                        self.last_visual_sample = request["sample_time"]
+                        self.visual_poses = cast("list[BodyPose]", response["poses"])
+                        self.last_visual_sample = cast("float", request["sample_time"])
             else:
                 with self.lock:
-                    self.last_visual_sample = request["sample_time"]
+                    self.last_visual_sample = cast("float", request["sample_time"])
                 self.latest(response)
             self.request_started = None
 
     def _simulation_step(
-        self, targets: list, received: float, command: object, dt: float
+        self, targets: list[float], received: float, command: list[float], dt: float
     ) -> None:
         self._require_fresh_commands(received)
         request = {"version": 1, "targets": targets, "command": command}
         self.request_started = time.monotonic()
-        self.process.stdin.write(json.dumps(request, allow_nan=False) + "\n")
-        self.process.stdin.flush()
+        stdin = cast("IO[str]", self.process.stdin)
+        stdin.write(json.dumps(request, allow_nan=False) + "\n")
+        stdin.flush()
         response = self.read_worker()
         self.request_started = None
         response["physics_step"] = True
@@ -364,7 +379,7 @@ class Bridge(WorkerProcess, Node):
             self.latest(first)
         else:
             with self.lock:
-                self.visual_scene = first["scene"]
+                self.visual_scene = cast("Scene", first["scene"])
         deadline = time.monotonic()
         while not self.stopping.wait(max(0, deadline - time.monotonic())):
             with self.lock:
@@ -379,7 +394,7 @@ class Bridge(WorkerProcess, Node):
                 # Keep the initial pose until the policy starts responding.
                 self.latest({"feedback": first["feedback"]})
             else:
-                self._simulation_step(targets, received, command, dt)
+                self._simulation_step(targets, cast("float", received), command, dt)
             # No catch-up bursts if simulation is slower than real time.
             deadline = max(deadline + dt, time.monotonic())
 
@@ -478,12 +493,12 @@ class Bridge(WorkerProcess, Node):
             payload = self.messages.get_nowait()
         except queue.Empty:
             return
-        sample_time = payload.get("sample_time", now)
+        sample_time = cast("float", payload.get("sample_time", now))
         if self.physical and now - sample_time > self.physical.timeout:
             return
         message = PolicyFeedback()
         message.stamp = self.get_clock().now().to_msg()
-        for name, value in payload["feedback"].items():
+        for name, value in cast("dict[str, object]", payload["feedback"]).items():
             setattr(message, name, value)
         self.feedback_pub.publish(message)
         if self.backend == "simulation":
@@ -522,7 +537,7 @@ class Bridge(WorkerProcess, Node):
                 self.physical.close()
 
 
-def main(args: object = None) -> None:
+def main(args: list[str] | None = None) -> None:
     rclpy.init(args=args)
     node = None
     try:

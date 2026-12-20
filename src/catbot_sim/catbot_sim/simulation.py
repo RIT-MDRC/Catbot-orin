@@ -55,7 +55,7 @@ class SimulationFoundation(Node):
         self.status.publish(String(data="simulation"))
         self.get_logger().info("Simulation backend active; hardware is not initialized")
 
-    def accept(self, message: object) -> None:
+    def accept(self, message: ActuatorPositionCommand) -> None:
         names, positions = message.actuator_names, message.positions_degrees
         if not names or len(names) != len(positions) or len(set(names)) != len(names):
             self.get_logger().error("Rejected malformed simulation actuator command")
@@ -74,7 +74,7 @@ class SimulationFoundation(Node):
         self.publisher.publish(message)
 
 
-def main(args: object = None) -> None:
+def main(args: list[str] | None = None) -> None:
     rclpy.init(args=args)
     node = None
     try:

@@ -6,10 +6,11 @@ import math
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import rclpy
-from geometry_msgs.msg import PoseStamped, Vector3Stamped
+from geometry_msgs.msg import PoseStamped, Transform, Vector3Stamped
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from rclpy.time import Time
@@ -21,6 +22,7 @@ from tf2_ros import Buffer, TransformException, TransformListener
 from catbot_description import resolve_mapping
 from catbot_interfaces.msg import BodyErrorState, BodyKinematicState, SupervisorStatus
 from catbot_sim.camera_calibration import (
+    CalibrationRecord,
     depth_points,
     estimate_mount,
     fit_ground,
@@ -31,12 +33,24 @@ from catbot_sim.camera_calibration import (
     save_calibration,
 )
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
 
-def stamp_seconds(stamp: object) -> float:
+    from builtin_interfaces.msg import Time as TimeMsg
+    from rclpy.node import Subscription
+
+    from catbot_sim.config import ParameterReader
+
+SampleMessage = (
+    Image | CameraInfo | Imu | BodyKinematicState | BodyErrorState | SupervisorStatus
+)
+
+
+def stamp_seconds(stamp: "TimeMsg") -> float:
     return stamp.sec + stamp.nanosec * 1e-9
 
 
-def transform_values(transform: object) -> tuple:
+def transform_values(transform: Transform) -> tuple[np.ndarray, np.ndarray]:
     q, t = transform.rotation, transform.translation
     return rotation([q.w, q.x, q.y, q.z]), np.array([t.x, t.y, t.z])
 
@@ -62,21 +76,28 @@ class CameraCalibration(Node):
         def param(name: str, default: object) -> object:
             return self.declare_parameter(name, default).value
 
+        read_param = cast("ParameterReader", param)
+
         self.model_xml = (
-            Path(param("run_directory", "")).expanduser() / "model.xml"
+            Path(read_param("run_directory", "")).expanduser() / "model.xml"
         ).read_text()
         self.body_frame, self.feet = foot_frames(self.model_xml)
         mapping, _ = resolve_mapping(
-            str(param("mapping_file", "")), resolved=str(param("robot_description", ""))
+            str(read_param("mapping_file", "")),
+            resolved=str(read_param("robot_description", "")),
         )
         self.names = mapping["actuator_names"]
-        self.prior_q = list(param("body_from_camera_wxyz", [1.0, 0.0, 0.0, 0.0]))
-        self.prior_xyz = list(param("body_to_camera_xyz", [0.0, 0.0, 0.0]))
+        self.prior_q = [
+            float(v) for v in read_param("body_from_camera_wxyz", [1.0, 0.0, 0.0, 0.0])
+        ]
+        self.prior_xyz = [
+            float(v) for v in read_param("body_to_camera_xyz", [0.0, 0.0, 0.0])
+        ]
         self.prior_rotation = rotation(self.prior_q)
-        self.camera_frame = str(param("camera_frame", "zed_camera_link"))
-        self.world_frame = str(param("world_frame", "map"))
-        self.measured_height = float(param("camera_ground_height", 0.0))
-        self.height_frame = str(param("camera_height_frame", ""))
+        self.camera_frame = str(read_param("camera_frame", "zed_camera_link"))
+        self.world_frame = str(read_param("world_frame", "map"))
+        self.measured_height = float(read_param("camera_ground_height", 0.0))
+        self.height_frame = str(read_param("camera_height_frame", ""))
         if (
             not math.isfinite(self.measured_height)
             or self.measured_height < 0
@@ -87,16 +108,19 @@ class CameraCalibration(Node):
                 "reference frame"
             )
         self.output = str(
-            param(
+            read_param(
                 "camera_calibration_output", "~/.config/catbot/camera_calibration.json"
             )
         )
-        self.samples = {}
+        self.samples: dict[str, tuple[SampleMessage, float]] = {}
         self.active = False
-        self.result = None
-        self.records = []
-        self.capture_specs = []
-        self.capture_subscriptions = []
+        self.result: CalibrationRecord | None = None
+        self.records: list[CalibrationRecord] = []
+        self.capture_specs: list[tuple[str, type[SampleMessage], str, QoSProfile]] = []
+        self.capture_subscriptions: list[Subscription[SampleMessage]] = []
+        self.baseline = np.zeros(0)
+        self.started = 0.0
+        self.last_depth: float | None = None
         self.state = "idle"
         self.detail = (
             "Place all four feet on a flat floor, verify joint zeros, stop policy, "
@@ -118,19 +142,19 @@ class CameraCalibration(Node):
             (
                 "depth",
                 Image,
-                param("depth_topic", "/zed/zed_node/depth/depth_registered"),
+                read_param("depth_topic", "/zed/zed_node/depth/depth_registered"),
                 qos_profile_sensor_data,
             ),
             (
                 "intrinsics",
                 CameraInfo,
-                param("camera_info_topic", "/zed/zed_node/depth/camera_info"),
+                read_param("camera_info_topic", "/zed/zed_node/depth/camera_info"),
                 qos_profile_sensor_data,
             ),
             (
                 "imu",
                 Imu,
-                param("imu_topic", "/zed/zed_node/imu/data"),
+                read_param("imu_topic", "/zed/zed_node/imu/data"),
                 qos_profile_sensor_data,
             ),
             (
@@ -155,7 +179,7 @@ class CameraCalibration(Node):
         self.create_timer(0.1, self.tick)
         self.create_timer(0.5, self.publish_status)
 
-    def receive(self, key: str, message: object) -> None:
+    def receive(self, key: str, message: SampleMessage) -> None:
         self.samples[key] = (message, time.monotonic())
 
     def stop_capture(self) -> None:
@@ -165,7 +189,7 @@ class CameraCalibration(Node):
         for key in ("depth", "intrinsics"):
             self.samples.pop(key, None)
 
-    def fresh(self, key: str) -> object:
+    def fresh(self, key: str) -> SampleMessage:
         sample = self.samples.get(key)
         if (
             sample is None
@@ -186,7 +210,7 @@ class CameraCalibration(Node):
         return message
 
     def policy_stopped(self) -> None:
-        status = self.fresh("supervisor")
+        status = cast("SupervisorStatus", self.fresh("supervisor"))
         if (
             status.orin_policy_active is not False
             or status.mode in ("running", "ready")
@@ -196,13 +220,11 @@ class CameraCalibration(Node):
                 "Stop policy and finish motor scripts before camera calibration"
             )
 
-    def stationary(self) -> object:
+    def stationary(self) -> np.ndarray:
         self.policy_stopped()
-        joints, errors, imu = (
-            self.fresh("joints"),
-            self.fresh("errors"),
-            self.fresh("imu"),
-        )
+        joints = cast("BodyKinematicState", self.fresh("joints"))
+        errors = cast("BodyErrorState", self.fresh("errors"))
+        imu = cast("Imu", self.fresh("imu"))
         states = {a.actuator_name: a for a in joints.actuators}
         faults = {a.actuator_name: a for a in errors.actuators}
         if (
@@ -279,7 +301,9 @@ class CameraCalibration(Node):
         )
         response.success, response.message = True, self.detail
 
-    def start(self, request: object, response: object) -> object:
+    def start(
+        self, request: Trigger.Request, response: Trigger.Response
+    ) -> Trigger.Response:
         try:
             self._start_checked(response)
         except (ValueError, KeyError, TypeError) as error:
@@ -287,7 +311,9 @@ class CameraCalibration(Node):
         self.publish_status()
         return response
 
-    def cancel(self, request: object, response: object) -> object:
+    def cancel(
+        self, request: Trigger.Request, response: Trigger.Response
+    ) -> Trigger.Response:
         self.active, self.result, self.records = False, None, []
         self.stop_capture()
         self.state, self.detail = "idle", "Calibration cancelled; no mount changed."
@@ -298,7 +324,9 @@ class CameraCalibration(Node):
     def _save_checked(self, response: Trigger.Response) -> None:
         self.policy_stopped()
         self._require_reviewed_result()
-        save_calibration(self.output, self.result, self.model_xml)
+        save_calibration(
+            self.output, cast("CalibrationRecord", self.result), self.model_xml
+        )
         self.state = "saved"
         self.detail = (
             f"Saved mount to {Path(self.output).expanduser()}; load with "
@@ -306,7 +334,9 @@ class CameraCalibration(Node):
         )
         response.success, response.message = True, self.detail
 
-    def save(self, request: object, response: object) -> object:
+    def save(
+        self, request: Trigger.Request, response: Trigger.Response
+    ) -> Trigger.Response:
         try:
             self._save_checked(response)
         except (OSError, ValueError, KeyError, TypeError) as error:
@@ -315,13 +345,14 @@ class CameraCalibration(Node):
         return response
 
     def collect(self) -> None:
-        image, info = self.fresh("depth"), self.fresh("intrinsics")
+        image = cast("Image", self.fresh("depth"))
+        info = cast("CameraInfo", self.fresh("intrinsics"))
         if (
             abs(stamp_seconds(image.header.stamp) - stamp_seconds(info.header.stamp))
             > MAX_TIMESTAMP_SKEW_SECONDS
             or abs(
                 stamp_seconds(image.header.stamp)
-                - stamp_seconds(self.fresh("joints").stamp)
+                - stamp_seconds(cast("BodyKinematicState", self.fresh("joints")).stamp)
             )
             > MAX_TIMESTAMP_SKEW_SECONDS
         ):
@@ -374,26 +405,28 @@ class CameraCalibration(Node):
             offset = measured_plane_offset(
                 normal, world_rotation, measured_point, self.measured_height
             )
-        result = estimate_mount(
+        estimate = estimate_mount(
             (normal, offset), (body_normal, body_offset), self.prior_q, self.prior_xyz
         )
         body_world = world_position - world_rotation @ rotation(
-            result["body_from_camera_wxyz"]
-        ).T @ np.array(result["body_to_camera_xyz"])
-        result.update(quality)
-        result.update(
-            height_source="measured" if self.measured_height > 0 else "depth",
-            measured_point_height_m=self.measured_height
+            estimate["body_from_camera_wxyz"]
+        ).T @ np.array(estimate["body_to_camera_xyz"])
+        record: CalibrationRecord = {
+            **estimate,
+            "inlier_fraction": float(quality["inlier_fraction"]),
+            "rms_m": float(quality["rms_m"]),
+            "height_source": "measured" if self.measured_height > 0 else "depth",
+            "measured_point_height_m": self.measured_height
             if self.measured_height > 0
             else None,
-            depth_camera_height_m=depth_height,
-            camera_height_m=float(offset / world_normal[2]),
-            body_height_m=float(body_offset / world_normal[2]),
-            ground_height_offset_at_capture=float(
+            "depth_camera_height_m": depth_height,
+            "camera_height_m": float(offset / world_normal[2]),
+            "body_height_m": float(body_offset / world_normal[2]),
+            "ground_height_offset_at_capture": float(
                 body_offset / world_normal[2] - body_world[2]
             ),
-        )
-        self.records.append(result)
+        }
+        self.records.append(record)
         self.last_depth = image_time
 
     def finish(self) -> None:
@@ -408,23 +441,33 @@ class CameraCalibration(Node):
                 "Calibration is inconsistent; check floor view, camera mount and "
                 "joint zeros"
             )
-        result = dict(records[-1])
-        quaternion = importlib.import_module("catbot_sim.camera_calibration").quaternion
+        result: CalibrationRecord = {**records[-1]}
+        quaternion = cast(
+            "Callable[[Sequence[float] | np.ndarray], np.ndarray]",
+            importlib.import_module("catbot_sim.camera_calibration").quaternion,
+        )
 
         result["body_from_camera_wxyz"] = quaternion(
             np.deg2rad(np.median(angles, axis=0))
         ).tolist()
         result["roll_pitch_yaw_degrees"] = np.median(angles, axis=0).tolist()
         result["body_to_camera_xyz"] = [*self.prior_xyz[:2], float(np.median(heights))]
-        for key in (
-            "camera_height_m",
-            "depth_camera_height_m",
-            "body_height_m",
-            "ground_height_offset_at_capture",
-            "rms_m",
-            "inlier_fraction",
-        ):
-            result[key] = float(np.median([r[key] for r in records]))
+        result["camera_height_m"] = float(
+            np.median([r["camera_height_m"] for r in records])
+        )
+        result["depth_camera_height_m"] = float(
+            np.median([r["depth_camera_height_m"] for r in records])
+        )
+        result["body_height_m"] = float(
+            np.median([r["body_height_m"] for r in records])
+        )
+        result["ground_height_offset_at_capture"] = float(
+            np.median([r["ground_height_offset_at_capture"] for r in records])
+        )
+        result["rms_m"] = float(np.median([r["rms_m"] for r in records]))
+        result["inlier_fraction"] = float(
+            np.median([r["inlier_fraction"] for r in records])
+        )
         result.update(
             samples=len(records),
             captured_at=datetime.now(timezone.utc).isoformat(),
@@ -504,7 +547,7 @@ class CameraCalibration(Node):
         )
 
 
-def main(args: object = None) -> None:
+def main(args: list[str] | None = None) -> None:
     rclpy.init(args=args)
     node = None
     try:
