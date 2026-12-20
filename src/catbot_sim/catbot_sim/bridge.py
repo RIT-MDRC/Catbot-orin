@@ -1,5 +1,7 @@
 """ROS Humble adapter supervising a Python 3.14 simulator over local pipes."""
 
+from __future__ import annotations
+
 import contextlib
 import json
 import math
@@ -7,7 +9,7 @@ import queue
 import subprocess
 import threading
 import time
-from typing import IO, cast
+from typing import IO, TYPE_CHECKING, cast
 
 import rclpy
 from catbot_policy.mapping import joint_to_actuator_degrees
@@ -28,7 +30,10 @@ from catbot_interfaces.msg import (
 from catbot_sim.config import BridgeConfig, MappingData, ParameterReader
 from catbot_sim.mapping import apply_positions
 from catbot_sim.physical import PhysicalInputs
-from catbot_sim.visualization import BodyPose, Scene, ScenePublisher
+from catbot_sim.visualization import ScenePublisher
+
+if TYPE_CHECKING:
+    from catbot_sim.visualization import BodyPose, Scene
 from catbot_sim.worker_process import WorkerProcess
 
 
