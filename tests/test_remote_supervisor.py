@@ -261,7 +261,9 @@ def test_real_descendant_is_killed_after_leader_exits(tmp_path):
     ],
 )
 def test_invalid_launch_config_is_rejected(config):
-    with pytest.raises(ValueError):
+    with pytest.raises(
+        ValueError, match=r"remote launch requires|invalid remote launch arguments"
+    ):
         supervisor.launch_command(config)
 
 

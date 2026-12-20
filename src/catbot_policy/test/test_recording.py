@@ -21,7 +21,8 @@ def test_segment_order_metadata_and_completed_rotation(tmp_path):
     assert first.path.exists()
     first.close()
     final = SessionRecorder(tmp_path, {}, min_free_bytes=0, retain=1)
-    assert not first.path.exists() and active.path.exists()
+    assert not first.path.exists()
+    assert active.path.exists()
     active.close()
     final.close()
 
@@ -32,7 +33,7 @@ def test_disk_reserve_and_mcap_selection(tmp_path):
         recorder.append("action", {})
     command = recorder.mcap_command(["/policy/action"])
     assert command[3:5] == ["-s", "mcap"]
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="explicit absolute recording topics"):
         recorder.mcap_command(["--all"])
     recorder.close()
 

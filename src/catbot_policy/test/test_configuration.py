@@ -13,6 +13,7 @@ from unittest.mock import patch
 from mapping_fixture import mapping_values
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import pytest
 from catbot_policy.configuration import validate_mapping
 from catbot_policy.files import sha256_file
 from catbot_policy.worker_launch import WorkerLaunchSpec
@@ -24,7 +25,7 @@ class ConfigurationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             project = Path(directory).resolve()
             environment = project / ".venv-cuda"
-            with self.assertRaisesRegex(ValueError, "Prepare"):
+            with pytest.raises(ValueError, match="Prepare"):
                 WorkerLaunchSpec.build(
                     project,
                     "uv",
@@ -54,35 +55,29 @@ class ConfigurationTests(unittest.TestCase):
                     sync="auto",
                     python="3.14",
                 )
-            self.assertEqual(
-                spec.command,
-                [
-                    "uv",
-                    "run",
-                    "--no-sync",
-                    "--project",
-                    str(project),
-                    "--python",
-                    "3.14",
-                    "python",
-                    "worker.py",
-                    "--device",
-                    "cuda:0",
-                ],
-            )
-            self.assertEqual(
-                spec.environment["UV_PROJECT_ENVIRONMENT"], str(environment)
-            )
-            self.assertEqual(spec.environment["PATH"], "keep")
+            assert spec.command == [
+                "uv",
+                "run",
+                "--no-sync",
+                "--project",
+                str(project),
+                "--python",
+                "3.14",
+                "python",
+                "worker.py",
+                "--device",
+                "cuda:0",
+            ]
+            assert spec.environment["UV_PROJECT_ENVIRONMENT"] == str(environment)
+            assert spec.environment["PATH"] == "keep"
             for key in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV"):
-                self.assertNotIn(key, spec.environment)
-            self.assertEqual(
-                WorkerLaunchSpec.resolve("cpu", project, "auto", "auto"), ("", True)
+                assert key not in spec.environment
+            assert WorkerLaunchSpec.resolve("cpu", project, "auto", "auto") == (
+                "",
+                True,
             )
-            self.assertEqual(
-                WorkerLaunchSpec.resolve("cuda", project, "", "true"), ("", True)
-            )
-            with self.assertRaises(ValueError):
+            assert WorkerLaunchSpec.resolve("cuda", project, "", "true") == ("", True)
+            with pytest.raises(ValueError, match="Worker sync options"):
                 WorkerLaunchSpec.resolve("cpu", project, "", "invalid")
 
     def test_mapping_rejections(self):
@@ -97,7 +92,12 @@ class ConfigurationTests(unittest.TestCase):
         ]:
             invalid = copy.deepcopy(mapping)
             invalid[key] = value
-            with self.subTest(key=key), self.assertRaises(ValueError):
+            with (
+                self.subTest(key=key),
+                pytest.raises(
+                    ValueError, match=r"Mapping|Joint mapping|maximum_degrees"
+                ),
+            ):
                 validate_mapping(invalid)
 
     def test_streaming_digest(self):
@@ -105,7 +105,7 @@ class ConfigurationTests(unittest.TestCase):
             path = Path(directory) / "data"
             for data in (b"", b"catbot" * 400000):
                 path.write_bytes(data)
-                self.assertEqual(sha256_file(path), hashlib.sha256(data).hexdigest())
+                assert sha256_file(path) == hashlib.sha256(data).hexdigest()
 
 
 def test_isolated_worker_can_import_mapping_validation():

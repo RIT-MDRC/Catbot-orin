@@ -302,8 +302,10 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
 
         until(lambda: pi.gate.mode == Mode.IDLE)
         until(lambda: not orin.preflight_reason() and not pi.gate.orin_degraded)
-        assert not received and not orin.jobs.running("policy")
-        assert not pi.runner.active and not pi.script_name
+        assert not received
+        assert not orin.jobs.running("policy")
+        assert not pi.runner.active
+        assert not pi.script_name
         call(RunScript, "/rpi/supervisor/script", RunScript.Request(name="startup"))
         until(lambda: pi.gate.mode == Mode.READY, timeout=30)
         assert not received, "Policy proposals must not cross the gate before RUNNING"
@@ -320,7 +322,8 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
                 GetSupervisorStatus.Request(name="policy"),
             ).status_json
         )
-        assert status["version"] == 1 and status["policy"]["ready"]
+        assert status["version"] == 1
+        assert status["policy"]["ready"]
         assert status["ground"]["state"] == "error"
         assert status["ground"]["confidence_percent"] == 12.0
         assert status["ground"]["correction_cm"] == -4.0
@@ -328,12 +331,11 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
         assert ground_reports[-1].confidence_percent == 12.0
         assert ground_reports[-1].correction_cm == -4.0
         assert ground_reports[-1].error == "Floor view obstructed"
-        assert (
-            status["policy"]["verified"]
-            and status["policy"]["bundle_id"] == fixture["metadata"]["policy_sha256"]
-        )
+        assert status["policy"]["verified"]
+        assert status["policy"]["bundle_id"] == fixture["metadata"]["policy_sha256"]
         snapshot = pi.link_health.snapshot(time.monotonic())
-        assert snapshot.orin_preflight_passed and snapshot.orin_policy_verified
+        assert snapshot.orin_preflight_passed
+        assert snapshot.orin_policy_verified
         # A subcomponent fault rejects homing without issuing any motor commands.
         faults["flk"] = 4
         until(lambda: pi.body["flk"].encoder_error_flags == 4)
@@ -341,7 +343,8 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
         result = pi.run_script(
             RunScript.Request(name="home_robot"), RunScript.Response()
         )
-        assert not result.success and "encoder_error_flags" in result.message
+        assert not result.success
+        assert "encoder_error_flags" in result.message
         assert len(operations) == before
         until(lambda: pi.gate.mode == Mode.EMERGENCY and not pi.runner.active)
         faults["flk"] = 0
@@ -371,7 +374,8 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
         received.clear()
         call(Trigger, "/rpi/supervisor/policy_stop", Trigger.Request())
         until(lambda: "policy" not in orin.jobs.children and not pi.gate.orin_degraded)
-        assert pi.gate.mode == Mode.HOLDING and all(s == 8 for s in states.values())
+        assert pi.gate.mode == Mode.HOLDING
+        assert all(s == 8 for s in states.values())
         # Rejected starts do not automatically retry; the next operator start rechecks.
         previous_angle = positions["flf"]
         positions["flf"] = 100.0
@@ -379,15 +383,19 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
         rejected = call(
             Trigger, "/rpi/supervisor/run", Trigger.Request(), expected_success=False
         )
-        assert "outside policy range" in rejected.message and "flf" in rejected.message
-        assert pi.gate.mode == Mode.HOLDING and not orin.jobs.running("policy")
+        assert "outside policy range" in rejected.message
+        assert "flf" in rejected.message
+        assert pi.gate.mode == Mode.HOLDING
+        assert not orin.jobs.running("policy")
         assert orin.last_start_failure["message"] == rejected.message
         heartbeats.clear()
         until(lambda: bool(heartbeats))
-        assert not heartbeats[-1].policy_present and not heartbeats[-1].load_error
+        assert not heartbeats[-1].policy_present
+        assert not heartbeats[-1].load_error
         positions["flf"] = previous_angle
         until(lambda: orin.pi_positions.get("flf") == previous_angle)
-        assert pi.gate.mode == Mode.HOLDING and not orin.jobs.running("policy")
+        assert pi.gate.mode == Mode.HOLDING
+        assert not orin.jobs.running("policy")
         # A stopped worker is started automatically by hardware-motion enable.
         previous_session = orin.session
         held = dict(positions)
@@ -419,7 +427,8 @@ def test_managed_orin_policy_pi_gate_scripts_and_stale_emergency(tmp_path):
         faults["bra"] = 256
         until(lambda: pi.gate.mode == Mode.EMERGENCY and not pi.runner.active)
         count = len(received)
-        assert pi.hold_healthy and states["bra"] == 1
+        assert pi.hold_healthy
+        assert states["bra"] == 1
         assert all(states[n] == 8 for n in names if n != "bra")
         until(lambda: not orin.jobs.running("policy"))
         assert len(received) == count, "Actuator fault forwarded an action"
@@ -546,16 +555,14 @@ def test_local_homing_without_orin_or_policy():
             # housekeeping from earlier phases may already be logged), and
             # one default-restoring batch last, after calibration ran.
             # Arming itself must still never reconfigure.
-            assert (
-                request.operation != "hold"
-                and (
-                    request.operation != "trajectory_cap"
-                    or not any(op == "state" for op, _, _ in operations)
-                )
-                and (
-                    request.operation != "trajectory_default"
-                    or any(op == "state" for op, _, _ in operations)
-                )
+            assert request.operation != "hold", (
+                "Arming must preserve controller configuration and target"
+            )
+            assert request.operation != "trajectory_cap" or not any(
+                op == "state" for op, _, _ in operations
+            ), "Arming must preserve controller configuration and target"
+            assert request.operation != "trajectory_default" or any(
+                op == "state" for op, _, _ in operations
             ), "Arming must preserve controller configuration and target"
             if request.operation == "trajectory_cap":
                 assert request.value > 0
@@ -695,7 +702,8 @@ def test_local_homing_without_orin_or_policy():
             RunScript.Request(name="move_check"), RunScript.Response()
         ).success
         until(lambda: pi.runner.prompt is not None)
-        assert positions["flf"] == 12.0 and states["flf"] == 8
+        assert positions["flf"] == 12.0
+        assert states["flf"] == 8
         assert all(states[name] == 1 for name in names if name != "flf")
         assert not any(op == "state" and state == 8 for op, state, ns in operations)
         pi.emergency(Trigger.Request(), Trigger.Response())
@@ -759,7 +767,8 @@ def test_local_homing_without_orin_or_policy():
         assert zero_moves == [dict.fromkeys(names, 0.0)]
         for _ in range(20):
             executor.spin_once(timeout_sec=0.01)
-        assert pi.runner.active and pi.gate.mode != Mode.HOLDING
+        assert pi.runner.active
+        assert pi.gate.mode != Mode.HOLDING
         positions[names[-1]] = 0.0
         until(lambda: pi.gate.mode == Mode.HOLDING)
         assert [ns for op, state, ns in operations if op == "state" and state == 11][
@@ -856,7 +865,8 @@ def test_local_homing_without_orin_or_policy():
         faults["fra"] = 8
         until(lambda: pi.gate.mode == Mode.EMERGENCY)
         until(lambda: not pi.runner.active)
-        assert pi.hold_healthy and states["fra"] == 1
+        assert pi.hold_healthy
+        assert states["fra"] == 1
         assert all(states[n] == 8 for n in names if n != "fra")
         pi.emergency(Trigger.Request(), Trigger.Response())
         until(lambda: not pi.runner.active and all(s == 1 for s in states.values()))
@@ -1094,7 +1104,8 @@ def test_reboot_reports_partial_reconnection_and_late_heartbeat():
         assert future.done()
         result = future.result()
         assert requests == [[names[1], names[2]]]
-        assert not result.success and list(result.sent_boards) == [0, 2]
+        assert not result.success
+        assert list(result.sent_boards) == [0, 2]
         assert list(result.reconnected_boards) == [0]
         assert pi.missing_controller_axes() == [3]
         feedback(late=True)
@@ -1395,31 +1406,37 @@ def test_orin_system_actions_require_disarmed_or_operator_emergency():
 
         # No Pi status yet: the Orin cannot verify the robot is disarmed.
         result = call(restart)
-        assert not result.success and "cannot verify" in result.message
+        assert not result.success
+        assert "cannot verify" in result.message
         assert not scheduled
 
         publish("running", "healthy")
         result = call(restart)
-        assert not result.success and "disarmed" in result.message
+        assert not result.success
+        assert "disarmed" in result.message
         assert not scheduled
 
         publish("idle", "recovered; explicit startup required")
         result = call(restart)
-        assert result.success and scheduled == ["restart_ros"]
+        assert result.success
+        assert scheduled == ["restart_ros"]
 
         # The latch refuses a second action while the first is pending.
         result = call(reboot)
-        assert not result.success and "already scheduled" in result.message
+        assert not result.success
+        assert "already scheduled" in result.message
 
         # A non-operator emergency is not a safe state either.
         orin.system_action_pending = ""
         publish("emergency", "Orin heartbeat lost")
         result = call(reboot)
-        assert not result.success and "non-operator" in result.message
+        assert not result.success
+        assert "non-operator" in result.message
 
         publish("emergency", "operator emergency")
         result = call(reboot)
-        assert result.success and scheduled == ["restart_ros", "reboot_system"]
+        assert result.success
+        assert scheduled == ["restart_ros", "reboot_system"]
     finally:
         for node in (orin, body):
             if node is not None:
@@ -1670,7 +1687,8 @@ def test_run_restarts_episode_and_waits_for_fresh_held_action(already_ready):
         rig.until(lambda: len(_job_starts(rig)) == 1)
         assert _job_starts(rig)[0].operation == "restart"
         _spin_for(rig, 0.3)
-        assert not future.done() and not rig.received
+        assert not future.done()
+        assert not rig.received
         assert pi.gate.mode == Mode.BOOT
         rig.policy.update(ready=True, stream=True)
         rig.until(future.done)
@@ -1689,7 +1707,8 @@ def test_run_restarts_an_existing_starting_episode():
         )
         future = rig.enable()
         rig.until(lambda: len(_job_starts(rig)) == 1)
-        assert not future.done() and not rig.received
+        assert not future.done()
+        assert not rig.received
         rig.policy.update(ready=True, stream=True)
         rig.until(future.done)
         assert future.result().success
@@ -1703,7 +1722,8 @@ def test_run_readiness_timeout_fails_closed_without_a_readiness_latch():
         assert not future.result().success
         assert "timed out" in future.result().message
         assert rig.pi.policy_enable is None
-        assert rig.pi.gate.mode == Mode.HOLDING and not rig.received
+        assert rig.pi.gate.mode == Mode.HOLDING
+        assert not rig.received
         rig.until(lambda: _job_stops(rig))
 
 
@@ -1735,7 +1755,8 @@ def test_run_job_start_failure_fails_closed():
         rig.until(future.done)
         assert not future.result().success
         assert "Preflight failed: rig" in future.result().message
-        assert rig.pi.gate.mode == Mode.HOLDING and not rig.received
+        assert rig.pi.gate.mode == Mode.HOLDING
+        assert not rig.received
 
 
 def test_pi_launch_passes_profile_to_foundation_and_uses_its_axis_order(monkeypatch):

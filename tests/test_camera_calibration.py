@@ -23,7 +23,7 @@ from catbot_sim.camera_calibration import (
 
 
 @pytest.mark.parametrize(
-    "roll,pitch,yaw", [(-90, 30, 0), (-87, 27, 15), (175, -8, -20)]
+    ("roll", "pitch", "yaw"), [(-90, 30, 0), (-87, 27, 15), (175, -8, -20)]
 )
 def test_recovers_mount_tilt_and_height_preserving_unobservable_components(
     roll, pitch, yaw
@@ -72,7 +72,7 @@ def test_measured_center_height_accounts_for_reference_point_and_body_height():
         ([0, 0, -1], offset), ([0, 0, 1], 0.35), [0, 1, 0, 0], [0.4, 0, 0]
     )
     assert result["body_to_camera_xyz"] == pytest.approx([0.4, 0, 0.05])
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"level ground plane|Invalid measured"):
         measured_plane_offset([0, 0, -1], np.eye(3), [0, 0, 0], 0.44)
 
 
@@ -115,12 +115,16 @@ def test_ransac_rejects_obstacles_and_estimates_noisy_floor():
     ],
 )
 def test_floor_rejects_insufficient_collinear_and_wall_only_points(points):
-    with pytest.raises(ValueError):
+    with pytest.raises(
+        ValueError,
+        match=r"Need at least|No reliable ground|Floor view|do not span"
+        r"|Not enough|plausible ground",
+    ):
         fit_ground(points, [0, 0, 1])
 
 
 @pytest.mark.parametrize(
-    "q,xyz",
+    ("q", "xyz"),
     [
         ([0, 0, 0, 0], [0, 0, 0]),
         (quaternion([0, math.pi / 2, 0]), [0, 0, 0]),
@@ -128,7 +132,11 @@ def test_floor_rejects_insufficient_collinear_and_wall_only_points(points):
     ],
 )
 def test_rejects_invalid_or_large_mount_correction(q, xyz):
-    with pytest.raises(ValueError):
+    with pytest.raises(
+        ValueError,
+        match=r"Invalid camera|Euler singularity|translation"
+        r"|Could not align|tilt|Height correction",
+    ):
         estimate_mount(([0, 0, 1], 0.4), ([0, 0, 1], 0.35), q, xyz)
 
 
@@ -199,14 +207,14 @@ def test_save_load_mount_only_rejects_geometry_change_and_preserves_existing_on_
     with pytest.raises(ValueError, match="different robot geometry"):
         load_calibration(path, model_xml() + " ")
     before = path.read_bytes()
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="not JSON compliant"):
         save_calibration(path, {**result, "bad": float("nan")}, model_xml())
     assert path.read_bytes() == before
     assert list(path.parent.iterdir()) == [path]
     data = json.loads(path.read_text())
     data["parameters"]["body_from_camera_wxyz"] = [0, 0, 0, 0]
     path.write_text(json.dumps(data))
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Invalid camera quaternion"):
         load_calibration(path)
 
 
@@ -214,5 +222,5 @@ def test_known_rotation_maps_camera_axes_and_roundtrips():
     q = quaternion([math.pi / 2, 0, 0])
     assert rotation(q) @ [0, 1, 0] == pytest.approx([0, 0, 1], abs=1e-12)
     assert roll_pitch_yaw(q) == pytest.approx([math.pi / 2, 0, 0])
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Need at least three finite"):
         plane([[float("nan"), 0, 0]] * 4)

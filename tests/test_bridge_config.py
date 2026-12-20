@@ -106,7 +106,7 @@ def test_invalid_mapping(parameters):
     mapping = json.loads(mapping_file.read_text())
     mapping["signs"] = [0] * 12
     mapping_file.write_text(json.dumps(mapping))
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Mapping signs"):
         BridgeConfig.from_parameters(parameters.get)
 
 

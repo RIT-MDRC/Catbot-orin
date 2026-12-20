@@ -4,6 +4,7 @@ import argparse
 import ast
 import hashlib
 import json
+import logging
 import os
 import re
 import shlex
@@ -20,6 +21,8 @@ from cosmic_ray.work_item import WorkerOutcome, WorkResult
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src/catbot_supervisor_orin"))
 from catbot_supervisor_orin.process import run_process
+
+logger = logging.getLogger(__name__)
 
 SIM = "src/catbot_sim/catbot_sim/"
 SUPERVISOR = "src/catbot_supervisor_orin/"
@@ -249,9 +252,8 @@ def run_profile(name, profile, output, baseline_only=False):
                         output="Outside documented operator/function-body scope",
                     ),
                 )
-    print(
-        f"{name}: baseline passed; {selected} selected / {total} generated mutants",
-        flush=True,
+    logger.info(
+        "%s: baseline passed; %s selected / %s generated mutants", name, selected, total
     )
     invoke(["exec", str(config), str(database)])
     if hashes(work, profile["modules"]) != manifest["source_sha256"]:
@@ -313,11 +315,12 @@ def summarize(folder, name):
     (folder / "results.json").write_text(
         json.dumps({**summary, "mutants": results}, indent=2) + "\n"
     )
-    print(json.dumps(summary), flush=True)
+    logger.info("%s", json.dumps(summary))
     return summary
 
 
 def main():
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", choices=["all", *profiles()], default="all")
     parser.add_argument("--output", type=Path)
@@ -356,7 +359,7 @@ def main():
         if args.profile == "all"
         else [args.profile]
     )
-    print(f"Mutation artifacts: {output}", flush=True)
+    logger.info("Mutation artifacts: %s", output)
     summaries = [
         run_profile(name, profiles()[name], output, args.baseline_only)
         for name in chosen

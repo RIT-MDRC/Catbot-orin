@@ -15,6 +15,6 @@ for requirement in sys.argv[2:]:
     if len(matches) != 1:
         raise SystemExit(f"Expected exactly one coverage entry for {suffix}: {matches}")
     actual = matches[0]
-    print(f"{suffix}: {actual:.2f}% (minimum {floor}%)")
+    sys.stdout.write(f"{suffix}: {actual:.2f}% (minimum {floor}%)\n")
     if actual < float(floor):
         raise SystemExit(f"Coverage fell below the floor for {suffix}")

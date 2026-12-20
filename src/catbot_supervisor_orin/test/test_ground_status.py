@@ -40,7 +40,9 @@ def test_enabled_tracker_waits_for_first_source_report():
     assert waiting["correction_cm"] is None
 
 
-@pytest.mark.parametrize("confidence,state", [(0.0, "resetting"), (100.0, "active")])
+@pytest.mark.parametrize(
+    ("confidence", "state"), [(0.0, "resetting"), (100.0, "active")]
+)
 def test_zero_and_full_confidence_are_valid_reports(confidence, state):
     status = GroundStatus(enabled=True)
     status.receive(report(confidence_percent=confidence, state=state), 1.0)
@@ -50,7 +52,7 @@ def test_zero_and_full_confidence_are_valid_reports(confidence, state):
 
 
 @pytest.mark.parametrize(
-    "now,state",
+    ("now", "state"),
     [(9.999, "error"), (10.0, "active"), (12.0, "active"), (12.001, "error")],
 )
 def test_only_current_source_status_is_presented_as_current(now, state):

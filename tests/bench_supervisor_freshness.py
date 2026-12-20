@@ -15,6 +15,7 @@ single path should be a small fraction of one tick.
 """
 
 import importlib.util
+import logging
 import queue
 import sys
 import timeit
@@ -38,12 +39,14 @@ from catbot_supervisor_orin.preflight import (
     policy_lifecycle,
 )
 
+logger = logging.getLogger(__name__)
+
 REPEAT = 5
 
 
 def bench(name, loop, number):
     best = min(timeit.repeat(loop, repeat=REPEAT, number=number))
-    print(f"{name:28s} {best / number * 1e6:9.2f} us/call  (n={number})")
+    logger.info("%-28s %9.2f us/call  (n=%s)", name, best / number * 1e6, number)
 
 
 def healthy_gate():
@@ -248,7 +251,8 @@ def policy_step():
 
 
 def main():
-    print(f"source root: {ROOT}")
+    logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
+    logger.info("source root: %s", ROOT)
     bench("gate.check (healthy)", gate_check(), 20000)
     bench("gate.action (accept)", gate_action(), 20000)
     bench("gate.heartbeat (+check)", gate_heartbeat(), 20000)

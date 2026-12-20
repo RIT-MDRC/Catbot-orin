@@ -497,14 +497,17 @@ def test_depth_floor_live_tracking_reset_and_obstruction_preserve_feedback(
             [0.0, 0.0, 1.0],
         )
         preview = sample(0.13, 0.43, active=True)
-        assert preview["preview_only"] and not inputs.ground_ready
+        assert preview["preview_only"]
+        assert not inputs.ground_ready
         assert "Acquiring" in inputs.blocked_reason
         first = verified(0.13, 0.43)
-        assert not first["preview_only"] and inputs.blocked_reason is None
+        assert not first["preview_only"]
+        assert inputs.blocked_reason is None
         assert first["qpos"][2] == pytest.approx(0.38, abs=1e-6)
         assert floor_z() == pytest.approx(-0.30, abs=1e-6)
         unsynced = sample(0.13, 0.43, joint_age=2177)
-        assert unsynced["preview_only"] and "Joint timestamp" in inputs.blocked_reason
+        assert unsynced["preview_only"]
+        assert "Joint timestamp" in inputs.blocked_reason
         assert not sample(0.13, 0.43)["preview_only"]
 
         time.sleep(0.55)
@@ -520,7 +523,8 @@ def test_depth_floor_live_tracking_reset_and_obstruction_preserve_feedback(
         reset = client.call_async(trigger.Request())
         spin_until(reset.done)
         assert reset.result().success
-        assert inputs.ground_ready and inputs.height == pytest.approx(0.5)
+        assert inputs.ground_ready
+        assert inputs.height == pytest.approx(0.5)
         assert inputs.ground_tracker.status(time.monotonic())["state"] == "resetting"
         during_reset = sample(-0.07, 0.43, active=True)
         assert not during_reset["preview_only"]
@@ -529,16 +533,19 @@ def test_depth_floor_live_tracking_reset_and_obstruction_preserve_feedback(
 
         time.sleep(0.55)
         invalid = sample(-0.07, float("nan"), active=True)
-        assert not invalid["preview_only"] and inputs.ground_ready
+        assert not invalid["preview_only"]
+        assert inputs.ground_ready
         time.sleep(0.55)
         sample(-0.07, float("nan"), active=True)
         status = inputs.ground_tracker.status(time.monotonic())
-        assert status["state"] == "error" and status["operator_cmd_overridden"]
+        assert status["state"] == "error"
+        assert status["operator_cmd_overridden"]
         assert floor_z() == pytest.approx(-0.5, abs=1e-6)
         assert not verified(-0.07, 0.43)["preview_only"]
         time.sleep(0.55)
         expired = sample(-0.07, 0.43, delay=1.0)
-        assert not expired["preview_only"] and "stale" in inputs.ground_detail
+        assert not expired["preview_only"]
+        assert "stale" in inputs.ground_detail
         assert sample(-0.07, 0.43)["qpos"][2] == pytest.approx(0.38, abs=1e-6)
     finally:
         inputs.close()
@@ -800,7 +807,8 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
                     and (simulation or heartbeats[-1].preflight_passed)
                     and job.service_is_ready()
                 ):
-                    assert not actions and "catbot_policy" not in names
+                    assert not actions
+                    assert "catbot_policy" not in names
                     assert not heartbeats[-1].policy_active
                     assert not heartbeats[-1].degraded
                     if standby_since is None:
@@ -836,33 +844,40 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
                 ):
                     break
                 assert process.poll() is None, log.read_text()
-            assert contracts and actions, log.read_text()
+            assert contracts, log.read_text()
+            assert actions, log.read_text()
             assert ssh_marker.exists() is start_pi, log.read_text()
-            assert readiness[-1].ready and readiness[-1].verified
+            assert readiness[-1].ready
+            assert readiness[-1].verified
             assert readiness[-1].bundle_id == fixture["metadata"]["policy_sha256"]
             if simulation:
                 assert "simulation_supervisor" in node.get_node_names()
-                assert saw_standby and heartbeats and not telemetry
+                assert saw_standby
+                assert heartbeats
+                assert not telemetry
                 assert not heartbeats[-1].preflight_passed
                 assert "unavailable" in heartbeats[-1].preflight_reason
             else:
                 assert saw_standby, (
                     "Hardware launch did not wait for an explicit policy start request"
                 )
-                assert heartbeats[-1].policy_ready and heartbeats[-1].policy_verified
+                assert heartbeats[-1].policy_ready
+                assert heartbeats[-1].policy_verified
                 assert heartbeats[-1].bundle_id == fixture["metadata"]["policy_sha256"]
-                assert telemetry and telemetry[-1].scenario == scenario
+                assert telemetry
+                assert telemetry[-1].scenario == scenario
                 assert telemetry[-1].bundle_id == fixture["metadata"]["policy_sha256"]
-                assert (
-                    telemetry[-1].run_id and telemetry[-1].git_commit == "test-commit"
-                )
+                assert telemetry[-1].run_id
+                assert telemetry[-1].git_commit == "test-commit"
                 query = status.call_async(GetSupervisorStatus.Request(name="policy"))
                 deadline = time.monotonic() + 3
                 while not query.done() and time.monotonic() < deadline:
                     rclpy.spin_once(node, timeout_sec=0.02)
-                assert query.done() and query.result().success
+                assert query.done()
+                assert query.result().success
                 state = json.loads(query.result().status_json)
-                assert state["version"] == 1 and state["policy"]["verified"]
+                assert state["version"] == 1
+                assert state["policy"]["verified"]
                 assert any(
                     info.node_name == "catbot_policy"
                     for info in node.get_subscriptions_info_by_topic(
@@ -877,8 +892,10 @@ def test_orin_entrypoint(tmp_path, scenario, start_pi):
                     not effective_commands or effective_commands[-1].linear.x != 0.25
                 ) and time.monotonic() < deadline:
                     rclpy.spin_once(node, timeout_sec=0.02)
-                assert effective_commands and effective_commands[-1].linear.x == 0.25
-            assert metrics and metrics[-1].published_hz > 0, log.read_text()
+                assert effective_commands
+                assert effective_commands[-1].linear.x == 0.25
+            assert metrics, log.read_text()
+            assert metrics[-1].published_hz > 0, log.read_text()
             assert metrics[-1].sample_count > 0
             assert metrics[-1].control_interval_ms == pytest.approx(
                 fixture["metadata"]["policy_contract"]["control_timestep"] * 1000
@@ -1104,7 +1121,8 @@ def test_simulation_orin_entrypoint(tmp_path, use_profile):
                     and models
                     and run.service_is_ready()
                 ):
-                    assert not actions and "catbot_policy" not in names
+                    assert not actions
+                    assert "catbot_policy" not in names
                     assert models[-1].markers[0].header.frame_id == "robot/world"
                     if standby_since is None:
                         standby_since = time.monotonic()
@@ -1129,12 +1147,15 @@ def test_simulation_orin_entrypoint(tmp_path, use_profile):
                 ):
                     break
                 assert process.poll() is None, log.read_text()
-            assert contracts and actions, log.read_text()
+            assert contracts, log.read_text()
+            assert actions, log.read_text()
             assert "orin_supervisor" not in node.get_node_names()
             assert "/orin/supervisor/job" in dict(node.get_service_names_and_types())
-            assert simulation_states and not simulation_states[-1].hardware_ready
+            assert simulation_states
+            assert not simulation_states[-1].hardware_ready
             assert "simulation_supervisor" in node.get_node_names()
-            assert metrics and metrics[-1].published_hz > 0, log.read_text()
+            assert metrics, log.read_text()
+            assert metrics[-1].published_hz > 0, log.read_text()
             assert metrics[-1].sample_count > 0
             assert metrics[-1].control_interval_ms == pytest.approx(
                 fixture["metadata"]["policy_contract"]["control_timestep"] * 1000

@@ -123,7 +123,8 @@ def test_reset_preserves_feedback_floor_and_ignores_pre_reset_result(inputs):
     complete(inputs)
     response = inputs.reset_ground(None, SimpleNamespace())
     assert response.success
-    assert inputs.ground_ready and inputs.height == 0.4
+    assert inputs.ground_ready
+    assert inputs.height == 0.4
     inputs.command_override.assert_called_with(True)
     inputs.update_ground(inputs.samples, 100)
     assert inputs.height == 0.4
@@ -131,16 +132,19 @@ def test_reset_preserves_feedback_floor_and_ignores_pre_reset_result(inputs):
     assert not inputs.ground_filter.candidates
     inputs.ground_executor.submit.assert_not_called()
     report = json.loads(inputs.ground_status.publish.call_args.args[0].data)
-    assert report["state"] == "resetting" and report["using_previous_correction"]
+    assert report["state"] == "resetting"
+    assert report["using_previous_correction"]
 
 
 def test_slow_depth_worker_does_not_block_control_thread(inputs):
     inputs.update_ground(inputs.samples, 100)
-    assert inputs.ground_future is not None and not inputs.ground_future.done()
+    assert inputs.ground_future is not None
+    assert not inputs.ground_future.done()
     for _ in range(10):
         inputs.update_ground(inputs.samples, 100.01)
     inputs.ground_executor.submit.assert_called_once()
-    assert inputs.height == pytest.approx(0.4) and inputs.ground_ready
+    assert inputs.height == pytest.approx(0.4)
+    assert inputs.ground_ready
     inputs.command_override.assert_called_with(False)
 
 
@@ -150,7 +154,8 @@ def test_distinct_depth_is_required_after_background_result(inputs):
     inputs.update_ground(inputs.samples, 100)
     inputs.update_ground(inputs.samples, 100.1)
     inputs.ground_executor.submit.assert_not_called()
-    assert inputs.height == pytest.approx(0.4) and inputs.ground_ready
+    assert inputs.height == pytest.approx(0.4)
+    assert inputs.ground_ready
 
 
 def failed(inputs, error, *, generation=0, observed=99.9):
@@ -168,14 +173,16 @@ def test_future_extrapolation_skips_frame_without_unavailable(inputs):
         ),
     )
     inputs.update_ground(inputs.samples, 100)
-    assert inputs.height == 0.4 and inputs.ground_ready
+    assert inputs.height == 0.4
+    assert inputs.ground_ready
     assert inputs.ground_filter.height == 0.4
     assert inputs.ground_tracker.failure_started is None
     assert inputs.ground_tracker.error == ""
     inputs.node.get_logger.return_value.warning.assert_not_called()
     inputs.command_override.assert_called_with(False)
     report = json.loads(inputs.ground_status.publish.call_args.args[0].data)
-    assert report["state"] == "active" and not report["operator_cmd_overridden"]
+    assert report["state"] == "active"
+    assert not report["operator_cmd_overridden"]
 
 
 def test_past_extrapolation_still_reports_unavailable(inputs):
@@ -189,7 +196,8 @@ def test_past_extrapolation_still_reports_unavailable(inputs):
     inputs.update_ground(inputs.samples, 100)
     assert inputs.ground_tracker.failure_started is not None
     inputs.node.get_logger.return_value.warning.assert_called_once()
-    assert inputs.height == 0.4 and inputs.ground_ready
+    assert inputs.height == 0.4
+    assert inputs.ground_ready
 
 
 def test_fit_waits_half_a_second_for_capture_time_tf(inputs, monkeypatch):
@@ -236,8 +244,10 @@ def test_expired_results_and_missing_depth_keep_feedback_floor(inputs):
     inputs.update_ground({}, 100)
     inputs.update_ground({}, 105)
     report = json.loads(inputs.ground_status.publish.call_args.args[0].data)
-    assert report["state"] == "error" and report["operator_cmd_overridden"]
-    assert inputs.height == 0.4 and inputs.ground_ready
+    assert report["state"] == "error"
+    assert report["operator_cmd_overridden"]
+    assert inputs.height == 0.4
+    assert inputs.ground_ready
     inputs.node.get_logger.return_value.warning.assert_called_once()
     inputs.node.get_logger.return_value.error.assert_called_once()
     inputs.close()

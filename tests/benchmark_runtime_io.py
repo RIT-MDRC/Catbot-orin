@@ -9,6 +9,7 @@ same-process, same-input comparison.
 import argparse
 import importlib.util
 import json
+import logging
 import platform
 import statistics
 import sys
@@ -22,6 +23,8 @@ import numpy as np
 
 from catbot_policy import recording
 from catbot_sim import ground
+
+logger = logging.getLogger(__name__)
 
 
 def load(path):
@@ -81,6 +84,7 @@ def benchmark(rec, floor):
 
 
 def main():
+    logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
     parser = argparse.ArgumentParser(__doc__)
     parser.add_argument("--baseline-directory", type=Path)
     args = parser.parse_args()
@@ -100,7 +104,7 @@ def main():
             load(args.baseline_directory / "ground_before.py"),
         )
     result["after"] = benchmark(recording, ground)
-    print(json.dumps(result, indent=2))
+    logger.info("%s", json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":

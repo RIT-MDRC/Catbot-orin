@@ -187,8 +187,10 @@ def test_readiness_requires_runtime_verification(adapter, verified):
     node.worker.ready = {"bundle_id": "a" * 64, "verified": verified}
     report.__globals__["PolicyNode"]._publish_ready(node, True, "ready")
     message = node.ready_publisher.publish.call_args.args[0]
-    assert message.session == "session" and message.bundle_id == "a" * 64
-    assert message.ready is verified and message.verified is verified
+    assert message.session == "session"
+    assert message.bundle_id == "a" * 64
+    assert message.ready is verified
+    assert message.verified is verified
 
 
 def test_hardware_provider_contract_mismatch_blocks_readiness(adapter):

@@ -10,7 +10,7 @@ from catbot_policy.runtime import ActuatorMapping
 from mapping_fixture import mapping_values
 
 
-@pytest.mark.parametrize("sign,offset,expected", [(1, 12, 42), (-1, 12, -18)])
+@pytest.mark.parametrize(("sign", "offset", "expected"), [(1, 12, 42), (-1, 12, -18)])
 def test_scalar_and_tensor_mapping_use_configured_sign_and_offset(
     sign, offset, expected
 ):

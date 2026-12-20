@@ -14,7 +14,7 @@ from catbot_supervisor_orin import process
 
 @pytest.mark.parametrize("launch", [process.run_process, process.start_process])
 @pytest.mark.parametrize(
-    "command,options",
+    ("command", "options"),
     [
         ("echo unsafe", {}),
         ([], {}),
@@ -133,7 +133,8 @@ def test_offline_exec_preserves_group_and_resource_limits():
     stdout, stderr = child.communicate(timeout=10)
     assert child.returncode == 0, stderr
     pid, group, nice, cpu, memory = json.loads(stdout)
-    assert group == child.pid and pid != child.pid
+    assert group == child.pid
+    assert pid != child.pid
     assert nice >= 15
     assert cpu == [9, 9]
     assert memory == [512 * 1024 * 1024] * 2
