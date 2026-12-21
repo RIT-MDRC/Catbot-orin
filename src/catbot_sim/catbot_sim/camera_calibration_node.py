@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import rclpy
+from catbot_description.validation import json_list, json_string
 from geometry_msgs.msg import PoseStamped, Transform, Vector3Stamped
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
@@ -86,7 +87,10 @@ class CameraCalibration(Node):
             str(read_param("mapping_file", "")),
             resolved=str(read_param("robot_description", "")),
         )
-        self.names = mapping["actuator_names"]
+        self.names = [
+            json_string(name, "actuator_names")
+            for name in json_list(mapping["actuator_names"], "actuator_names")
+        ]
         self.prior_q = [
             float(v) for v in read_param("body_from_camera_wxyz", [1.0, 0.0, 0.0, 0.0])
         ]

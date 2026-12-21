@@ -12,6 +12,7 @@ import uuid
 from typing import Protocol
 
 import rclpy
+from catbot_description.validation import json_list, json_string
 from catbot_policy.configuration import POLICY_DEFAULTS
 from catbot_supervisor.jobs import STOP_ESCALATION_TIMEOUT, Jobs
 from rclpy.node import Node
@@ -60,7 +61,10 @@ class SimulationSupervisor(Node):
             str(parameters["robot_description"]),
         )
         self.indices = {
-            name: i for i, name in enumerate(self.mapping["actuator_names"])
+            json_string(name, "actuator_names"): i
+            for i, name in enumerate(
+                json_list(self.mapping["actuator_names"], "actuator_names")
+            )
         }
         self.parameters = parameters
         self.session = ""

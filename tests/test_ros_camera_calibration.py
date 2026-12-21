@@ -44,7 +44,17 @@ def test_four_foot_calibration_service_preview_save_and_motion_rejection(
     )
     (tmp_path / "model.xml").write_text(xml)
     names = [f"axis_{i}" for i in range(12)]
-    (tmp_path / "mapping.json").write_text(json.dumps({"actuator_names": names}))
+    (tmp_path / "mapping.json").write_text(
+        json.dumps(
+            {
+                "actuator_names": names,
+                "signs": [1] * 12,
+                "offsets_degrees": [0] * 12,
+                "minimum_degrees": [-90] * 12,
+                "maximum_degrees": [90] * 12,
+            }
+        )
+    )
     output = tmp_path / "camera.json"
     rclpy.init()
     node = CameraCalibration(

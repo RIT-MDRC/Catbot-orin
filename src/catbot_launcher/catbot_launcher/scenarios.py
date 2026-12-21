@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from launch_ros.parameter_descriptions import ParameterValue
 
 import yaml
+from catbot_description.validation import json_string
 from catbot_policy.artifacts import available_models, resolve_downloaded
 from catbot_policy.configuration import POLICY_DEFAULTS, POLICY_PARAMETERS
 from catbot_policy.worker_launch import WorkerLaunchSpec
@@ -291,10 +292,10 @@ def _resolve_scenario_values(
         for key in ("robot_profile", "robot_calibration", "robot_description")
     ):
         _, description = resolve_mapping(
-            values["mapping_file"],
-            values["robot_profile"],
-            values["robot_calibration"],
-            values["robot_description"],
+            json_string(values["mapping_file"], "mapping_file"),
+            json_string(values["robot_profile"], "robot_profile"),
+            json_string(values["robot_calibration"], "robot_calibration"),
+            json_string(values["robot_description"], "robot_description"),
         )
     if description:
         values["robot_description"] = json.dumps(description)
