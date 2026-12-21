@@ -11,13 +11,15 @@ DEFAULT_PROJECT = "catbot"
 NAME_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
 CHECKPOINT_PATTERN = re.compile(r"model_(\d+)\.pt")
 RUN_FILES = ("config.json", "model.xml", "manifest.json")
+POLICY_ROOT_DIR = Path(__file__).resolve().parents[1]
+ARTIFACTS_DIR = POLICY_ROOT_DIR / "artifacts"
 
 
 RUN_PATH_PARTS = 3
 
 
 def policy_directory() -> Path:
-    return Path(__file__).resolve().parents[1] / "artifacts"
+    return ARTIFACTS_DIR
 
 
 def run_path(

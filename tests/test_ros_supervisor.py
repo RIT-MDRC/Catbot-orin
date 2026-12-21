@@ -4,7 +4,6 @@ import importlib
 import json
 import time
 from contextlib import contextmanager
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -39,8 +38,9 @@ from catbot_interfaces.srv import (
     RunScript,
     SupervisorJob,
 )
+from tests.paths import PROJECT_ROOT_DIR
 
-FIXTURES = Path(__file__).resolve().parents[1] / "external/Catbot/tests/fixtures"
+FIXTURES = PROJECT_ROOT_DIR / "external/Catbot/tests/fixtures"
 
 
 class PiSupervisorDouble(SimpleNamespace):
@@ -1799,7 +1799,7 @@ def test_pi_launch_passes_profile_to_foundation_and_uses_its_axis_order(monkeypa
     description = json.dumps(profile)
     spec = importlib.util.spec_from_file_location(
         "pi_profile_launch",
-        Path(__file__).parents[1]
+        PROJECT_ROOT_DIR
         / "external/Catbot/src/catbot_supervisor_pi/launch/rpi.launch.py",
     )
     module = importlib.util.module_from_spec(spec)

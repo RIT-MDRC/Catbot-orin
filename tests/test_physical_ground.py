@@ -5,14 +5,13 @@ import json
 import sys
 import threading
 from concurrent.futures import Future
-from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 from catbot_sim.ground import GroundTracker
 
-ROOT = Path(__file__).resolve().parents[1]
+from tests.paths import PROJECT_ROOT_DIR
 
 
 def pose():
@@ -64,7 +63,8 @@ def inputs(monkeypatch):
     )
     module("catbot_interfaces.msg", BodyKinematicState=Mock())
     spec = importlib.util.spec_from_file_location(
-        "catbot_sim.physical", ROOT / "src/catbot_sim/catbot_sim/physical.py"
+        "catbot_sim.physical",
+        PROJECT_ROOT_DIR / "src/catbot_sim/catbot_sim/physical.py",
     )
     physical = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, "catbot_sim.physical", physical)

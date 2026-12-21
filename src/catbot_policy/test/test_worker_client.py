@@ -4,16 +4,14 @@ import os
 import signal
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 from catbot_policy.worker_client import WorkerClient, WorkerClientConfig
 from catbot_policy.worker_launch import WorkerLaunchSpec
 
-FAKE = (
-    Path(__file__).resolve().parents[3]
-    / "external/Catbot/tests/fixtures/fake_worker.py"
-)
+from tests.paths import PROJECT_ROOT_DIR
+
+FAKE = PROJECT_ROOT_DIR / "external/Catbot/tests/fixtures/fake_worker.py"
 
 
 @pytest.fixture

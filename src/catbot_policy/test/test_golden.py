@@ -1,18 +1,16 @@
 import json
-from pathlib import Path
 
 import torch
 from catbot_policy.protocol import OBSERVATION_FIELDS
 from catbot_policy.runtime import ActuatorMapping, PolicyRuntime
 from test_runtime import make_bundle
 
+from tests.paths import PROJECT_ROOT_DIR
+
 
 def test_golden_observation_and_mapping(tmp_path):
     fixture = json.loads(
-        (
-            Path(__file__).resolve().parents[3]
-            / "external/Catbot/tests/fixtures/contract.json"
-        ).read_text()
+        (PROJECT_ROOT_DIR / "external/Catbot/tests/fixtures/contract.json").read_text()
     )
     assert [list(x) for x in OBSERVATION_FIELDS] == fixture["layout"]
     path = tmp_path / "mapping.json"

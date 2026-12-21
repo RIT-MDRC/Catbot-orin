@@ -10,7 +10,6 @@ import signal
 import subprocess
 import threading
 import time
-from pathlib import Path
 
 import pytest
 import rclpy
@@ -45,10 +44,10 @@ from catbot_interfaces.msg import (
     SupervisorStatus,
 )
 from catbot_interfaces.srv import GetSupervisorStatus, SupervisorJob
+from tests.paths import PROJECT_ROOT_DIR
 
 pytestmark = pytest.mark.ros
-ROOT = Path(__file__).resolve().parents[1]
-FIXTURES = ROOT / "external/Catbot/tests/fixtures"
+FIXTURES = PROJECT_ROOT_DIR / "external/Catbot/tests/fixtures"
 
 
 def test_colcon_discovers_one_copy_of_each_shared_package(tmp_path):
@@ -59,7 +58,7 @@ def test_colcon_discovers_one_copy_of_each_shared_package(tmp_path):
             str(tmp_path / "colcon-log"),
             "list",
         ],
-        cwd=ROOT,
+        cwd=PROJECT_ROOT_DIR,
         text=True,
         capture_output=True,
         check=True,
@@ -76,14 +75,14 @@ def test_colcon_discovers_one_copy_of_each_shared_package(tmp_path):
         "catbot_supervisor_orin",
     ):
         assert len(packages.get(name, [])) == 1, output
-        source = ROOT / packages[name][0]
-        assert source.absolute() == ROOT / "src" / name
+        source = PROJECT_ROOT_DIR / packages[name][0]
+        assert source.absolute() == PROJECT_ROOT_DIR / "src" / name
         # catbot_policy and catbot_supervisor_orin are owned by this
         # repository; the rest are symlinks into catbot-common.
         expected = (
-            ROOT / "src" / name
+            PROJECT_ROOT_DIR / "src" / name
             if name in ("catbot_policy", "catbot_supervisor_orin")
-            else ROOT / "external/catbot-common/src" / name
+            else PROJECT_ROOT_DIR / "external/catbot-common/src" / name
         )
         assert source.resolve() == expected
 
@@ -1033,7 +1032,7 @@ def test_simulation_orin_entrypoint(tmp_path, use_profile):
     fixture = json.loads((FIXTURES / "contract.json").read_text())
     profile = load_profile(profile_values(fixture["mapping"])) if use_profile else None
     if profile:
-        owned = load_profile(ROOT / "src/catbot_launcher/config/robot.json")
+        owned = load_profile(PROJECT_ROOT_DIR / "src/catbot_launcher/config/robot.json")
         profile = load_profile(
             {
                 **profile,

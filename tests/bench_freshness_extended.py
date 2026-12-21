@@ -38,23 +38,26 @@ from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock
 
 ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
-ROOT = Path(ARGS[0]).resolve() if ARGS else Path(__file__).parents[1]
+PROJECT_ROOT_DIR = (
+    Path(ARGS[0]).resolve() if ARGS else Path(__file__).resolve().parents[1]
+)
 JITTER_SECONDS = 30.0
 for index, arg in enumerate(sys.argv):
     if arg == "--jitter-seconds" and index + 1 < len(sys.argv):
         JITTER_SECONDS = float(sys.argv[index + 1])
-sys.argv = [sys.argv[0], str(ROOT)]
+sys.argv = [sys.argv[0], str(PROJECT_ROOT_DIR)]
 
-sys.path.insert(0, str(Path(__file__).parent))
+TESTS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(TESTS_DIR))
 for package in (
     "catbot_supervisor",
     "catbot_supervisor_orin",
     "catbot_policy",
     "catbot_description",
 ):
-    sys.path.insert(0, str(ROOT / "src" / package))
+    sys.path.insert(0, str(PROJECT_ROOT_DIR / "src" / package))
 # Pi homing helpers come from the test-only Catbot checkout.
-sys.path.insert(0, str(ROOT / "external/Catbot/src/catbot_supervisor_pi"))
+sys.path.insert(0, str(PROJECT_ROOT_DIR / "external/Catbot/src/catbot_supervisor_pi"))
 
 import bench_supervisor_freshness as base
 from catbot_supervisor.health import compute_warning, health_reason
@@ -490,7 +493,7 @@ def allocation_section():
 
 def main():
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
-    logger.info("source root: %s", ROOT)
+    logger.info("source root: %s", PROJECT_ROOT_DIR)
     distribution_section()
     orin_section()
     pi_section()

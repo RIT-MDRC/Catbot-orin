@@ -12,14 +12,14 @@ ROS is needed.
 import os
 import sys
 import unittest
-from pathlib import Path
 
 from catbot_supervisor_orin.process import run_process
 
-POLICY_ROOT = Path(__file__).resolve().parents[1]
+from tests.paths import POLICY_ROOT_DIR
+
 SCRIPTS = (
-    POLICY_ROOT / "pull_policy.py",
-    POLICY_ROOT / "catbot_policy" / "inference" / "setup_environment.py",
+    POLICY_ROOT_DIR / "pull_policy.py",
+    POLICY_ROOT_DIR / "catbot_policy" / "inference" / "setup_environment.py",
 )
 
 

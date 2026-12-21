@@ -23,9 +23,9 @@ from std_srvs.srv import Trigger
 
 from catbot_description import load_profile, profile_hash
 from catbot_interfaces.msg import ActuatorPositionCommand, PolicyFeedback, PolicyMetrics
+from tests.paths import PROJECT_ROOT_DIR
 
 pytestmark = pytest.mark.ros
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_all_local_simulation_with_real_workers(tmp_path):
@@ -54,8 +54,11 @@ def test_all_local_simulation_with_real_workers(tmp_path):
         "robot_description:=" + json.dumps(profile),
         f"run_directory:={run}",
         f"policy_bundle:={run / 'training-bundle'}",
-        f"rollout_repository:={ROOT / 'external/catbot_sim_rollout'}",
-        f"policy_worker_project:={ROOT / 'src/catbot_policy/catbot_policy/inference'}",
+        f"rollout_repository:={PROJECT_ROOT_DIR / 'external/catbot_sim_rollout'}",
+        (
+            "policy_worker_project:="
+            f"{PROJECT_ROOT_DIR / 'src/catbot_policy/catbot_policy/inference'}"
+        ),
         f"worker_environment:={environment}",
         "worker_sync:=false",
         f"policy_worker_environment:={environment}",

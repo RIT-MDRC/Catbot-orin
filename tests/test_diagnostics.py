@@ -2,7 +2,6 @@
 
 import importlib.util
 import sys
-from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock
 
@@ -17,6 +16,8 @@ from catbot_launcher.health import (
     motor_status,
 )
 from catbot_launcher.zed_watchdog import Health
+
+from tests.paths import PROJECT_ROOT_DIR
 
 
 def stamped(second=1, **kwargs):
@@ -154,10 +155,7 @@ def adapter(monkeypatch):
         module = ModuleType(name)
         module.__dict__.update(members)
         monkeypatch.setitem(sys.modules, name, module)
-    path = (
-        Path(__file__).resolve().parents[1]
-        / "src/catbot_launcher/catbot_launcher/diagnostics.py"
-    )
+    path = PROJECT_ROOT_DIR / "src/catbot_launcher/catbot_launcher/diagnostics.py"
     spec = importlib.util.spec_from_file_location("diagnostics_test_adapter", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

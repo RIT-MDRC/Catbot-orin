@@ -37,6 +37,7 @@ EXCLUDED_PARTS = {
     "catbot_supervisor",
 }
 DEFAULT_ROOTS = ("src", "tests", "scripts")
+PROJECT_ROOT_DIR = Path(__file__).resolve().parents[1]
 
 
 def find_suppressions(roots: list[Path]) -> list[str]:
@@ -57,8 +58,9 @@ def find_suppressions(roots: list[Path]) -> list[str]:
 
 def main(argv: list[str]) -> int:
     """Scan the given roots, or src/tests/scripts by default."""
-    repo = Path(__file__).resolve().parent.parent
-    roots = [Path(arg) for arg in argv] or [repo / name for name in DEFAULT_ROOTS]
+    roots = [Path(arg) for arg in argv] or [
+        PROJECT_ROOT_DIR / name for name in DEFAULT_ROOTS
+    ]
     hits = find_suppressions(roots)
     for hit in hits:
         sys.stdout.write(f"{hit}\n")

@@ -30,13 +30,14 @@ from pathlib import Path
 
 # Bare-script invocation (uv run, no ROS/PYTHONPATH): mirror run_worker.py so
 # catbot_policy and its catbot_description sibling resolve from the source tree.
-policy_root = Path(__file__).resolve().parent
-sys.path.insert(0, str(policy_root))
+POLICY_ROOT_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(POLICY_ROOT_DIR))
 description_root = os.environ.get(
-    "CATBOT_DESCRIPTION_PACKAGE_ROOT", str(policy_root.parent / "catbot_description")
+    "CATBOT_DESCRIPTION_PACKAGE_ROOT",
+    str(POLICY_ROOT_DIR.parent / "catbot_description"),
 )
 sys.path.insert(0, description_root)
-sys.path.insert(0, str(policy_root.parent / "catbot_supervisor_orin"))
+sys.path.insert(0, str(POLICY_ROOT_DIR.parent / "catbot_supervisor_orin"))
 main = importlib.import_module("catbot_policy.deployment").main
 
 if __name__ == "__main__":

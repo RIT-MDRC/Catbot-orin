@@ -31,10 +31,8 @@ from catbot_description import default_mapping_path
 
 # pull_policy.py selects this link after a successful download/export/load.
 # Set this variable to another directory to choose a fixed policy instead.
-POLICY_BUNDLE = str(
-    Path(find_spec("catbot_policy").origin).resolve().parents[1]
-    / "artifacts/selected/bundle"
-)
+POLICY_ROOT_DIR = Path(find_spec("catbot_policy").origin).resolve().parents[1]
+POLICY_BUNDLE = str(POLICY_ROOT_DIR / "artifacts/selected/bundle")
 
 
 def _pi_gateway(context: object) -> list:

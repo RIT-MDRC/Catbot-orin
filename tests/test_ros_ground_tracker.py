@@ -3,7 +3,6 @@
 import json
 import time
 from itertools import pairwise
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -24,9 +23,10 @@ from catbot_interfaces.msg import (
     BodyKinematicState,
     PolicyFeedback,
 )
+from tests.paths import PROJECT_ROOT_DIR
 
 pytestmark = pytest.mark.ros
-FIXTURES = Path(__file__).resolve().parents[1] / "external/Catbot/tests/fixtures"
+FIXTURES = PROJECT_ROOT_DIR / "external/Catbot/tests/fixtures"
 
 
 def test_reset_and_obstruction_gate_cmd_without_interrupting_feedback(tmp_path):

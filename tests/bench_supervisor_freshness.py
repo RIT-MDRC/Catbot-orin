@@ -23,14 +23,18 @@ from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock
 
-ROOT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).parents[1]
+PROJECT_ROOT_DIR = (
+    Path(sys.argv[1]).resolve()
+    if len(sys.argv) > 1
+    else Path(__file__).resolve().parents[1]
+)
 for package in (
     "catbot_supervisor",
     "catbot_supervisor_orin",
     "catbot_policy",
     "catbot_description",
 ):
-    sys.path.insert(0, str(ROOT / "src" / package))
+    sys.path.insert(0, str(PROJECT_ROOT_DIR / "src" / package))
 
 from catbot_supervisor.core import ActionGate, Limits, Mode
 from catbot_supervisor_orin.preflight import (
@@ -171,7 +175,7 @@ def policy_step():
         module.__dict__.update(attrs)
         sys.modules[name] = module
     try:
-        path = ROOT / "src/catbot_policy/catbot_policy/node.py"
+        path = PROJECT_ROOT_DIR / "src/catbot_policy/catbot_policy/node.py"
         spec = importlib.util.spec_from_file_location("bench_policy_node", path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
@@ -256,7 +260,7 @@ def policy_step():
 
 def main():
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
-    logger.info("source root: %s", ROOT)
+    logger.info("source root: %s", PROJECT_ROOT_DIR)
     bench("gate.check (healthy)", gate_check(), 20000)
     bench("gate.action (accept)", gate_action(), 20000)
     bench("gate.heartbeat (+check)", gate_heartbeat(), 20000)

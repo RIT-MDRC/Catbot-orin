@@ -12,7 +12,9 @@ from unittest.mock import patch
 
 from mapping_fixture import mapping_values
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tests.paths import POLICY_ROOT_DIR
+
+sys.path.insert(0, str(POLICY_ROOT_DIR))
 import pytest
 from catbot_policy.configuration import validate_mapping
 from catbot_policy.files import sha256_file

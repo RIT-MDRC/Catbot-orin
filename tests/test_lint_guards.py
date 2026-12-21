@@ -1,12 +1,12 @@
 """Lint guards: the suppression ban must catch violations."""
 
 import sys
-from pathlib import Path
 
 from catbot_supervisor_orin.process import run_process
 
-ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "scripts/check_no_inline_suppressions.py"
+from tests.paths import PROJECT_ROOT_DIR
+
+SCRIPT = PROJECT_ROOT_DIR / "scripts/check_no_inline_suppressions.py"
 
 
 def run_guard(root):

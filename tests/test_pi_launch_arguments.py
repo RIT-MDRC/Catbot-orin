@@ -2,7 +2,6 @@
 
 import ast
 import importlib
-from pathlib import Path
 
 import pytest
 from catbot_launcher.scenarios import pi_launch_overrides
@@ -11,18 +10,19 @@ from catbot_supervisor_orin.pi_launch_arguments import (
     PI_LAUNCH_FILE_ARGUMENT_NAMES,
 )
 
-ROOT = Path(__file__).parents[1]
+from tests.paths import PROJECT_ROOT_DIR
 
 
 def test_no_vendored_pi_defaults_module_or_imports():
     assert not (
-        ROOT / "src/catbot_supervisor_orin/catbot_supervisor_orin/pi_defaults.py"
+        PROJECT_ROOT_DIR
+        / "src/catbot_supervisor_orin/catbot_supervisor_orin/pi_defaults.py"
     ).exists()
     for path in [
-        *ROOT.glob("src/*/catbot_*/**/*.py"),
-        *ROOT.glob("src/*/launch/*.py"),
-        ROOT / "AGENTS.md",
-        *ROOT.glob("docs/*.md"),
+        *PROJECT_ROOT_DIR.glob("src/*/catbot_*/**/*.py"),
+        *PROJECT_ROOT_DIR.glob("src/*/launch/*.py"),
+        PROJECT_ROOT_DIR / "AGENTS.md",
+        *PROJECT_ROOT_DIR.glob("docs/*.md"),
     ]:
         if "build" in path.parts:
             continue
@@ -37,7 +37,7 @@ def test_name_contract_has_no_duplicates_or_removed_gain_settings():
 
 
 @pytest.mark.skipif(
-    not (ROOT / "external/Catbot/src/catbot_supervisor_pi").is_dir(),
+    not (PROJECT_ROOT_DIR / "external/Catbot/src/catbot_supervisor_pi").is_dir(),
     reason="test-only Catbot checkout absent",
 )
 def test_name_contract_matches_pi_launch_argument_names():
@@ -97,7 +97,9 @@ def test_invalid_overrides_are_rejected(values):
 
 
 def test_standalone_launch_declares_unset_overrides_only():
-    source = (ROOT / "src/catbot_policy/launch/catbot.launch.py").read_text()
+    source = (
+        PROJECT_ROOT_DIR / "src/catbot_policy/launch/catbot.launch.py"
+    ).read_text()
     tree = ast.parse(source)
     assert "PI_LAUNCH_ARGUMENT_NAMES" in source
     assert "RPI_DEFAULTS" not in source

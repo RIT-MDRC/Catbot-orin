@@ -1,11 +1,12 @@
 """Exported Foxglove layout contracts; SDK notebook layouts are not import files."""
 
 import json
-from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1] / "foxglove"
+from tests.paths import PROJECT_ROOT_DIR
+
+FOXGLOVE_DIR = PROJECT_ROOT_DIR / "foxglove"
 
 
 def leaves(tree):
@@ -18,7 +19,7 @@ def leaves(tree):
 
 @pytest.mark.parametrize("filename", ["main-dashboard.json", "software-estop.json"])
 def test_layout_import_uses_exported_mosaic_and_registered_panel_ids(filename):
-    data = json.loads((ROOT / filename).read_text())
+    data = json.loads((FOXGLOVE_DIR / filename).read_text())
     assert {
         "configById",
         "layout",
@@ -58,7 +59,7 @@ def test_layout_import_uses_exported_mosaic_and_registered_panel_ids(filename):
 
 
 def test_policy_start_and_script_execution_are_independent_controls():
-    configs = json.loads((ROOT / "main-dashboard.json").read_text())[
+    configs = json.loads((FOXGLOVE_DIR / "main-dashboard.json").read_text())[
         "configById"
     ].values()
     start = next(
@@ -75,7 +76,7 @@ def test_policy_start_and_script_execution_are_independent_controls():
 
 
 def test_main_dashboard_status_and_recovery_controls():
-    data = json.loads((ROOT / "main-dashboard.json").read_text())
+    data = json.loads((FOXGLOVE_DIR / "main-dashboard.json").read_text())
     configs = list(data["configById"].values())
     heartbeat = next(
         c for c in configs if c.get("topicPath") == "/orin/supervisor/heartbeat"

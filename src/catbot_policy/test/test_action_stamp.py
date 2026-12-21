@@ -3,13 +3,14 @@
 import importlib.util
 import queue
 import sys
-from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tests.paths import POLICY_ROOT_DIR
+
+sys.path.insert(0, str(POLICY_ROOT_DIR))
 
 NAMES = [f"joint_{index}" for index in range(12)]
 
@@ -37,7 +38,7 @@ def adapter(monkeypatch):
         module = ModuleType(name)
         module.__dict__.update(attrs)
         monkeypatch.setitem(sys.modules, name, module)
-    path = Path(__file__).parents[1] / "catbot_policy/node.py"
+    path = POLICY_ROOT_DIR / "catbot_policy/node.py"
     spec = importlib.util.spec_from_file_location("stamp_adapter_test", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

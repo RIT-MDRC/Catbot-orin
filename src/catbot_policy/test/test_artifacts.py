@@ -6,7 +6,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tests.paths import POLICY_ROOT_DIR
+
+sys.path.insert(0, str(POLICY_ROOT_DIR))
 
 import pytest
 from catbot_policy.artifacts import (

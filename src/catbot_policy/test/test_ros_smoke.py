@@ -24,10 +24,11 @@ from catbot_interfaces.msg import (
     PolicyFeedback,
     PolicyMetrics,
 )
+from tests.paths import PROJECT_ROOT_DIR
 
 __all__ = ["rclpy_implementation"]
 
-FIXTURES = Path(__file__).resolve().parents[3] / "external/Catbot/tests/fixtures"
+FIXTURES = PROJECT_ROOT_DIR / "external/Catbot/tests/fixtures"
 
 
 def feedback_values():
