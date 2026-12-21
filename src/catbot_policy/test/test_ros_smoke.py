@@ -27,7 +27,8 @@ from catbot_interfaces.msg import (
 
 __all__ = ["rclpy_implementation"]
 
-FIXTURES = Path(__file__).resolve().parents[3] / "external/Catbot/tests/fixtures"
+PROJECT_ROOT_DIR = Path(__file__).resolve().parents[3]
+FIXTURES = PROJECT_ROOT_DIR / "external/Catbot/tests/fixtures"
 
 
 def feedback_values():

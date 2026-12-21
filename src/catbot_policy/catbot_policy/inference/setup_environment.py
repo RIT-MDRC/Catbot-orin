@@ -8,13 +8,15 @@ from pathlib import Path
 
 # Bare-script invocation (python3, no ROS/PYTHONPATH): mirror run_worker.py so
 # catbot_policy and its catbot_description sibling resolve from the source tree.
-policy_root = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(policy_root))
+POLICY_ROOT_DIR = Path(__file__).resolve().parents[2]
+INFERENCE_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(POLICY_ROOT_DIR))
 description_root = os.environ.get(
-    "CATBOT_DESCRIPTION_PACKAGE_ROOT", str(policy_root.parent / "catbot_description")
+    "CATBOT_DESCRIPTION_PACKAGE_ROOT",
+    str(POLICY_ROOT_DIR.parent / "catbot_description"),
 )
 sys.path.insert(0, description_root)
-sys.path.insert(0, str(policy_root.parent / "catbot_supervisor_orin"))
+sys.path.insert(0, str(POLICY_ROOT_DIR.parent / "catbot_supervisor_orin"))
 inference_python = importlib.import_module(
     "catbot_policy.configuration"
 ).inference_python
@@ -44,9 +46,8 @@ def main() -> None:
         parser.error(
             "CPU uses the locked project; CUDA package sources are not applicable"
         )
-    project = Path(__file__).resolve().parent
     environment = (
-        (args.environment or project / (".venv-cuda" if cuda else ".venv"))
+        (args.environment or INFERENCE_DIR / (".venv-cuda" if cuda else ".venv"))
         .expanduser()
         .resolve()
     )
@@ -97,7 +98,7 @@ def main() -> None:
             "sync",
             "--locked",
             "--project",
-            str(project),
+            str(INFERENCE_DIR),
             "--python",
             selected_python,
         )
@@ -120,7 +121,7 @@ def main() -> None:
         "run",
         "--no-sync",
         "--project",
-        str(project / "cuda" if cuda else project),
+        str(INFERENCE_DIR / "cuda" if cuda else INFERENCE_DIR),
         "--python",
         selected_python,
         "python",

@@ -14,6 +14,8 @@ from mapping_fixture import profile_values
 
 from catbot_description import load_profile, to_mapping
 
+PROJECT_ROOT_DIR = Path(__file__).resolve().parents[1]
+
 
 @pytest.mark.parametrize("offset", [[0.2, 0.1, 0.05], [-0.1, 0.3, 0.08]])
 def test_profile_transforms_camera_pose_velocity_and_joint_feedback(
@@ -52,7 +54,7 @@ def test_profile_transforms_camera_pose_velocity_and_joint_feedback(
         module = ModuleType(name)
         module.__dict__.update(members)
         monkeypatch.setitem(sys.modules, name, module)
-    path = Path(__file__).parents[1] / "src/catbot_sim/catbot_sim/physical.py"
+    path = PROJECT_ROOT_DIR / "src/catbot_sim/catbot_sim/physical.py"
     spec = importlib.util.spec_from_file_location("profile_physical_test", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

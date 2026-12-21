@@ -9,11 +9,9 @@ from catbot_policy.runtime import finite_tensor, validate_metadata
 from hypothesis import given
 from hypothesis import strategies as st
 
+PROJECT_ROOT_DIR = Path(__file__).resolve().parents[3]
 FIXTURE = json.loads(
-    (
-        Path(__file__).resolve().parents[3]
-        / "external/Catbot/tests/fixtures/contract.json"
-    ).read_text()
+    (PROJECT_ROOT_DIR / "external/Catbot/tests/fixtures/contract.json").read_text()
 )
 INVALID = st.one_of(
     st.booleans(), st.sampled_from([float("nan"), float("inf"), -float("inf")])

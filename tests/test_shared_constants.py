@@ -14,7 +14,8 @@ from catbot_supervisor_orin.configuration import ORIN_DEFAULTS
 
 from catbot_description import COMMAND_TIMEOUT_SECONDS
 
-CONFIG = Path(__file__).parents[1] / "src/catbot_launcher/config"
+PROJECT_ROOT_DIR = Path(__file__).resolve().parents[1]
+CONFIG = PROJECT_ROOT_DIR / "src/catbot_launcher/config"
 
 
 def test_orin_supervisor_yaml_matches_orin_defaults():

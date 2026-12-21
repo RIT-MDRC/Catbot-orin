@@ -9,7 +9,8 @@ from unittest.mock import Mock
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+POLICY_ROOT_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(POLICY_ROOT_DIR))
 from catbot_policy.configuration import POLICY_DEFAULTS, POLICY_PARAMETERS
 
 
@@ -36,7 +37,7 @@ def adapter(monkeypatch):
         module = ModuleType(name)
         module.__dict__.update(attrs)
         monkeypatch.setitem(sys.modules, name, module)
-    path = Path(__file__).parents[1] / "catbot_policy/node.py"
+    path = POLICY_ROOT_DIR / "catbot_policy/node.py"
     spec = importlib.util.spec_from_file_location("command_adapter_test", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

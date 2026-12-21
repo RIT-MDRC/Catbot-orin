@@ -14,13 +14,13 @@ from mapping_fixture import profile_values
 
 from catbot_description import load_profile, profile_hash
 
+PROJECT_ROOT_DIR = Path(__file__).resolve().parents[3]
+
 
 @pytest.fixture
 def provider():
     fixture = json.loads(
-        (
-            Path(__file__).parents[3] / "external/Catbot/tests/fixtures/contract.json"
-        ).read_text()
+        (PROJECT_ROOT_DIR / "external/Catbot/tests/fixtures/contract.json").read_text()
     )
     metadata = fixture["metadata"]
     mapping = fixture["mapping"]
@@ -97,7 +97,7 @@ def test_fake_rollout_reports_supplied_profile(provider, configured):
             geometry={"upper_length_m": 0.2, "lower_length_m": 0.3},
         )
         description = load_profile(description)
-    worker = Path(__file__).parents[3] / "external/Catbot/tests/fixtures/fake_worker.py"
+    worker = PROJECT_ROOT_DIR / "external/Catbot/tests/fixtures/fake_worker.py"
     result = run_process(
         [
             sys.executable,
@@ -117,8 +117,7 @@ def test_fake_rollout_reports_supplied_profile(provider, configured):
         env={
             **os.environ,
             "CATBOT_DESCRIPTION_PACKAGE_ROOT": str(
-                Path(__file__).parents[3]
-                / "external/catbot-common/src/catbot_description"
+                PROJECT_ROOT_DIR / "external/catbot-common/src/catbot_description"
             ),
         },
     )
@@ -151,9 +150,7 @@ def test_conditioned_provider_hardware_survives_feedback_validation(provider):
     value["hardware"] = [i / 34 for i in range(34)]
     validate_provider_contract(value, metadata, mapping, description)
     fixture = json.loads(
-        (
-            Path(__file__).parents[3] / "external/Catbot/tests/fixtures/contract.json"
-        ).read_text()
+        (PROJECT_ROOT_DIR / "external/Catbot/tests/fixtures/contract.json").read_text()
     )
     feedback = {**fixture["feedback"], "hardware": value["hardware"]}
     assert validate_feedback(feedback)["hardware"] == value["hardware"]

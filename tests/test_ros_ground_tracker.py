@@ -26,7 +26,8 @@ from catbot_interfaces.msg import (
 )
 
 pytestmark = pytest.mark.ros
-FIXTURES = Path(__file__).resolve().parents[1] / "external/Catbot/tests/fixtures"
+PROJECT_ROOT_DIR = Path(__file__).resolve().parents[1]
+FIXTURES = PROJECT_ROOT_DIR / "external/Catbot/tests/fixtures"
 
 
 def test_reset_and_obstruction_gate_cmd_without_interrupting_feedback(tmp_path):

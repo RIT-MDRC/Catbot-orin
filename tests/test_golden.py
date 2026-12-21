@@ -6,9 +6,8 @@ import pytest
 from catbot_policy.protocol import OBSERVATION_FIELDS, validate_feedback
 from catbot_sim.mapping import apply_positions
 
-FIXTURE = (
-    Path(__file__).resolve().parents[1] / "external/Catbot/tests/fixtures/contract.json"
-)
+PROJECT_ROOT_DIR = Path(__file__).resolve().parents[1]
+FIXTURE = PROJECT_ROOT_DIR / "external/Catbot/tests/fixtures/contract.json"
 
 
 def test_shared_golden_contract():

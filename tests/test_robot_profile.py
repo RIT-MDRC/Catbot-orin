@@ -4,9 +4,11 @@ from pathlib import Path
 
 from catbot_description import foundation_config, load_profile, to_mapping
 
+PROJECT_ROOT_DIR = Path(__file__).resolve().parents[1]
+
 
 def test_owned_profile_is_valid_and_provides_all_hardware_io():
-    path = Path(__file__).parents[1] / "src/catbot_launcher/config/robot.json"
+    path = PROJECT_ROOT_DIR / "src/catbot_launcher/config/robot.json"
     profile = load_profile(path)
     mapping = to_mapping(profile)
     hardware = foundation_config({"robot_profile": "default"}, profile)

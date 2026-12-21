@@ -28,11 +28,15 @@ from pathlib import Path
 
 import torch
 
-ROOT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path(__file__).parents[1]
-sys.path.insert(0, str(ROOT / "src" / "catbot_policy"))
-sys.path.insert(0, str(ROOT / "src" / "catbot_policy" / "test"))
-sys.path.insert(0, str(ROOT / "src" / "catbot_description"))
-sys.path.insert(0, str(ROOT / "src" / "catbot_description" / "test"))
+PROJECT_ROOT_DIR = (
+    Path(sys.argv[1]).resolve()
+    if len(sys.argv) > 1
+    else Path(__file__).resolve().parents[1]
+)
+sys.path.insert(0, str(PROJECT_ROOT_DIR / "src" / "catbot_policy"))
+sys.path.insert(0, str(PROJECT_ROOT_DIR / "src" / "catbot_policy" / "test"))
+sys.path.insert(0, str(PROJECT_ROOT_DIR / "src" / "catbot_description"))
+sys.path.insert(0, str(PROJECT_ROOT_DIR / "src" / "catbot_description" / "test"))
 
 from catbot_policy.protocol import validate_feedback
 from catbot_policy.runtime import (
@@ -196,7 +200,7 @@ def bench_runtime(label: str, actor: torch.nn.Module, version: int):
 
 def main():
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
-    logger.info("source root: %s", ROOT)
+    logger.info("source root: %s", PROJECT_ROOT_DIR)
     logger.info(
         "torch %s, threads=%s, device=cpu", torch.__version__, torch.get_num_threads()
     )

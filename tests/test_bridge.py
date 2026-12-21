@@ -12,8 +12,10 @@ from unittest.mock import Mock
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
-GOLDEN = json.loads((ROOT / "external/Catbot/tests/fixtures/contract.json").read_text())
+PROJECT_ROOT_DIR = Path(__file__).resolve().parents[1]
+GOLDEN = json.loads(
+    (PROJECT_ROOT_DIR / "external/Catbot/tests/fixtures/contract.json").read_text()
+)
 
 
 class Message:
@@ -94,7 +96,7 @@ def bridge_module(monkeypatch):
     )
     module("catbot_sim.visualization", ScenePublisher=Mock())
     spec = importlib.util.spec_from_file_location(
-        "catbot_sim.bridge", ROOT / "src/catbot_sim/catbot_sim/bridge.py"
+        "catbot_sim.bridge", PROJECT_ROOT_DIR / "src/catbot_sim/catbot_sim/bridge.py"
     )
     bridge = importlib.util.module_from_spec(spec)
     monkeypatch.setitem(sys.modules, "catbot_sim.bridge", bridge)

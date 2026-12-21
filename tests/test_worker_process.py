@@ -13,10 +13,8 @@ import pytest
 from catbot_sim.worker_process import WorkerProcess
 from catbot_supervisor_orin.process import start_process
 
-FAKE = (
-    Path(__file__).resolve().parents[1]
-    / "external/Catbot/tests/fixtures/fake_worker.py"
-)
+PROJECT_ROOT_DIR = Path(__file__).resolve().parents[1]
+FAKE = PROJECT_ROOT_DIR / "external/Catbot/tests/fixtures/fake_worker.py"
 
 
 @pytest.fixture

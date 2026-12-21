@@ -9,8 +9,10 @@ from unittest.mock import Mock
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
-GOLDEN = json.loads((ROOT / "external/Catbot/tests/fixtures/contract.json").read_text())
+PROJECT_ROOT_DIR = Path(__file__).resolve().parents[1]
+GOLDEN = json.loads(
+    (PROJECT_ROOT_DIR / "external/Catbot/tests/fixtures/contract.json").read_text()
+)
 
 
 class Message:
@@ -88,7 +90,7 @@ def supervisor(monkeypatch, tmp_path):
         module = ModuleType(name)
         module.__dict__.update(members)
         monkeypatch.setitem(sys.modules, name, module)
-    path = ROOT / "src/catbot_sim/catbot_sim/supervisor.py"
+    path = PROJECT_ROOT_DIR / "src/catbot_sim/catbot_sim/supervisor.py"
     spec = importlib.util.spec_from_file_location("simulation_supervisor_test", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

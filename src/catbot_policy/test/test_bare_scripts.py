@@ -16,10 +16,10 @@ from pathlib import Path
 
 from catbot_supervisor_orin.process import run_process
 
-POLICY_ROOT = Path(__file__).resolve().parents[1]
+POLICY_ROOT_DIR = Path(__file__).resolve().parents[1]
 SCRIPTS = (
-    POLICY_ROOT / "pull_policy.py",
-    POLICY_ROOT / "catbot_policy" / "inference" / "setup_environment.py",
+    POLICY_ROOT_DIR / "pull_policy.py",
+    POLICY_ROOT_DIR / "catbot_policy" / "inference" / "setup_environment.py",
 )
 
 

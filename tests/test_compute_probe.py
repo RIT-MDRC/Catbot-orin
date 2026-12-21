@@ -7,12 +7,11 @@ from pathlib import Path
 from catbot_policy.configuration import POLICY_DEFAULTS
 from catbot_supervisor_orin.preflight import ComputeProbe
 
+PROJECT_ROOT_DIR = Path(__file__).resolve().parents[1]
+
 
 def test_compute_probe_uses_isolated_worker_and_finishes_without_ros_blocking(tmp_path):
-    fake = (
-        Path(__file__).resolve().parents[1]
-        / "external/Catbot/tests/fixtures/fake_worker.py"
-    )
+    fake = PROJECT_ROOT_DIR / "external/Catbot/tests/fixtures/fake_worker.py"
     parameters = {
         **POLICY_DEFAULTS,
         "policy_worker_project": str(tmp_path),

@@ -1,5 +1,6 @@
 import importlib
 import json
+from pathlib import Path
 
 import pytest
 from catbot_launcher.scenarios import (
@@ -9,6 +10,8 @@ from catbot_launcher.scenarios import (
 )
 from hypothesis import given
 from hypothesis import strategies as st
+
+PROJECT_ROOT_DIR = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.parametrize(
@@ -143,14 +146,13 @@ def test_launch_applies_overrides_and_routes_workers(
 ):
     """Execute launch assembly using controlled YAML and CLI overrides."""
     sys = importlib.import_module("sys")
-    path = importlib.import_module("pathlib").Path
     module_type = importlib.import_module("types").ModuleType
     simple_namespace = importlib.import_module("types").SimpleNamespace
     mock = importlib.import_module("unittest.mock").Mock
 
     build_launch = importlib.import_module("catbot_launcher.scenarios").build_launch
 
-    share = path(__file__).resolve().parents[1] / "src/catbot_launcher"
+    share = PROJECT_ROOT_DIR / "src/catbot_launcher"
     declarations, opaque, description = mock(), mock(), mock()
     modules = {
         "ament_index_python.packages": {
@@ -177,7 +179,7 @@ def test_launch_applies_overrides_and_routes_workers(
         monkeypatch.setitem(sys.modules, name, module)
     monkeypatch.setenv(
         "CATBOT_LAUNCH_DEFAULTS",
-        str(path(__file__).with_name("fixtures") / "launch_defaults.yaml"),
+        str(PROJECT_ROOT_DIR / "tests/fixtures/launch_defaults.yaml"),
     )
     assert build_launch(scenario) is description.return_value
     defaults = {

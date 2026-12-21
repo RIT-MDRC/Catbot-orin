@@ -18,8 +18,8 @@ from pathlib import Path
 from cosmic_ray.work_db import use_db
 from cosmic_ray.work_item import WorkerOutcome, WorkResult
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "src/catbot_supervisor_orin"))
+PROJECT_ROOT_DIR = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(PROJECT_ROOT_DIR / "src/catbot_supervisor_orin"))
 from catbot_supervisor_orin.process import run_process
 
 logger = logging.getLogger(__name__)
@@ -43,7 +43,7 @@ OPERATORS = re.compile(
 def profiles():
     geometry_tests = (
         "tests/test_ground_geometry.py"
-        if (ROOT / "tests/test_ground_geometry.py").exists()
+        if (PROJECT_ROOT_DIR / "tests/test_ground_geometry.py").exists()
         else "tests/test_ground.py"
     )
     return {
@@ -128,10 +128,13 @@ def snapshot(destination):
         "external/Catbot/tests/fixtures",
     ):
         shutil.copytree(
-            ROOT / directory, destination / directory, symlinks=True, ignore=ignore
+            PROJECT_ROOT_DIR / directory,
+            destination / directory,
+            symlinks=True,
+            ignore=ignore,
         )
     for name in ("pytest.ini", "conftest.py"):
-        shutil.copy2(ROOT / name, destination / name)
+        shutil.copy2(PROJECT_ROOT_DIR / name, destination / name)
 
 
 def hashes(work, paths):
@@ -349,7 +352,9 @@ def main():
         if args.output
         else Path(tempfile.mkdtemp(prefix="catbot-mutations-"))
     )
-    if output.is_relative_to(ROOT) or ROOT.is_relative_to(output):
+    if output.is_relative_to(PROJECT_ROOT_DIR) or PROJECT_ROOT_DIR.is_relative_to(
+        output
+    ):
         parser.error("Mutation output must be outside the source checkout")
     output.mkdir(exist_ok=True, parents=True)
     if any(output.iterdir()):

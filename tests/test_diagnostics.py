@@ -18,6 +18,8 @@ from catbot_launcher.health import (
 )
 from catbot_launcher.zed_watchdog import Health
 
+PROJECT_ROOT_DIR = Path(__file__).resolve().parents[1]
+
 
 def stamped(second=1, **kwargs):
     return SimpleNamespace(stamp=SimpleNamespace(sec=second, nanosec=0), **kwargs)
@@ -154,10 +156,7 @@ def adapter(monkeypatch):
         module = ModuleType(name)
         module.__dict__.update(members)
         monkeypatch.setitem(sys.modules, name, module)
-    path = (
-        Path(__file__).resolve().parents[1]
-        / "src/catbot_launcher/catbot_launcher/diagnostics.py"
-    )
+    path = PROJECT_ROOT_DIR / "src/catbot_launcher/catbot_launcher/diagnostics.py"
     spec = importlib.util.spec_from_file_location("diagnostics_test_adapter", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
