@@ -1,10 +1,7 @@
 """Orin owns the deployed robot; tests validate behavior, not current dimensions."""
 
-from pathlib import Path
-
 from catbot_description import foundation_config, load_profile, to_mapping
-
-PROJECT_ROOT_DIR = Path(__file__).resolve().parents[1]
+from tests.paths import PROJECT_ROOT_DIR
 
 
 def test_owned_profile_is_valid_and_provides_all_hardware_io():

@@ -2,7 +2,6 @@
 
 import importlib.util
 import sys
-from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock
 
@@ -18,7 +17,7 @@ from catbot_launcher.health import (
 )
 from catbot_launcher.zed_watchdog import Health
 
-PROJECT_ROOT_DIR = Path(__file__).resolve().parents[1]
+from tests.paths import PROJECT_ROOT_DIR
 
 
 def stamped(second=1, **kwargs):

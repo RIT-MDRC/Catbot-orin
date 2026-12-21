@@ -24,10 +24,10 @@ from catbot_interfaces.msg import (
     PolicyFeedback,
     PolicyMetrics,
 )
+from tests.paths import PROJECT_ROOT_DIR
 
 __all__ = ["rclpy_implementation"]
 
-PROJECT_ROOT_DIR = Path(__file__).resolve().parents[3]
 FIXTURES = PROJECT_ROOT_DIR / "external/Catbot/tests/fixtures"
 
 

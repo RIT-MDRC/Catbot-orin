@@ -2,7 +2,6 @@
 
 import ast
 import importlib
-from pathlib import Path
 
 import pytest
 from catbot_launcher.scenarios import pi_launch_overrides
@@ -11,7 +10,7 @@ from catbot_supervisor_orin.pi_launch_arguments import (
     PI_LAUNCH_FILE_ARGUMENT_NAMES,
 )
 
-PROJECT_ROOT_DIR = Path(__file__).resolve().parents[1]
+from tests.paths import PROJECT_ROOT_DIR
 
 
 def test_no_vendored_pi_defaults_module_or_imports():

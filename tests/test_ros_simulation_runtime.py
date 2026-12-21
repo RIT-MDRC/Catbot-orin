@@ -23,9 +23,9 @@ from std_srvs.srv import Trigger
 
 from catbot_description import load_profile, profile_hash
 from catbot_interfaces.msg import ActuatorPositionCommand, PolicyFeedback, PolicyMetrics
+from tests.paths import PROJECT_ROOT_DIR
 
 pytestmark = pytest.mark.ros
-PROJECT_ROOT_DIR = Path(__file__).resolve().parents[1]
 
 
 def test_all_local_simulation_with_real_workers(tmp_path):

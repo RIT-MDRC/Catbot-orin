@@ -6,14 +6,12 @@ import json
 import math
 import sys
 from collections import deque
-from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
-PROJECT_ROOT_DIR = Path(__file__).resolve().parents[3]
-POLICY_ROOT_DIR = Path(__file__).resolve().parents[1]
+from tests.paths import POLICY_ROOT_DIR, PROJECT_ROOT_DIR
 
 
 @pytest.fixture

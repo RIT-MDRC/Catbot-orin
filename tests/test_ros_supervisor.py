@@ -4,7 +4,6 @@ import importlib
 import json
 import time
 from contextlib import contextmanager
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -39,8 +38,8 @@ from catbot_interfaces.srv import (
     RunScript,
     SupervisorJob,
 )
+from tests.paths import PROJECT_ROOT_DIR
 
-PROJECT_ROOT_DIR = Path(__file__).resolve().parents[1]
 FIXTURES = PROJECT_ROOT_DIR / "external/Catbot/tests/fixtures"
 
 

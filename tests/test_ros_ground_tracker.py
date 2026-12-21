@@ -3,7 +3,6 @@
 import json
 import time
 from itertools import pairwise
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -24,9 +23,9 @@ from catbot_interfaces.msg import (
     BodyKinematicState,
     PolicyFeedback,
 )
+from tests.paths import PROJECT_ROOT_DIR
 
 pytestmark = pytest.mark.ros
-PROJECT_ROOT_DIR = Path(__file__).resolve().parents[1]
 FIXTURES = PROJECT_ROOT_DIR / "external/Catbot/tests/fixtures"
 
 

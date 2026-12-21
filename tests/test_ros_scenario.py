@@ -10,7 +10,6 @@ import signal
 import subprocess
 import threading
 import time
-from pathlib import Path
 
 import pytest
 import rclpy
@@ -45,9 +44,9 @@ from catbot_interfaces.msg import (
     SupervisorStatus,
 )
 from catbot_interfaces.srv import GetSupervisorStatus, SupervisorJob
+from tests.paths import PROJECT_ROOT_DIR
 
 pytestmark = pytest.mark.ros
-PROJECT_ROOT_DIR = Path(__file__).resolve().parents[1]
 FIXTURES = PROJECT_ROOT_DIR / "external/Catbot/tests/fixtures"
 
 

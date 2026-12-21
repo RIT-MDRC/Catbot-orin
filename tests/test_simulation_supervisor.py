@@ -3,13 +3,13 @@
 import importlib.util
 import json
 import sys
-from pathlib import Path
 from types import ModuleType
 from unittest.mock import Mock
 
 import pytest
 
-PROJECT_ROOT_DIR = Path(__file__).resolve().parents[1]
+from tests.paths import PROJECT_ROOT_DIR
+
 GOLDEN = json.loads(
     (PROJECT_ROOT_DIR / "external/Catbot/tests/fixtures/contract.json").read_text()
 )

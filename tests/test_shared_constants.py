@@ -7,14 +7,12 @@ path. YAML cannot import the constants, so this test is the pin:
 edit one side without the other and it fails.
 """
 
-from pathlib import Path
-
 import yaml
 from catbot_supervisor_orin.configuration import ORIN_DEFAULTS
 
 from catbot_description import COMMAND_TIMEOUT_SECONDS
+from tests.paths import PROJECT_ROOT_DIR
 
-PROJECT_ROOT_DIR = Path(__file__).resolve().parents[1]
 CONFIG = PROJECT_ROOT_DIR / "src/catbot_launcher/config"
 
 

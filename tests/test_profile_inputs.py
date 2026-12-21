@@ -4,7 +4,6 @@ import importlib.util
 import math
 import sys
 import threading
-from pathlib import Path
 from types import ModuleType
 from types import SimpleNamespace as S
 from unittest.mock import Mock
@@ -13,8 +12,7 @@ import pytest
 from mapping_fixture import profile_values
 
 from catbot_description import load_profile, to_mapping
-
-PROJECT_ROOT_DIR = Path(__file__).resolve().parents[1]
+from tests.paths import PROJECT_ROOT_DIR
 
 
 @pytest.mark.parametrize("offset", [[0.2, 0.1, 0.05], [-0.1, 0.3, 0.08]])

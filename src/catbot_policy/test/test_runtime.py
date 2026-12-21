@@ -14,7 +14,8 @@ import pytest
 import torch
 from mapping_fixture import write_mapping
 
-POLICY_ROOT_DIR = Path(__file__).resolve().parents[1]
+from tests.paths import POLICY_ROOT_DIR
+
 sys.path.insert(0, str(POLICY_ROOT_DIR))
 
 from catbot_policy.runtime import (

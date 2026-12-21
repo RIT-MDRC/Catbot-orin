@@ -1,11 +1,11 @@
 """Exported Foxglove layout contracts; SDK notebook layouts are not import files."""
 
 import json
-from pathlib import Path
 
 import pytest
 
-PROJECT_ROOT_DIR = Path(__file__).resolve().parents[1]
+from tests.paths import PROJECT_ROOT_DIR
+
 FOXGLOVE_DIR = PROJECT_ROOT_DIR / "foxglove"
 
 

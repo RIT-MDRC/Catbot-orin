@@ -5,7 +5,6 @@ import subprocess
 import sys
 import threading
 import time
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call
 
@@ -13,7 +12,8 @@ import pytest
 from catbot_sim.worker_process import WorkerProcess
 from catbot_supervisor_orin.process import start_process
 
-PROJECT_ROOT_DIR = Path(__file__).resolve().parents[1]
+from tests.paths import PROJECT_ROOT_DIR
+
 FAKE = PROJECT_ROOT_DIR / "external/Catbot/tests/fixtures/fake_worker.py"
 
 

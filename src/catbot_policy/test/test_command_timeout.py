@@ -3,13 +3,13 @@
 import importlib.util
 import math
 import sys
-from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
-POLICY_ROOT_DIR = Path(__file__).resolve().parents[1]
+from tests.paths import POLICY_ROOT_DIR
+
 sys.path.insert(0, str(POLICY_ROOT_DIR))
 from catbot_policy.configuration import POLICY_DEFAULTS, POLICY_PARAMETERS
 

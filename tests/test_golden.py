@@ -1,12 +1,12 @@
 import importlib
 import json
-from pathlib import Path
 
 import pytest
 from catbot_policy.protocol import OBSERVATION_FIELDS, validate_feedback
 from catbot_sim.mapping import apply_positions
 
-PROJECT_ROOT_DIR = Path(__file__).resolve().parents[1]
+from tests.paths import PROJECT_ROOT_DIR
+
 FIXTURE = PROJECT_ROOT_DIR / "external/Catbot/tests/fixtures/contract.json"
 
 

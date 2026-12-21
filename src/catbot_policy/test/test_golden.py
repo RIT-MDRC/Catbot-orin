@@ -1,12 +1,11 @@
 import json
-from pathlib import Path
 
 import torch
 from catbot_policy.protocol import OBSERVATION_FIELDS
 from catbot_policy.runtime import ActuatorMapping, PolicyRuntime
 from test_runtime import make_bundle
 
-PROJECT_ROOT_DIR = Path(__file__).resolve().parents[3]
+from tests.paths import PROJECT_ROOT_DIR
 
 
 def test_golden_observation_and_mapping(tmp_path):
