@@ -1,5 +1,7 @@
 """ROS-free policy runtime; one inference and acknowledgement at a time."""
 
+from __future__ import annotations
+
 import argparse
 import contextlib
 import importlib
@@ -11,15 +13,22 @@ import select
 import sys
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING, TextIO, cast
 
 from catbot_policy.protocol import MAX_LINE_BYTES, VERSION, validate_feedback
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from catbot_policy.mapping import MappingData
+    from catbot_policy.runtime import PolicyRuntime
 
 
 class DiscardedError(Exception):
     """The host did not publish this result; leave action history unchanged."""
 
 
-def _parse_args() -> tuple:
+def _parse_args() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path)
     parser.add_argument("--preflight", action="store_true")
@@ -40,17 +49,17 @@ def _parse_args() -> tuple:
 
 
 class _ProtocolChannel:
-    def __init__(self, output: object) -> None:
+    def __init__(self, output: TextIO) -> None:
         self.output = output
 
-    def send(self, message: dict) -> None:
+    def send(self, message: dict[str, object]) -> None:
         line = json.dumps({"version": VERSION, **message}, allow_nan=False) + "\n"
         if len(line.encode()) > MAX_LINE_BYTES:
             raise ValueError("Policy response exceeds protocol limit")
         self.output.write(line)
         self.output.flush()
 
-    def read(self) -> dict:
+    def read(self) -> dict[str, object]:
         line = sys.stdin.buffer.readline(MAX_LINE_BYTES + 1)
         if not line:
             raise EOFError("ROS host disconnected")
@@ -59,13 +68,13 @@ class _ProtocolChannel:
         value = json.loads(line)
         if not isinstance(value, dict) or value.get("version") != VERSION:
             raise ValueError("Unsupported policy protocol")
-        return value
+        return cast("dict[str, object]", value)
 
 
-def _preflight(args: object, channel: object) -> None:
+def _preflight(args: argparse.Namespace, channel: _ProtocolChannel) -> None:
     torch = importlib.import_module("torch")
 
-    device = torch.device(args.device)
+    device = torch.device(cast("str", args.device))
     if device.type not in ("cpu", "cuda"):
         raise ValueError("policy_device must be cpu or cuda[:index]")
     tensor = torch.zeros(1, device=device)
@@ -75,21 +84,28 @@ def _preflight(args: object, channel: object) -> None:
     return
 
 
-def _start_runtime(args: object, channel: object, parser: object) -> object:
-    policy_runtime = importlib.import_module("catbot_policy.runtime").PolicyRuntime
+def _start_runtime(
+    args: argparse.Namespace, channel: _ProtocolChannel, parser: argparse.ArgumentParser
+) -> PolicyRuntime:
+    policy_runtime = cast(
+        "Callable[..., PolicyRuntime]",
+        importlib.import_module("catbot_policy.runtime").PolicyRuntime,
+    )
 
     if args.bundle is None:
         parser.error("--bundle is required unless --preflight is selected")
     runtime = policy_runtime(
         args.bundle.expanduser(),
-        json.loads(args.mapping_json)
+        cast("MappingData", json.loads(cast("str", args.mapping_json)))
         if args.mapping_json
-        else (args.mapping.expanduser() if args.mapping else None),
-        args.feedback_timeout,
-        device=args.device,
-        torch_compatibility=("load" if args.device.startswith("cuda") else "exact")
+        else (cast("Path", args.mapping).expanduser() if args.mapping else None),
+        cast("float", args.feedback_timeout),
+        device=cast("str", args.device),
+        torch_compatibility=(
+            "load" if cast("str", args.device).startswith("cuda") else "exact"
+        )
         if args.torch_compatibility == "auto"
-        else args.torch_compatibility,
+        else cast("str", args.torch_compatibility),
     )
     channel.send(
         {
@@ -107,7 +123,9 @@ def _start_runtime(args: object, channel: object, parser: object) -> object:
     return runtime
 
 
-def _serve(runtime: object, args: object, channel: object) -> None:
+def _serve(
+    runtime: PolicyRuntime, args: argparse.Namespace, channel: _ProtocolChannel
+) -> None:
     while True:
         try:
             request = channel.read()
@@ -115,8 +133,8 @@ def _serve(runtime: object, args: object, channel: object) -> None:
             return
         if request.get("type") != "step":
             raise ValueError("Expected a step request")
-        identity = request["id"]
-        received = float(request["feedback_received"])
+        identity = cast("int", request["id"])
+        received = float(cast("float", request["feedback_received"]))
         now = time.monotonic()
         if (
             not math.isfinite(received)
@@ -129,10 +147,12 @@ def _serve(runtime: object, args: object, channel: object) -> None:
             runtime.require_startup_hold()
         else:
             runtime.startup_hold = False
-        runtime.set_command(request["command"])
+        runtime.set_command(cast("list[float]", request["command"]))
         started = time.monotonic()
 
-        def propose(names: list, targets: list, identity: int = identity) -> None:
+        def propose(
+            names: list[str], targets: list[float], identity: int = identity
+        ) -> None:
             channel.send(
                 {
                     "type": "action",
@@ -142,7 +162,9 @@ def _serve(runtime: object, args: object, channel: object) -> None:
                     "inference_seconds": runtime.last_inference_seconds,
                 }
             )
-            readable, _, _ = select.select([sys.stdin.buffer], [], [], args.ack_timeout)
+            readable, _, _ = select.select(
+                [sys.stdin.buffer], [], [], cast("float", args.ack_timeout)
+            )
             if not readable:
                 raise TimeoutError("ROS publication acknowledgement timed out")
             acknowledgement = channel.read()

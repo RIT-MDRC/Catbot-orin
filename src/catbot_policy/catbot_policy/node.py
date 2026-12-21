@@ -9,6 +9,12 @@ import resource
 import time
 from collections import deque
 from pathlib import Path
+from typing import TYPE_CHECKING, TypedDict, cast
+
+if TYPE_CHECKING:
+    from rclpy.node import Publisher
+
+    from catbot_policy.mapping import MappingData
 
 import rclpy
 from geometry_msgs.msg import Twist
@@ -40,11 +46,20 @@ from catbot_policy.worker_client import WorkerClient, WorkerClientConfig
 HARDWARE_STARTUP_VERSION = 3
 
 
+class _PendingStep(TypedDict):
+    id: int
+    started: float
+    received: float
+    epoch: int
+    accepted: bool
+    action_seen: bool
+
+
 class PolicyNode(Node):
     def __init__(self) -> None:
         super().__init__("catbot_policy")
 
-        self.policy_parameters = {
+        self.policy_parameters: dict[str, object] = {
             name: self.declare_parameter(name, POLICY_DEFAULTS[name]).value
             for name in POLICY_PARAMETERS
         }
@@ -106,33 +121,36 @@ class PolicyNode(Node):
         bundle = str(param("policy_bundle"))
         if param("run_id") or param("checkpoint") or not bundle:
             selected = resolve_downloaded(
-                param("policy_artifacts_directory"),
-                param("run_id"),
-                param("checkpoint"),
-                entity=param("policy_entity"),
-                project=param("policy_project"),
+                Path(str(param("policy_artifacts_directory"))),
+                str(param("run_id")),
+                str(param("checkpoint")),
+                entity=str(param("policy_entity")),
+                project=str(param("policy_project")),
             )
             bundle = str(selected / "bundle")
         mapping = str(param("mapping_file"))
         if not (Path(bundle).expanduser() / "policy.json").is_file():
             raise ValueError(
                 f"Missing policy bundle: {bundle}\n"
-                f"{available_models(param('policy_artifacts_directory'))}"
+                f"{available_models(Path(str(param('policy_artifacts_directory'))))}"
             )
         self.hardware_startup = self.supervised and not bool(param("simulation_mode"))
         self.startup_hold = self.hardware_startup
-        self.startup_sequences = set()
-        _, self.description = resolve_mapping(
-            mapping,
-            str(param("robot_profile")),
-            str(param("robot_calibration")),
-            str(param("robot_description")),
+        self.startup_sequences: set[int] = set()
+        _, self.description = cast(
+            "tuple[object, dict[str, object] | None]",
+            resolve_mapping(
+                mapping,
+                str(param("robot_profile")),
+                str(param("robot_calibration")),
+                str(param("robot_description")),
+            ),
         )
         self.startup_description = self.description if self.hardware_startup else None
-        self.feedback_timeout = float(param("feedback_timeout"))
-        self.command_timeout = float(param("command_timeout"))
-        self.worker_timeout = float(param("policy_worker_timeout"))
-        startup_timeout = float(param("policy_startup_timeout"))
+        self.feedback_timeout = float(cast("float", param("feedback_timeout")))
+        self.command_timeout = float(cast("float", param("command_timeout")))
+        self.worker_timeout = float(cast("float", param("policy_worker_timeout")))
+        startup_timeout = float(cast("float", param("policy_startup_timeout")))
         if not all(
             math.isfinite(v) and v > 0
             for v in (
@@ -189,7 +207,7 @@ class PolicyNode(Node):
         )
         self.journal = (
             SourceJournal(
-                directory or str(Path(session_directory).parent),
+                Path(directory or str(Path(session_directory).parent)),
                 {
                     "session": self.action_session,
                     "worker": self.worker.ready,
@@ -212,24 +230,26 @@ class PolicyNode(Node):
             String, "/policy/recording/status", 1
         )
         ready = self.worker.ready
-        self.metadata, self.mapping = ready["metadata"], ready["mapping"]
-        self.dt = float(ready["dt"])
+        self.metadata = cast("dict[str, object]", ready["metadata"])
+        self.mapping = cast("MappingData", ready["mapping"])
+        self.dt = float(cast("float", ready["dt"]))
         if not math.isfinite(self.dt) or self.dt <= 0:
             raise ValueError("Invalid policy control interval")
-        self.feedback = None
+        self.feedback: dict[str, object] | None = None
         self.received = float("-inf")
         self.epoch = 0
         self.command = [0.0, 0.0, 0.0]
         self.command_received = float("-inf")
-        self.pending = None
+        self.pending: _PendingStep | None = None
         # Gate sequences published to the Pi whose acknowledgement is still
         # outstanding, mapped to (metrics sample, publish time). Acks feed
         # counting and metrics; the first forwarded hold also releases startup.
-        self.gate_pending = {}
+        self.gate_pending: dict[int, tuple[tuple[float, float, float], float]] = {}
         self.sequence = 0
-        self.provider_hardware = None
+        self.provider_hardware: object = None
         if (
-            self.metadata["policy_contract"]["version"] == HARDWARE_CONTRACT_VERSION
+            cast("dict[str, object]", self.metadata["policy_contract"])["version"]
+            == HARDWARE_CONTRACT_VERSION
             and not self.requires_contract
         ):
             raise ValueError(
@@ -263,18 +283,18 @@ class PolicyNode(Node):
             self.contract_callback,
             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
         )
-        self.samples = deque(maxlen=10000)
+        self.samples: deque[tuple[float, float, float, float]] = deque(maxlen=10000)
         self.published = 0
         self.discarded = 0
         self.busy_ticks = 0
-        self.last_tick = None
+        self.last_tick: float | None = None
         self.last_step_started = float("-inf")
         self.missed = 0
         self.metrics_started = time.monotonic()
         self.adapter_cpu_started = time.process_time()
-        self.worker_cpu = None
-        self.worker_cpu_previous = None
-        self.worker_rss = None
+        self.worker_cpu: float | None = None
+        self.worker_cpu_previous: float | None = None
+        self.worker_rss: float | None = None
         self.create_timer(self.dt, self.tick)
         self.create_timer(0.001, self.poll)
         self.create_timer(5.0, self.report_metrics)
@@ -287,10 +307,10 @@ class PolicyNode(Node):
             f"device {self.worker.ready['device']}; ROS stays on its own interpreter"
         )
 
-    def contract_callback(self, message: object) -> None:
+    def contract_callback(self, message: String) -> None:
         if not self.requires_contract:
             return
-        value = json.loads(message.data)
+        value = cast("dict[str, object]", json.loads(message.data))
         try:
             validate_provider_contract(
                 value, self.metadata, self.mapping, getattr(self, "description", None)
@@ -303,8 +323,8 @@ class PolicyNode(Node):
         self.contract_ready = True
         self._publish_ready(True, "ready")
 
-    def _accept_feedback(self, message: object) -> None:
-        values = {}
+    def _accept_feedback(self, message: PolicyFeedback) -> None:
+        values: dict[str, object] = {}
         for name, _ in FEEDBACK_FIELDS:
             raw = getattr(message, name)
             if name == "motion_progress":
@@ -313,11 +333,15 @@ class PolicyNode(Node):
                 values[name] = [bool(value) for value in raw]
             else:
                 values[name] = [float(value) for value in raw]
-        if self.metadata["policy_contract"]["version"] == HARDWARE_CONTRACT_VERSION:
+        if (
+            cast("dict[str, object]", self.metadata["policy_contract"])["version"]
+            == HARDWARE_CONTRACT_VERSION
+        ):
             values["hardware"] = self.provider_hardware
         self.feedback = validate_feedback(values)
-        if getattr(self, "journal", None) is not None:
-            self.journal.submit(
+        journal = cast("SourceJournal | None", getattr(self, "journal", None))
+        if journal is not None:
+            journal.submit(
                 "feedback",
                 {
                     "stamp": {
@@ -335,17 +359,17 @@ class PolicyNode(Node):
             # to a full control period of feedback age to every step.
             self.tick()
 
-    def feedback_callback(self, message: object) -> None:
+    def feedback_callback(self, message: PolicyFeedback) -> None:
         if not self.contract_ready:
             return
         try:
             self._accept_feedback(message)
         except (KeyError, TypeError, ValueError) as error:
-            self.feedback = None
+            self.feedback: dict[str, object] | None = None
             self.epoch += 1
             self.get_logger().error(f"Rejected feedback: {error}")
 
-    def command_callback(self, message: object) -> None:
+    def command_callback(self, message: Twist) -> None:
         try:
             self.command = finite_values(
                 [message.linear.x, message.linear.y, message.angular.z], 3, "command"
@@ -410,12 +434,14 @@ class PolicyNode(Node):
                     "counted as not forwarded"
                 )
 
-    def _publish_action(self, names: list, targets: list, sample: tuple) -> None:
+    def _publish_action(
+        self, names: list[str], targets: list[float], sample: tuple[float, float, float]
+    ) -> None:
         message = ActuatorPositionCommand()
         message.actuator_names, message.positions_degrees = names, targets
         if self.supervised:
             self.action_sequence += 1
-            self.publisher.publish(
+            cast("Publisher[PolicyAction]", self.publisher).publish(
                 PolicyAction(
                     # Stamp at publish, not at step send: the
                     # Pi gate's stamp-age budget must not be
@@ -435,15 +461,15 @@ class PolicyNode(Node):
                 time.monotonic(),
             )
         else:
-            self.publisher.publish(message)
+            cast("Publisher[ActuatorPositionCommand]", self.publisher).publish(message)
             self.published += 1
             self.samples.append((*sample, math.nan))
 
-    def _handle_action(self, result: dict, pending: dict) -> None:
+    def _handle_action(self, result: dict[str, object], pending: _PendingStep) -> None:
         if pending["action_seen"]:
             raise RuntimeError("Duplicate policy action")
         pending["action_seen"] = True
-        names = result["actuator_names"]
+        names = cast("list[str]", result["actuator_names"])
         targets = finite_values(result["positions_degrees"], 12, "targets")
         if names != self.mapping["actuator_names"] or any(
             value < lo - 1e-5 or value > hi + 1e-5
@@ -465,7 +491,7 @@ class PolicyNode(Node):
                 strict=True,
             )
         ]
-        inference = float(result["inference_seconds"])
+        inference = float(cast("float", result["inference_seconds"]))
         if not math.isfinite(inference) or inference < 0:
             raise ValueError("Invalid inference timing")
         now = time.monotonic()
@@ -475,8 +501,9 @@ class PolicyNode(Node):
             and self.epoch == pending["epoch"]
             and 0 <= now - pending["received"] <= self.feedback_timeout
         )
-        if getattr(self, "journal", None) is not None:
-            self.journal.submit(
+        journal = cast("SourceJournal | None", getattr(self, "journal", None))
+        if journal is not None:
+            journal.submit(
                 "action",
                 {
                     "id": pending["id"],
@@ -504,14 +531,18 @@ class PolicyNode(Node):
         # action_ack, and no longer blocks the policy.
         self.worker.send({"type": "ack", "id": pending["id"], "published": accepted})
 
-    def _handle_done(self, result: dict, pending: dict) -> None:
+    def _handle_done(self, result: dict[str, object], pending: _PendingStep) -> None:
         if result["published"] != pending["accepted"]:
             raise RuntimeError("Policy action-history acknowledgement mismatch")
         if not pending["action_seen"] and not result["published"]:
             self.discarded += 1
-        self.worker_cpu = result.get("cpu_seconds", self.worker_cpu)
-        self.worker_rss = result.get("peak_rss_kib", self.worker_rss)
-        self.pending = None
+        self.worker_cpu = cast(
+            "float | None", result.get("cpu_seconds", self.worker_cpu)
+        )
+        self.worker_rss = cast(
+            "float | None", result.get("peak_rss_kib", self.worker_rss)
+        )
+        self.pending: _PendingStep | None = None
         # Start the next step now rather than at the next timer
         # tick: with one step in flight at a time, waiting for the
         # 20 ms boundary would add up to a full control period of
@@ -537,8 +568,8 @@ class PolicyNode(Node):
             except queue.Empty:
                 return
             if result.get("type") == "error":
-                self._publish_ready(False, result["error"])
-                raise RuntimeError(result["error"])
+                self._publish_ready(False, str(result["error"]))
+                raise RuntimeError(str(result["error"]))
             pending = self.pending
             if pending is None or result.get("id") != pending["id"]:
                 raise RuntimeError("Unexpected policy worker response")
@@ -549,7 +580,7 @@ class PolicyNode(Node):
             else:
                 raise RuntimeError("Unknown policy worker response")
 
-    def action_ack(self, message: object) -> None:
+    def action_ack(self, message: PolicyActionAck) -> None:
         # Ordinary acknowledgements update metrics without serializing inference.
         # The first forwarded measured-pose target also releases the startup hold;
         # episode timing stays at zero until that one-time activation barrier.
@@ -562,8 +593,9 @@ class PolicyNode(Node):
         entry = self.gate_pending.pop(message.sequence, None)
         if entry is None:
             return
-        if getattr(self, "journal", None) is not None:
-            self.journal.submit(
+        journal = cast("SourceJournal | None", getattr(self, "journal", None))
+        if journal is not None:
+            journal.submit(
                 "action_ack",
                 {"sequence": message.sequence, "forwarded": message.forwarded},
             )
@@ -578,14 +610,14 @@ class PolicyNode(Node):
     def report_metrics(self) -> None:
         elapsed = time.monotonic() - self.metrics_started
 
-        def percentiles(values: list) -> dict:
+        def percentiles(values: list[float]) -> dict[str, float]:
             values = sorted(values)
             return {
                 label: values[int((len(values) - 1) * q)] if values else math.nan
                 for label, q in (("p50", 0.5), ("p95", 0.95), ("p99", 0.99))
             }
 
-        report = {
+        report: dict[str, object] = {
             "stamp": self.get_clock().now().to_msg(),
             "adapter_cpu_percent_one_core": 100
             * (time.process_time() - self.adapter_cpu_started)
@@ -616,8 +648,9 @@ class PolicyNode(Node):
                 [s[index] for s in self.samples]
             ).items():
                 report[f"{prefix}_{percentile}_ms"] = value
-        self.metrics.publish(PolicyMetrics(**report))
-        if getattr(self, "journal", None) is not None:
+        self.metrics.publish(PolicyMetrics(**cast("dict[str, float]", report)))
+        journal = cast("SourceJournal | None", getattr(self, "journal", None))
+        if journal is not None:
             # Capture the same window in the always-on source journal, so
             # a session's loop health (publish rate, feedback age, gate
             # round trip, discards) is on record even when nobody started
@@ -625,7 +658,7 @@ class PolicyNode(Node):
             # metrics window; serialization and file IO stay on the
             # journal's writer thread. The journal encoding forbids NaN,
             # so unavailable values are recorded as null.
-            self.journal.submit(
+            journal.submit(
                 "metrics",
                 {
                     key: (
@@ -637,33 +670,27 @@ class PolicyNode(Node):
                     if key != "stamp"
                 },
             )
-        if getattr(self, "journal", None) is not None and (
-            self.journal.dropped or self.journal.error
-        ):
+        if journal is not None and (journal.dropped or journal.error):
             self.get_logger().warning(
-                f"Source recording dropped={self.journal.dropped}: {self.journal.error}"
+                f"Source recording dropped={journal.dropped}: {journal.error}"
             )
-        if (
-            getattr(self, "recording_status", None) is not None
-            and self.journal is not None
-        ):
-            self.recording_status.publish(
-                String(data=json.dumps(self.journal.status()))
-            )
+        if getattr(self, "recording_status", None) is not None and journal is not None:
+            self.recording_status.publish(String(data=json.dumps(journal.status())))
         self.worker_cpu_previous = self.worker_cpu
         self.samples.clear()
         self.published = self.discarded = self.busy_ticks = self.missed = 0
         self.metrics_started = time.monotonic()
         self.adapter_cpu_started = time.process_time()
 
-    def destroy_node(self) -> object:
+    def destroy_node(self) -> bool:
         self.worker.close()
-        if getattr(self, "journal", None) is not None:
-            self.journal.close()
+        journal = cast("SourceJournal | None", getattr(self, "journal", None))
+        if journal is not None:
+            journal.close()
         return super().destroy_node()
 
 
-def main(args: object = None) -> None:
+def main(args: list[str] | None = None) -> None:
     rclpy.init(args=args)
     node = None
     try:

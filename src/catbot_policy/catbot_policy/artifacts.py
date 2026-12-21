@@ -4,6 +4,7 @@ import contextlib
 import json
 import re
 from pathlib import Path
+from typing import cast
 
 DEFAULT_ENTITY = "hiromon-rochester-institute-of-technology"
 DEFAULT_PROJECT = "catbot"
@@ -21,7 +22,7 @@ def policy_directory() -> Path:
 
 def run_path(
     run_id: str, entity: str = DEFAULT_ENTITY, project: str = DEFAULT_PROJECT
-) -> object:
+) -> str:
     if not isinstance(run_id, str):
         raise TypeError("Run must be a string")
     parts = run_id.split("/") if "/" in run_id else [entity, project, run_id]
@@ -41,7 +42,7 @@ def checkpoint_name(value: object) -> str:
     raise ValueError("Checkpoint must be a nonnegative number or model_N.pt")
 
 
-def downloaded_models(directory: Path) -> list:
+def downloaded_models(directory: Path) -> list[tuple[str, int, Path]]:
     """Ignore incomplete/staged downloads; source.json records immutable identities."""
     models = []
     for source in sorted(
@@ -53,7 +54,7 @@ def downloaded_models(directory: Path) -> list:
     return models
 
 
-def _downloaded_model(source: Path) -> tuple | None:
+def _downloaded_model(source: Path) -> tuple[str, int, Path] | None:
     with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
         data = json.loads(source.read_text(encoding="utf-8"))
         path = run_path(data["run"])
@@ -63,7 +64,11 @@ def _downloaded_model(source: Path) -> tuple | None:
             (root / name).is_file()
             for name in (*RUN_FILES, "bundle/policy.pt", "bundle/policy.json")
         ):
-            return (path, int(CHECKPOINT_PATTERN.fullmatch(name)[1]), root.resolve())
+            return (
+                path,
+                int(cast("re.Match[str]", CHECKPOINT_PATTERN.fullmatch(name))[1]),
+                root.resolve(),
+            )
     return None
 
 
@@ -80,7 +85,7 @@ def resolve_downloaded(
     *,
     entity: str = DEFAULT_ENTITY,
     project: str = DEFAULT_PROJECT,
-) -> object:
+) -> Path:
     """No arguments retain selected; explicit run chooses highest LOCAL checkpoint."""
     directory = Path(directory).expanduser()
     try:
@@ -91,7 +96,7 @@ def resolve_downloaded(
 
 def _resolve_downloaded(
     directory: Path, run_id: str, checkpoint: str, entity: str, project: str
-) -> object:
+) -> Path:
     if not run_id and not checkpoint:
         selected = (directory / "selected").resolve()
         if all(
@@ -105,7 +110,12 @@ def _resolve_downloaded(
     path = run_path(run_id, entity, project)
     matches = [m for m in downloaded_models(directory) if m[0] == path]
     if checkpoint:
-        number = int(CHECKPOINT_PATTERN.fullmatch(checkpoint_name(checkpoint))[1])
+        number = int(
+            cast(
+                "re.Match[str]",
+                CHECKPOINT_PATTERN.fullmatch(checkpoint_name(checkpoint)),
+            )[1]
+        )
         matches = [m for m in matches if m[1] == number]
     elif matches:
         number = max(m[1] for m in matches)

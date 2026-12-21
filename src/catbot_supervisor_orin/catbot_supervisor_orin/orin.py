@@ -1,5 +1,7 @@
 """Orin policy lifecycle, resource telemetry and preflight; Pi owns robot modes."""
 
+from __future__ import annotations
+
 import contextlib
 import importlib
 import json
@@ -10,6 +12,12 @@ import sys
 import time
 import uuid
 from pathlib import Path
+from typing import TYPE_CHECKING, Protocol, TypeVar, cast
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from catbot_policy.mapping import MappingData
 
 import rclpy
 from catbot_supervisor.jobs import STOP_ESCALATION_TIMEOUT, Jobs
@@ -67,19 +75,47 @@ POLICY_STOP_TIMEOUT = STOP_ESCALATION_TIMEOUT + 3.0
 
 
 SHA256_HEX_LENGTH = 64
+
+_T = TypeVar("_T")
+
+
+class _ParamReader(Protocol):
+    """Declare a parameter and return its value, typed by the default."""
+
+    def __call__(self, name: str, default: _T) -> _T: ...
+
+
+class _Recorder(Protocol):
+    def mcap_command(self, topics: list[str]) -> list[str]: ...
+
+
+class _SharedCapture(Protocol):
+    """catbot_policy shared capture session, imported lazily."""
+
+    path: Path | None
+    claims: set[str]
+
+    def claim(self, name: str, metadata: dict[str, object]) -> _Recorder: ...
+
+    def release(self, name: str) -> None: ...
+
+    def close(self) -> None: ...
+
+
 WARNING_INTERVAL_SECONDS = 30.0
 
 
 class OrinSupervisor(Node):
-    def _init_policy_params(self, param: object) -> None:
+    def _init_policy_params(self, param: _ParamReader) -> None:
         # catbot_policy is owned by catbot-orin and present only in the
         # Orin workspace; import lazily so this module stays importable
         # (and unit-testable) in the Pi/Catbot tree without it.
-        policy_defaults = importlib.import_module(
-            "catbot_policy.configuration"
-        ).POLICY_DEFAULTS
+        policy_defaults = cast(
+            "dict[str, object]",
+            importlib.import_module("catbot_policy.configuration").POLICY_DEFAULTS,
+        )
 
-        self.policy_parameters = {
+        self.policy_parameters: dict[str, object] = {
             name: param(name, value)
             for name, value in policy_defaults.items()
             if name != "simulation_mode"
@@ -99,7 +135,7 @@ class OrinSupervisor(Node):
             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
         )
 
-    def _init_preflight(self, param: object) -> None:
+    def _init_preflight(self, param: _ParamReader) -> None:
         self.timeout = float(param("action_timeout", 0.5))
         self.lease_timeout = float(param("pi_lease_timeout", 1.0))
         self.start_wait_timeout = float(param("policy_start_wait_timeout", 5.0))
@@ -125,11 +161,11 @@ class OrinSupervisor(Node):
             Path(str(param("resource_proc_root", "/proc"))),
             Path(str(param("resource_sys_root", "/sys"))),
         )
-        self.resource_sample = None
+        self.resource_sample: dict[str, object] | None = None
         self.compute = ComputeProbe(
             self.policy_parameters, float(param("compute_probe_timeout", 30.0))
         )
-        self.tags = {
+        self.tags: dict[str, str] = {
             "run_id": str(param("supervisor_run_id", ""))
             or str(self.policy_parameters["run_id"])
             or uuid.uuid4().hex,
@@ -147,11 +183,18 @@ class OrinSupervisor(Node):
                     check=True,
                 ).stdout.strip()
 
-    def _init_job_commands(self, param: object) -> tuple:
-        commands = json.loads(str(param("jobs_json", "{}")))
+    def _init_job_commands(
+        self, param: _ParamReader
+    ) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+        commands = cast(
+            "dict[str, list[str]]", json.loads(str(param("jobs_json", "{}")))
+        )
         if not isinstance(commands, dict) or "policy" in commands:
             raise ValueError("jobs_json must be an object; policy is reserved")
-        offline_commands = json.loads(str(param("offline_jobs_json", "{}")))
+        offline_commands = cast(
+            "dict[str, list[str]]",
+            json.loads(str(param("offline_jobs_json", "{}"))),
+        )
         if (
             not isinstance(offline_commands, dict)
             or set(offline_commands) & set(commands)
@@ -172,8 +215,8 @@ class OrinSupervisor(Node):
                 for name, argv in offline_commands.items()
             }
         )
-        self.last_start_failure = None
-        self.pi_status_sample = None
+        self.last_start_failure: dict[str, object] | None = None
+        self.pi_status_sample: tuple[SupervisorStatus, float] | None = None
         # Latched for the node's lifetime: a scheduled action takes this
         # node (restart) or the whole machine (reboot) down, so a second
         # request can never be legitimate.
@@ -182,12 +225,15 @@ class OrinSupervisor(Node):
         return commands, offline_commands
 
     def _init_recording(
-        self, param: object, commands: dict, offline_commands: dict
+        self,
+        param: _ParamReader,
+        commands: dict[str, list[str]],
+        offline_commands: dict[str, list[str]],
     ) -> None:
         self.recording_root = str(
             param("recording_directory", "~/.local/share/catbot/recordings")
         )
-        self.recording_topics = list(
+        self.recording_topics: list[str] = list(
             param(
                 "recording_topics",
                 [
@@ -211,9 +257,10 @@ class OrinSupervisor(Node):
         )
         # One capture session folder per run, claimed by the policy job
         # (source journal) and the recording job (MCAP bag) alike.
-        shared_capture = importlib.import_module(
-            "catbot_policy.recording"
-        ).SharedCapture
+        shared_capture = cast(
+            "Callable[[str], _SharedCapture]",
+            importlib.import_module("catbot_policy.recording").SharedCapture,
+        )
 
         self.capture = shared_capture(self.recording_root)
         self.recording_auto_start = bool(param("recording_auto_start", True))
@@ -274,8 +321,10 @@ class OrinSupervisor(Node):
         # much time has passed since supervisor start.
         self.boot_at = time.monotonic()
 
-        def param(name: str, default: object) -> object:
-            return self.declare_parameter(name, ORIN_DEFAULTS.get(name, default)).value
+        def param(name: str, default: _T) -> _T:
+            return self.declare_parameter(
+                name, cast("_T", ORIN_DEFAULTS.get(name, default))
+            ).value
 
         self._init_policy_params(param)
         self._init_preflight(param)
@@ -287,20 +336,22 @@ class OrinSupervisor(Node):
         self.operator = str(param("operator", ""))
         self.session = uuid.uuid4().hex
         self.policy_ready = self.policy_verified = False
-        self.policy_started_at = self.policy_ready_at = None
+        self.policy_started_at: float | None = None
+        self.policy_ready_at: float | None = None
         self.bundle_id = self.load_error = ""
         self.probe_id = self.sequence = self.action_sequence = 0
-        self.action_at = self.probe_at = None
+        self.action_at: float | None = None
+        self.probe_at: float | None = None
         self.jobs = Jobs(
             {**commands, "policy": self.policy_command()},
             before_start=self.before_start,
         )
         self._init_interfaces()
 
-    def policy_command(self) -> list:
+    def policy_command(self) -> list[str]:
         command = ["ros2", "run", "catbot_policy", "policy", "--ros-args"]
         command += ["-r", "/policy/cmd_vel:=" + self.operator_cmd_topic]
-        parameters = {
+        parameters: dict[str, object] = {
             **self.policy_parameters,
             "action_session": self.session,
             "recording_directory": self.recording_root,
@@ -316,10 +367,10 @@ class OrinSupervisor(Node):
             command += ["-p", f"{name}:={json.dumps(value)}"]
         return command
 
-    def ground_status(self, message: object) -> None:
+    def ground_status(self, message: String) -> None:
         self.ground.receive(message.data, time.monotonic())
 
-    def pi_status_snapshot(self) -> dict:
+    def pi_status_snapshot(self) -> dict[str, object]:
         result = pi_link_status(self.probe_at, time.monotonic(), self.lease_timeout)
         message = self.current_pi_status()
         result.update(
@@ -335,7 +386,7 @@ class OrinSupervisor(Node):
     def preflight_reason(self) -> str:
         pi = self.pi_status_snapshot()
         if not pi["available"]:
-            return pi["reason"]
+            return str(pi["reason"])
         return verdict(
             self.resource_sample,
             self.clock,
@@ -351,38 +402,46 @@ class OrinSupervisor(Node):
             and time.monotonic() - self.boot_at <= BOOT_GRACE_SECONDS
         )
 
-    def _startup_pose_reason(self, message: object) -> str:
-        resolve_downloaded = importlib.import_module(
-            "catbot_policy.artifacts"
-        ).resolve_downloaded
-        startup_pose_reason = importlib.import_module(
-            "catbot_policy.startup"
-        ).startup_pose_reason
+    def _startup_pose_reason(self, message: SupervisorStatus) -> str:
+        resolve_downloaded = cast(
+            "Callable[..., Path]",
+            importlib.import_module("catbot_policy.artifacts").resolve_downloaded,
+        )
+        startup_pose_reason = cast(
+            "Callable[[dict[str, object], MappingData, dict[str, float]], str]",
+            importlib.import_module("catbot_policy.startup").startup_pose_reason,
+        )
 
-        resolve_mapping = importlib.import_module("catbot_description").resolve_mapping
+        resolve_mapping = cast(
+            "Callable[..., tuple[MappingData, object]]",
+            importlib.import_module("catbot_description").resolve_mapping,
+        )
 
         parameters = self.policy_parameters
-        bundle = parameters["policy_bundle"]
+        bundle: str | Path = str(parameters["policy_bundle"])
         if parameters["run_id"] or parameters["checkpoint"] or not bundle:
             bundle = (
                 resolve_downloaded(
-                    parameters["policy_artifacts_directory"],
-                    parameters["run_id"],
-                    parameters["checkpoint"],
-                    entity=parameters["policy_entity"],
-                    project=parameters["policy_project"],
+                    Path(str(parameters["policy_artifacts_directory"])),
+                    str(parameters["run_id"]),
+                    str(parameters["checkpoint"]),
+                    entity=str(parameters["policy_entity"]),
+                    project=str(parameters["policy_project"]),
                 )
                 / "bundle"
             )
-        metadata = json.loads((Path(bundle).expanduser() / "policy.json").read_text())
+        metadata = cast(
+            "dict[str, object]",
+            json.loads((Path(bundle).expanduser() / "policy.json").read_text()),
+        )
         mapping, _ = resolve_mapping(
-            parameters["mapping_file"],
-            parameters["robot_profile"],
-            parameters["robot_calibration"],
-            parameters["robot_description"],
+            str(parameters["mapping_file"]),
+            str(parameters["robot_profile"]),
+            str(parameters["robot_calibration"]),
+            str(parameters["robot_description"]),
         )
         return startup_pose_reason(
-            metadata["policy_contract"],
+            cast("dict[str, object]", metadata["policy_contract"]),
             mapping,
             {
                 p.actuator_name: p.position_degrees
@@ -428,7 +487,7 @@ class OrinSupervisor(Node):
         if pi_lease_lost(
             self.probe_at, time.monotonic(), self.lease_timeout, self.boot_at
         ):
-            return self.pi_status_snapshot()["reason"]
+            return str(self.pi_status_snapshot()["reason"])
         return ""
 
     def wait_for_start_gates(self, name: str) -> str:
@@ -456,7 +515,7 @@ class OrinSupervisor(Node):
             if self.offline.jobs.children:
                 raise ValueError("Offline processes are stopping; retry after cleanup")
         if pi_lease_lost(self.probe_at, now, self.lease_timeout, self.boot_at):
-            raise ValueError(self.pi_status_snapshot()["reason"])
+            raise ValueError(str(self.pi_status_snapshot()["reason"]))
         reason = self.preflight_reason()
         if reason:
             raise ValueError("Preflight failed: " + reason)
@@ -507,7 +566,7 @@ class OrinSupervisor(Node):
         self.clock.sent(self.clock_sequence, seconds(stamp), time.monotonic())
         self.clock_publisher.publish(ClockProbe(id=self.clock_sequence, stamp=stamp))
 
-    def clock_reply(self, message: object) -> None:
+    def clock_reply(self, message: ClockReply) -> None:
         self.clock.reply(
             ClockExchange(
                 identity=message.id,
@@ -519,10 +578,10 @@ class OrinSupervisor(Node):
             )
         )
 
-    def pi_status(self, message: object) -> None:
+    def pi_status(self, message: SupervisorStatus) -> None:
         self.pi_status_sample = (message, time.monotonic())
 
-    def current_pi_status(self) -> object:
+    def current_pi_status(self) -> SupervisorStatus | None:
         sample = self.pi_status_sample
         if (
             sample is None
@@ -532,11 +591,11 @@ class OrinSupervisor(Node):
         return sample[0]
 
     @property
-    def pi_status_at(self) -> object:
+    def pi_status_at(self) -> float | None:
         return None if self.pi_status_sample is None else self.pi_status_sample[1]
 
     @property
-    def pi_hardware_reason(self) -> object:
+    def pi_hardware_reason(self) -> str:
         message = self.current_pi_status()
         if message is None:
             if self.pi_status_waiting():
@@ -549,7 +608,7 @@ class OrinSupervisor(Node):
         )
 
     @property
-    def pi_positions(self) -> object:
+    def pi_positions(self) -> dict[str, float]:
         message = self.current_pi_status()
         return (
             {}
@@ -562,21 +621,23 @@ class OrinSupervisor(Node):
         )
 
     @property
-    def pi_mode(self) -> object:
+    def pi_mode(self) -> str:
         message = self.current_pi_status()
         return "unknown" if message is None else message.mode
 
     @property
-    def pi_reason(self) -> object:
+    def pi_reason(self) -> str:
         message = self.current_pi_status()
         return "Pi status unavailable or stale" if message is None else message.reason
 
     @property
-    def pi_script(self) -> object:
+    def pi_script(self) -> str:
         message = self.current_pi_status()
         return "" if message is None else message.script
 
-    def system_action(self, action: object, response: object) -> object:
+    def system_action(
+        self, action: str, response: Trigger.Response
+    ) -> Trigger.Response:
         if self.system_action_pending:
             response.success = False
             response.message = (
@@ -619,16 +680,20 @@ class OrinSupervisor(Node):
         )
         return response
 
-    def restart_ros(self, request: object, response: object) -> object:
+    def restart_ros(
+        self, request: Trigger.Request, response: Trigger.Response
+    ) -> Trigger.Response:
         return self.system_action("restart_ros", response)
 
-    def reboot_system(self, request: object, response: object) -> object:
+    def reboot_system(
+        self, request: Trigger.Request, response: Trigger.Response
+    ) -> Trigger.Response:
         return self.system_action("reboot_system", response)
 
-    def probe(self, message: object) -> None:
+    def probe(self, message: UInt64) -> None:
         self.probe_id, self.probe_at = message.data, time.monotonic()
 
-    def readiness(self, message: object) -> None:
+    def readiness(self, message: PolicyReady) -> None:
         if message.session != self.session or not self.jobs.running("policy"):
             return
         valid_hash = len(message.bundle_id) == SHA256_HEX_LENGTH and all(
@@ -646,13 +711,13 @@ class OrinSupervisor(Node):
             "" if self.policy_ready else message.detail or "policy bundle not verified"
         )
 
-    def current_policy_lifecycle(self, now: float) -> dict:
+    def current_policy_lifecycle(self, now: float) -> dict[str, object]:
         """The single lifecycle derivation behind heartbeat and get_status."""
         return name_ground_acquisition(
             self._policy_lifecycle(now), self.ground.status(now)
         )
 
-    def _policy_lifecycle(self, now: float) -> dict:
+    def _policy_lifecycle(self, now: float) -> dict[str, object]:
         return policy_lifecycle(
             PolicyLifecycleFacts(
                 present="policy" in self.jobs.children or "policy" in self.jobs.pending,
@@ -668,13 +733,16 @@ class OrinSupervisor(Node):
             )
         )
 
-    def action(self, message: object) -> None:
+    def action(self, message: PolicyAction) -> None:
         if message.session == self.session and message.sequence > self.action_sequence:
             self.action_sequence, self.action_at = message.sequence, time.monotonic()
 
     def _dispatch_offline(
-        self, request: object, response: object, operation: str
-    ) -> object:
+        self,
+        request: SupervisorJob.Request,
+        response: SupervisorJob.Response,
+        operation: str,
+    ) -> SupervisorJob.Response:
         if operation == "stop":
             self.offline.cancel(request.name, time.monotonic())
         else:
@@ -684,7 +752,7 @@ class OrinSupervisor(Node):
         response.success, response.message = True, "offline request accepted"
         return response
 
-    def _stop_policy(self, response: object) -> object:
+    def _stop_policy(self, response: SupervisorJob.Response) -> SupervisorJob.Response:
         # The stop call ends when the policy has actually stopped:
         # wait_stopped drives the escalation/reaping tick from
         # this service thread while the timer tick (heartbeat)
@@ -697,13 +765,16 @@ class OrinSupervisor(Node):
             )
             return response
         self.policy_ready = self.policy_verified = False
-        self.policy_started_at = self.policy_ready_at = None
+        self.policy_started_at: float | None = None
+        self.policy_ready_at: float | None = None
         self.load_error = self.bundle_id = ""
         self.jobs.errors.pop("policy", None)
         response.success, response.message = True, "policy stopped"
         return response
 
-    def _restart_policy(self, response: object) -> object:
+    def _restart_policy(
+        self, response: SupervisorJob.Response
+    ) -> SupervisorJob.Response:
         previous_pid = self.jobs.status("policy")["policy"]["pid"]
         self.jobs.restart("policy", time.monotonic())
         if previous_pid is not None and not self.jobs.wait_until(
@@ -727,8 +798,11 @@ class OrinSupervisor(Node):
         return response
 
     def _dispatch_job(
-        self, request: object, response: object, operation: str
-    ) -> object:
+        self,
+        request: SupervisorJob.Request,
+        response: SupervisorJob.Response,
+        operation: str,
+    ) -> SupervisorJob.Response:
         if request.name == "policy" and operation == "clear_errors":
             self.jobs.errors.pop("policy", None)
             response.success, response.message = (
@@ -749,7 +823,9 @@ class OrinSupervisor(Node):
             return self._stop_policy(response)
         if request.name == "policy" and operation == "restart":
             return self._restart_policy(response)
-        getattr(self.jobs, operation)(request.name, time.monotonic())
+        cast("Callable[[str, float], None]", getattr(self.jobs, operation))(
+            request.name, time.monotonic()
+        )
         if request.name == "recording":
             # An operator stop latches the auto-start off until an
             # operator start (or a supervisor restart) re-arms it.
@@ -760,7 +836,9 @@ class OrinSupervisor(Node):
         )
         return response
 
-    def job(self, request: object, response: object) -> object:
+    def job(
+        self, request: SupervisorJob.Request, response: SupervisorJob.Response
+    ) -> SupervisorJob.Response:
         operation = request.operation or ("start" if request.start else "stop")
         try:
             return self._dispatch_job(request, response, operation)
@@ -773,7 +851,11 @@ class OrinSupervisor(Node):
             response.success, response.message = False, str(error)
         return response
 
-    def get_status(self, request: object, response: object) -> object:
+    def get_status(
+        self,
+        request: GetSupervisorStatus.Request,
+        response: GetSupervisorStatus.Response,
+    ) -> GetSupervisorStatus.Response:
         try:
             lifecycle = self.current_policy_lifecycle(time.monotonic())
             value = {
@@ -824,24 +906,28 @@ class OrinSupervisor(Node):
         self.ground_publisher.publish(
             GroundTrackerStatus(
                 stamp=self.get_clock().now().to_msg(),
-                enabled=ground["enabled"],
-                state=ground["state"],
-                confidence_percent=float(ground["confidence_percent"])
+                enabled=bool(ground["enabled"]),
+                state=str(ground["state"]),
+                confidence_percent=float(cast("float", ground["confidence_percent"]))
                 if ground["confidence_percent"] is not None
                 else math.nan,
-                correction_cm=float(ground["correction_cm"])
+                correction_cm=float(cast("float", ground["correction_cm"]))
                 if ground["correction_cm"] is not None
                 else math.nan,
-                error=ground["error"],
-                detail=ground.get("detail", ""),
-                using_previous_correction=ground.get(
-                    "using_previous_correction", False
+                error=str(ground["error"]),
+                detail=str(ground.get("detail", "")),
+                using_previous_correction=bool(
+                    ground.get("using_previous_correction", False)
                 ),
-                operator_cmd_overridden=ground.get("operator_cmd_overridden", False),
-                source_age_seconds=ground.get("source_age_seconds")
+                operator_cmd_overridden=bool(
+                    ground.get("operator_cmd_overridden", False)
+                ),
+                source_age_seconds=cast("float", ground.get("source_age_seconds"))
                 if ground.get("source_age_seconds") is not None
                 else math.nan,
-                obstruction_seconds=float(ground.get("obstruction_seconds", 0.0)),
+                obstruction_seconds=float(
+                    cast("float", ground.get("obstruction_seconds", 0.0))
+                ),
             )
         )
         self.resource_sample = self.resources.sample()
@@ -850,31 +936,32 @@ class OrinSupervisor(Node):
         self.telemetry.publish(
             OrinTelemetry(
                 stamp=self.get_clock().now().to_msg(),
-                cpu_percent=sample["cpu_percent"]
+                cpu_percent=cast("float", sample["cpu_percent"])
                 if sample["cpu_percent"] is not None
                 else math.nan,
-                gpu_percent=sample["gpu_percent"]
+                gpu_percent=cast("float", sample["gpu_percent"])
                 if sample["gpu_percent"] is not None
                 else math.nan,
-                temperature_c=sample["temperature_c"]
+                temperature_c=cast("float", sample["temperature_c"])
                 if sample["temperature_c"] is not None
                 else math.nan,
-                memory_used_bytes=sample["memory_used_bytes"],
-                memory_total_bytes=sample["memory_total_bytes"],
-                disk_free_bytes=sample["disk_free_bytes"],
-                disk_total_bytes=sample["disk_total_bytes"],
+                memory_used_bytes=cast("int", sample["memory_used_bytes"]),
+                memory_total_bytes=cast("int", sample["memory_total_bytes"]),
+                disk_free_bytes=cast("int", sample["disk_free_bytes"]),
+                disk_total_bytes=cast("int", sample["disk_total_bytes"]),
                 resources_valid=not bool(sample["errors"]),
                 gpu_available=sample["gpu_percent"] is not None,
                 bundle_id=self.bundle_id,
-                detail="; ".join(sample["errors"]),
+                detail="; ".join(cast("list[str]", sample["errors"])),
                 clock_available=clock_status["offset_seconds"] is not None,
-                clock_offset_ms=clock_status["offset_seconds"] * 1000
+                clock_offset_ms=cast("float", clock_status["offset_seconds"]) * 1000
                 if clock_status["offset_seconds"] is not None
                 else math.nan,
-                clock_uncertainty_ms=clock_status["uncertainty_seconds"] * 1000
+                clock_uncertainty_ms=cast("float", clock_status["uncertainty_seconds"])
+                * 1000
                 if clock_status["uncertainty_seconds"] is not None
                 else math.nan,
-                clock_bound_ms=clock_status["bound_seconds"] * 1000
+                clock_bound_ms=cast("float", clock_status["bound_seconds"]) * 1000
                 if clock_status["bound_seconds"] is not None
                 else math.nan,
                 **self.tags,
@@ -892,9 +979,9 @@ class OrinSupervisor(Node):
             self.get_logger().warning(
                 "Pi clock offset {:.3f} ms, uncertainty {:.3f} ms, "
                 "bound {:.3f} ms".format(
-                    clock_status["offset_seconds"] * 1000,
-                    clock_status["uncertainty_seconds"] * 1000,
-                    clock_status["bound_seconds"] * 1000,
+                    cast("float", clock_status["offset_seconds"]) * 1000,
+                    cast("float", clock_status["uncertainty_seconds"]) * 1000,
+                    cast("float", clock_status["bound_seconds"]) * 1000,
                 )
             )
             self.clock_warning_at = now
@@ -958,9 +1045,9 @@ class OrinSupervisor(Node):
             if self.load_error in ("", "loading"):
                 self.load_error = self.jobs.errors.get("policy", self.load_error)
         lifecycle = self.current_policy_lifecycle(now)
-        reason = self.pi_status_snapshot()["reason"] if lease_lost else preflight
+        reason = str(self.pi_status_snapshot()["reason"]) if lease_lost else preflight
         if not reason:
-            reason = lifecycle["fault"]
+            reason = str(lifecycle["fault"])
         self.sequence += 1
         self.publisher.publish(
             OrinHeartbeat(
@@ -969,20 +1056,20 @@ class OrinSupervisor(Node):
                 sequence=self.sequence,
                 action_sequence=self.action_sequence,
                 probe_id=self.probe_id,
-                policy_active=lifecycle["active"],
+                policy_active=bool(lifecycle["active"]),
                 degraded=bool(reason),
-                reason=reason or lifecycle["detail"],
+                reason=reason or str(lifecycle["detail"]),
                 policy_ready=self.policy_ready,
                 policy_verified=self.policy_verified,
                 bundle_id=self.bundle_id,
                 load_error=self.load_error if lifecycle["present"] else "",
                 preflight_passed=not bool(preflight),
                 preflight_reason=preflight,
-                policy_present=lifecycle["present"],
+                policy_present=bool(lifecycle["present"]),
             )
         )
 
-    def destroy_node(self) -> object:
+    def destroy_node(self) -> bool:
         self.compute.close()
         self.offline.close()
         self.jobs.close()
@@ -990,7 +1077,7 @@ class OrinSupervisor(Node):
         return super().destroy_node()
 
 
-def main(args: object = None) -> None:
+def main(args: list[str] | None = None) -> None:
     rclpy.init(args=args)
     node = None
     try:

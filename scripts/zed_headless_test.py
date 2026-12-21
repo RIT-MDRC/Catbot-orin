@@ -5,13 +5,13 @@ import argparse
 import importlib
 import sys
 import time
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 
 REPORT_INTERVAL_SECONDS = 10
 
 
 def report(message: object) -> None:
-    sys.stdout.write(f"{datetime.now(UTC).isoformat()} {message}\n")
+    sys.stdout.write(f"{datetime.now(timezone.utc).isoformat()} {message}\n")
     sys.stdout.flush()
 
 

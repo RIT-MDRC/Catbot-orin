@@ -1,20 +1,37 @@
 """Isolate native plane fitting from ROS callbacks and the feedback loop."""
 
+from __future__ import annotations
+
 import importlib
 import multiprocessing
 import os
 import threading
+from collections.abc import Callable
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from multiprocessing.connection import Connection
+    from multiprocessing.process import BaseProcess
+
+    import numpy as np
+
+FloorPlane = Callable[
+    ["np.ndarray", "np.ndarray"],
+    tuple["np.ndarray", float, dict[str, float | int]],
+]
 
 
-def _load_floor_plane(connection: object) -> object:
+def _load_floor_plane(connection: Connection) -> FloorPlane | None:
     try:
-        return importlib.import_module("catbot_sim.ground_fit").floor_plane
+        return cast(
+            "FloorPlane", importlib.import_module("catbot_sim.ground_fit").floor_plane
+        )
     except (ImportError, OSError, RuntimeError) as error:
         connection.send(("startup_error", str(error)))
         return None
 
 
-def _serve_requests(connection: object, floor_plane: object) -> None:
+def _serve_requests(connection: Connection, floor_plane: FloorPlane) -> None:
     while True:
         request = connection.recv()
         if request is None:
@@ -25,7 +42,7 @@ def _serve_requests(connection: object, floor_plane: object) -> None:
             connection.send((False, str(error)))
 
 
-def _serve(connection: object) -> None:
+def _serve(connection: Connection) -> None:
     try:
         os.environ.setdefault("OMP_NUM_THREADS", "1")
         floor_plane = _load_floor_plane(connection)
@@ -44,7 +61,8 @@ class GroundEstimator:
 
     def __init__(self, timeout: float = 2.0, startup_timeout: float = 15.0) -> None:
         self.timeout, self.startup_timeout = timeout, startup_timeout
-        self.process = self.connection = None
+        self.process: BaseProcess | None = None
+        self.connection: Connection | None = None
         self.closed = False
         self.lock = threading.Lock()
 
@@ -61,7 +79,9 @@ class GroundEstimator:
             self.process.close()
             self.process = None
 
-    def _exchange(self, points: list, up: list) -> tuple:
+    def _exchange(
+        self, points: np.ndarray, up: np.ndarray
+    ) -> tuple[bool, tuple[np.ndarray, float, dict[str, float | int]] | str]:
         if self.process is None:
             context = multiprocessing.get_context("spawn")
             self.connection, child = context.Pipe()
@@ -73,12 +93,18 @@ class GroundEstimator:
             ready = self.connection.recv()
             if ready != "ready":
                 raise OSError("Ground estimator startup failed: " + str(ready))
-        self.connection.send((points, up))
-        if not self.connection.poll(self.timeout):
+        connection = cast("Connection", self.connection)
+        connection.send((points, up))
+        if not connection.poll(self.timeout):
             raise TimeoutError("Ground plane fit timed out")
-        return self.connection.recv()
+        return cast(
+            "tuple[bool, tuple[np.ndarray, float, dict[str, float | int]] | str]",
+            connection.recv(),
+        )
 
-    def fit(self, points: list, up: list) -> tuple:
+    def fit(
+        self, points: np.ndarray, up: np.ndarray
+    ) -> tuple[np.ndarray, float, dict[str, float | int]]:
         with self.lock:
             if self.closed:
                 raise RuntimeError("Ground estimator closed")
@@ -91,7 +117,7 @@ class GroundEstimator:
                 ) from error
             if not success:
                 raise ValueError(value)
-            return value
+            return cast("tuple[np.ndarray, float, dict[str, float | int]]", value)
 
     def close(self) -> None:
         with self.lock:

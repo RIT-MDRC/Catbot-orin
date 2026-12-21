@@ -1,17 +1,55 @@
 """Render compiled MuJoCo primitives through ROS TF and MarkerArray."""
 
 import time
+from typing import TYPE_CHECKING, TypedDict
 
 from geometry_msgs.msg import TransformStamped
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from tf2_ros import TransformBroadcaster
 from visualization_msgs.msg import Marker, MarkerArray
 
+if TYPE_CHECKING:
+    from rclpy.node import Node
+
+
+class SceneBody(TypedDict):
+    """One body in the worker scene payload."""
+
+    name: str
+    parent: int
+
+
+class SceneGeom(TypedDict):
+    """One primitive in the worker scene payload."""
+
+    id: int
+    kind: str
+    size: list[float]
+    body: int
+    position: list[float]
+    quaternion: list[float]
+    rgba: list[float]
+
+
+class Scene(TypedDict):
+    """Worker scene payload."""
+
+    bodies: list[SceneBody]
+    geoms: list[SceneGeom]
+
+
+class BodyPose(TypedDict):
+    """One body pose in the worker payload."""
+
+    body: int
+    position: list[float]
+    quaternion: list[float]
+
 
 class ScenePublisher:
     """Render the selected backend in the dashboard TF tree."""
 
-    def __init__(self, node: object, prefix: str = "sim") -> None:
+    def __init__(self, node: "Node", prefix: str = "sim") -> None:
         self.prefix = prefix
         self.node = node
         self.tf = TransformBroadcaster(node)
@@ -20,11 +58,11 @@ class ScenePublisher:
             "/body/model",
             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL),
         )
-        self.scene = None
-        self.markers = None
+        self.scene: Scene | None = None
+        self.markers: MarkerArray | None = None
         self.last_markers = float("-inf")
 
-    def frame(self, body: object) -> str:
+    def frame(self, body: int) -> str:
         if self.scene is None:
             raise RuntimeError("Model scene is not initialized")
         if body == 0:
@@ -33,7 +71,7 @@ class ScenePublisher:
         name = self.scene["bodies"][body]["name"].replace("/", "_")
         return f"{self.prefix}/body_{body}_{name}"
 
-    def build_markers(self) -> object:
+    def build_markers(self) -> MarkerArray:
         if self.scene is None:
             raise RuntimeError("Model scene is not initialized")
         markers = []
@@ -93,7 +131,7 @@ class ScenePublisher:
                 markers.append(marker)
         return MarkerArray(markers=markers)
 
-    def publish(self, scene: object, poses: object) -> None:
+    def publish(self, scene: Scene, poses: list[BodyPose]) -> None:
         if self.scene is None:
             self.scene = scene
             self.markers = self.build_markers()
@@ -113,5 +151,6 @@ class ScenePublisher:
         now = time.monotonic()
         if now - self.last_markers >= 1:
             # Also repeat for volatile late subscribers, including reconnecting viewers.
-            self.publisher.publish(self.markers)
+            if self.markers is not None:
+                self.publisher.publish(self.markers)
             self.last_markers = now

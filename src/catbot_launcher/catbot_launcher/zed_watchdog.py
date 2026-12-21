@@ -5,16 +5,37 @@ import importlib
 import math
 import os
 import signal
+import subprocess
 import time
 from dataclasses import dataclass
+from types import FrameType
+from typing import TYPE_CHECKING, Protocol, cast
+
+if TYPE_CHECKING:
+    from rclpy.executors import Executor
+    from rclpy.node import Node
+    from sensor_msgs.msg import Image
 
 from catbot_supervisor_orin.process import start_process
+
+
+class RclpyModule(Protocol):
+    """Dynamically imported ``rclpy`` surface used by launcher mains."""
+
+    def init(self, args: list[str] | None = ...) -> None: ...
+    def shutdown(self) -> None: ...
+    def try_shutdown(self) -> None: ...
+    def ok(self) -> bool: ...
+    def spin(self, node: "Node", executor: "Executor | None" = ...) -> None: ...
+    def spin_once(self, node: "Node", timeout_sec: float = ...) -> None: ...
+    def create_node(self, node_name: str) -> "Node": ...
+
 
 GREEN_MINIMUM = 80
 GREEN_DOMINANCE_MARGIN = 50
 
 
-def green_fraction(msg: object) -> float:
+def green_fraction(msg: "Image") -> float | None:
     """Sample a bounded grid, respecting channel order and padded rows.
 
     Return None for unsupported encodings or malformed images. Treat these as
@@ -58,11 +79,11 @@ class Health:
     bad_seconds: float = 5.0
     green_threshold: float = 0.98
     last_frame: float | None = None
-    last_stamp: tuple | None = None
+    last_stamp: tuple[int, int] | None = None
     stamp_changed: float | None = None
     bad_since: float | None = None
 
-    def observe(self, msg: object, now: float) -> None:
+    def observe(self, msg: "Image", now: float) -> None:
         self.last_frame = now
         stamp = (msg.header.stamp.sec, msg.header.stamp.nanosec)
         if stamp != self.last_stamp:
@@ -91,7 +112,7 @@ class Health:
         return None
 
 
-def stop_group(process: object, timeout: float = 10.0) -> None:
+def stop_group(process: subprocess.Popen[bytes], timeout: float = 10.0) -> None:
     """Close the SDK gracefully, then clear surviving children before reopening."""
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGKILL):
         try:
@@ -117,7 +138,7 @@ def stop_group(process: object, timeout: float = 10.0) -> None:
     raise RuntimeError("Camera process group still exists; refusing overlapping launch")
 
 
-def _parse_args(argv: list | None) -> object:
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--camera-model", default="zed2i")
     parser.add_argument("--camera-name", default="zed")
@@ -142,7 +163,7 @@ def _parse_args(argv: list | None) -> object:
     return args
 
 
-def _camera_command(args: object) -> tuple:
+def _camera_command(args: argparse.Namespace) -> tuple[list[str], str]:
     command = [
         "ros2",
         "launch",
@@ -161,8 +182,11 @@ def _camera_command(args: object) -> tuple:
 
 
 def _watch_camera(
-    rclpy: object, node: object, process: object, health: object
-) -> object:
+    rclpy: RclpyModule,
+    node: "Node",
+    process: subprocess.Popen[bytes],
+    health: Health,
+) -> str | None:
     reason = None
     while rclpy.ok():
         rclpy.spin_once(node, timeout_sec=0.2)
@@ -174,16 +198,17 @@ def _watch_camera(
     return reason
 
 
-def main(argv: list | None = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
-    rclpy = importlib.import_module("rclpy")
-    external_shutdown_exception = importlib.import_module(
-        "rclpy.executors"
-    ).ExternalShutdownException
+    rclpy = cast("RclpyModule", importlib.import_module("rclpy"))
+    external_shutdown_exception = cast(
+        "type[Exception]",
+        importlib.import_module("rclpy.executors").ExternalShutdownException,
+    )
     qos_profile_sensor_data = importlib.import_module(
         "rclpy.qos"
     ).qos_profile_sensor_data
-    image = importlib.import_module("sensor_msgs.msg").Image
+    image = cast("type[Image]", importlib.import_module("sensor_msgs.msg").Image)
 
     command, topic = _camera_command(args)
     rclpy.init(args=[])
@@ -192,7 +217,7 @@ def main(argv: list | None = None) -> int:
     subscription = None
     restarts = 0
 
-    def terminate(signum: int, frame: object) -> None:
+    def terminate(signum: int, frame: FrameType | None) -> None:
         raise KeyboardInterrupt
 
     previous_sigterm = signal.signal(signal.SIGTERM, terminate)

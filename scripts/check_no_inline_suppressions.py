@@ -2,9 +2,9 @@
 
 Total ban: no per-line and no file-level suppressions, in either the
 classic comment syntax or Ruff's newer comment syntax. The only escape
-hatches are per-file-ignores entries in ruff.toml and ty baseline
-entries, both visible in review. Pattern fragments are joined at
-runtime so this script does not match itself.
+hatch is per-file-ignores entries in ruff.toml, visible in review.
+Pattern fragments are joined at runtime so this script does not match
+itself.
 """
 
 from __future__ import annotations

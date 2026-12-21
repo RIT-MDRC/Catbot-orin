@@ -1,4 +1,4 @@
-"""The inline-suppression ban must catch a planted suppression."""
+"""Lint guards: the suppression ban must catch violations."""
 
 import sys
 from pathlib import Path

@@ -1,13 +1,21 @@
 """Atomic conversion used by the bridge's actuator command callback."""
 
 import math
+from typing import TYPE_CHECKING
 
 from catbot_policy.mapping import actuator_to_joint_radians
 
+if TYPE_CHECKING:
+    from catbot_sim.config import MappingData
+
 
 def apply_positions(
-    mapping: dict, indices: dict, previous: list | None, names: list, values: list
-) -> list:
+    mapping: "MappingData",
+    indices: dict[str, int],
+    previous: list[float] | None,
+    names: list[str],
+    values: list[float],
+) -> list[float]:
     targets = list(previous) if previous is not None else [0.0] * 12
     for name, value in zip(names, values, strict=True):
         if name not in indices:

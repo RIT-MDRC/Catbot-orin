@@ -7,8 +7,9 @@ rate-limit policy targets.
 """
 
 import math
+from typing import cast
 
-from catbot_policy.mapping import actuator_to_joint_radians
+from catbot_policy.mapping import MappingData, actuator_to_joint_radians
 
 POLICY_RANGE_TOLERANCE_RAD = 1e-6
 ACTUATOR_RANGE_TOLERANCE_DEG = 1e-5
@@ -17,9 +18,9 @@ ACTUATOR_RANGE_TOLERANCE_DEG = 1e-5
 def joint_pose_reason(
     name: str,
     model_angle: float,
-    degrees: object,
-    control_range: object,
-    actuator_range: object,
+    degrees: float,
+    control_range: tuple[float, float],
+    actuator_range: tuple[float, float],
 ) -> str:
     """Reason one measured joint pose is unusable at startup, or "" if fine.
 
@@ -44,7 +45,9 @@ def joint_pose_reason(
     return ""
 
 
-def startup_pose_reason(contract: dict, mapping: dict, positions: dict) -> str:
+def startup_pose_reason(
+    contract: dict[str, object], mapping: MappingData, positions: dict[str, float]
+) -> str:
     """Require a measured pose reproducible by both policy and hardware ranges."""
     names = mapping["actuator_names"]
     if set(positions) != set(names):
@@ -58,7 +61,7 @@ def startup_pose_reason(contract: dict, mapping: dict, positions: dict) -> str:
             name,
             model_angle,
             value,
-            contract["control_ranges"][i],
+            cast("list[tuple[float, float]]", contract["control_ranges"])[i],
             (mapping["minimum_degrees"][i], mapping["maximum_degrees"][i]),
         )
         if reason:

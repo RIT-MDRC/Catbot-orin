@@ -7,7 +7,9 @@ from catbot_supervisor.jobs import Jobs
 
 
 class OfflineQueue:
-    def __init__(self, commands: dict, *, max_pending: int = 16) -> None:
+    def __init__(
+        self, commands: dict[str, list[str]], *, max_pending: int = 16
+    ) -> None:
         if max_pending < 1:
             raise ValueError("max_pending must be positive")
         self.jobs = Jobs(commands)
@@ -61,7 +63,7 @@ class OfflineQueue:
                 except OSError as error:
                     self.jobs.errors[name] = str(error)
 
-    def status(self) -> dict:
+    def status(self) -> dict[str, object]:
         with self._lock:
             return {
                 "pending": list(self.pending),

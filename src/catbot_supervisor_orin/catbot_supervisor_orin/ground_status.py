@@ -2,6 +2,7 @@
 
 import json
 import math
+from typing import cast
 
 MAX_STATUS_AGE_SECONDS = 2.0
 
@@ -47,16 +48,16 @@ def _validate_ground_value(value: object) -> None:
 class GroundStatus:
     def __init__(self, enabled: bool = False) -> None:
         self.enabled = enabled
-        self.received = None
-        self.value = None
+        self.received: float | None = None
+        self.value: dict[str, object] | None = None
 
     def receive(self, data: str, now: float) -> None:
         try:
-            value = json.loads(data)
+            value = cast("dict[str, object]", json.loads(data))
             _validate_ground_value(value)
             json.dumps(value, allow_nan=False)
         except (ValueError, TypeError) as error:
-            value = {
+            value: dict[str, object] = {
                 "state": "error",
                 "confidence_percent": 0.0,
                 "correction_cm": None,
@@ -64,7 +65,7 @@ class GroundStatus:
             }
         self.value, self.received = value, now
 
-    def status(self, now: float) -> dict:
+    def status(self, now: float) -> dict[str, object]:
         if not self.enabled:
             return {
                 "enabled": False,
@@ -86,4 +87,8 @@ class GroundStatus:
                 if age is None
                 else "Ground tracker status is stale",
             }
-        return {**self.value, "enabled": True, "source_age_seconds": age}
+        return {
+            **cast("dict[str, object]", self.value),
+            "enabled": True,
+            "source_age_seconds": age,
+        }

@@ -25,7 +25,7 @@ from catbot_description import validate_positive
 REMOTE = Path(__file__).with_name("remote_supervisor.py").read_text()
 
 
-def _parse_rpi_arguments(text: str) -> dict:
+def _parse_rpi_arguments(text: str) -> dict[str, object]:
     """Parse and validate Pi launch arguments JSON."""
     rpi_arguments = json.loads(text)
     if not isinstance(rpi_arguments, dict) or set(rpi_arguments) - set(
@@ -47,7 +47,7 @@ def _parse_rpi_arguments(text: str) -> dict:
     return rpi_arguments
 
 
-def _parse_args() -> tuple:
+def _parse_args() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mapping-file", default="")
     parser.add_argument("--robot-profile", default="")
@@ -74,7 +74,7 @@ def _parse_args() -> tuple:
     return parser, args
 
 
-def _resolve_description(args: object) -> None:
+def _resolve_description(args: argparse.Namespace) -> None:
     resolve_mapping = importlib.import_module("catbot_description").resolve_mapping
 
     description = None
@@ -95,7 +95,7 @@ def _resolve_description(args: object) -> None:
         args.robot_profile = args.robot_calibration = ""
 
 
-def _remote_command(args: object, rpi_arguments: dict) -> str:
+def _remote_command(args: argparse.Namespace, rpi_arguments: dict[str, object]) -> str:
     command = [
         "ros2",
         "launch",
@@ -123,7 +123,7 @@ def _remote_command(args: object, rpi_arguments: dict) -> str:
     return shlex.join(["python3", "-u", "-c", REMOTE, json.dumps(config)])
 
 
-def _run_lease(args: object, remote_command: str) -> None:
+def _run_lease(args: argparse.Namespace, remote_command: str) -> None:
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stop.set())

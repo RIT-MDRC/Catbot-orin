@@ -4,6 +4,7 @@ import importlib
 import math
 import socket
 import time
+from typing import TYPE_CHECKING, Protocol, TypeVar, cast
 
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 from nav_msgs.msg import Odometry
@@ -27,23 +28,40 @@ from catbot_launcher.health import (
     joint_status,
     motor_status,
 )
-from catbot_launcher.zed_watchdog import Health
+from catbot_launcher.zed_watchdog import Health, RclpyModule
+
+_ValueT = TypeVar("_ValueT")
+
+
+class ParameterReader(Protocol):
+    """Reads a named parameter, returning the default's type."""
+
+    def __call__(self, name: str, default: _ValueT) -> _ValueT: ...
+
+
+if TYPE_CHECKING:
+    from rclpy.clock import Clock
+    from rclpy.node import Node, Subscription
+
+    from catbot_launcher.health import StreamMessage
 
 
 class Diagnostics:
-    def __init__(self, node: object) -> None:
+    def __init__(self, node: "Node") -> None:
         self.node = node
         self.hardware_id = socket.gethostname()
 
         def param(name: str, default: object) -> object:
             return node.declare_parameter(name, default).value
 
+        read_param = cast("ParameterReader", param)
+
         self.started = time.monotonic()
-        self.startup_timeout = float(param("startup_timeout", 60.0))
-        self.stream_timeout = float(param("stream_timeout", 2.0))
-        frame_timeout = float(param("frame_timeout", 10.0))
-        bad_seconds = float(param("bad_seconds", 5.0))
-        green_threshold = float(param("green_threshold", 0.98))
+        self.startup_timeout = float(read_param("startup_timeout", 60.0))
+        self.stream_timeout = float(read_param("stream_timeout", 2.0))
+        frame_timeout = float(read_param("frame_timeout", 10.0))
+        bad_seconds = float(read_param("bad_seconds", 5.0))
+        green_threshold = float(read_param("green_threshold", 0.98))
         if (
             any(
                 not math.isfinite(v) or v <= 0
@@ -59,13 +77,13 @@ class Diagnostics:
             raise ValueError(
                 "Diagnostics timeouts must be positive; green threshold in (0, 1]"
             )
-        self.streams = {}
-        self.image_health = None
-        self.errors = None
+        self.streams: dict[str, tuple[str, StreamHealth]] = {}
+        self.image_health: Health | None = None
+        self.errors: BodyErrorState | None = None
         self.backend = ""
-        self.supervisor = None
-        self.supervisor_at = None
-        self.subscriptions = [
+        self.supervisor: SupervisorStatus | None = None
+        self.supervisor_at: float | None = None
+        self.subscriptions: list[Subscription[object]] = [
             node.create_subscription(
                 String,
                 "/foundation/backend",
@@ -80,9 +98,9 @@ class Diagnostics:
             ),
         ]
         self.publisher = node.create_publisher(DiagnosticArray, "/diagnostics", 10)
-        if param("monitor_camera", True):
-            camera = param("camera_name", "zed").strip("/")
-            self.image_topic = param(
+        if read_param("monitor_camera", True):
+            camera = read_param("camera_name", "zed").strip("/")
+            self.image_topic = read_param(
                 "image_topic", f"/{camera}/zed_node/rgb/image_rect_color"
             )
             self.image_health = Health(
@@ -96,27 +114,29 @@ class Diagnostics:
                 node.create_subscription(
                     Image,
                     self.image_topic,
-                    lambda msg: self.image_health.observe(msg, time.monotonic()),
+                    lambda msg: cast("Health", self.image_health).observe(
+                        msg, time.monotonic()
+                    ),
                     qos_profile_sensor_data,
                 )
             )
             self.add_stream(
-                "zed/imu", Imu, param("imu_topic", f"/{camera}/zed_node/imu/data")
+                "zed/imu", Imu, read_param("imu_topic", f"/{camera}/zed_node/imu/data")
             )
             # Camera-only launches may intentionally disable positional tracking.
-            if param("monitor_odometry", False):
+            if read_param("monitor_odometry", False):
                 self.add_stream(
                     "zed/odometry",
                     Odometry,
-                    param("odom_topic", f"/{camera}/zed_node/odom"),
+                    read_param("odom_topic", f"/{camera}/zed_node/odom"),
                 )
-        if param("monitor_robot", False):
+        if read_param("monitor_robot", False):
             self.add_stream("body/joints", BodyKinematicState, "/body/state/position")
             self.add_stream("policy/feedback", PolicyFeedback, "/policy/feedback")
             self.add_stream(
                 "policy/output", ActuatorPositionCommand, "/body/control/position"
             )
-            if param("monitor_motors", True):
+            if read_param("monitor_motors", True):
                 self.subscriptions.append(
                     node.create_subscription(
                         BodyErrorState,
@@ -133,7 +153,7 @@ class Diagnostics:
         else:
             self.monitor_motors = False
         # A wall/steady timer keeps diagnostics alive if simulated ROS time pauses.
-        clock = importlib.import_module("rclpy.clock").Clock
+        clock = cast("type[Clock]", importlib.import_module("rclpy.clock").Clock)
         clock_type = importlib.import_module("rclpy.clock").ClockType
 
         self.timer = node.create_timer(
@@ -141,7 +161,9 @@ class Diagnostics:
         )
         self.publish()
 
-    def add_stream(self, name: str, message_type: object, topic: str) -> None:
+    def add_stream(
+        self, name: str, message_type: "type[StreamMessage]", topic: str
+    ) -> None:
         health = StreamHealth(self.started, self.stream_timeout, self.startup_timeout)
         self.streams[name] = (topic, health)
         self.subscriptions.append(
@@ -153,17 +175,19 @@ class Diagnostics:
             )
         )
 
-    def receive_backend(self, message: object) -> None:
+    def receive_backend(self, message: String) -> None:
         self.backend = message.data
 
-    def receive_supervisor(self, message: object) -> None:
+    def receive_supervisor(self, message: SupervisorStatus) -> None:
         self.supervisor = message
         self.supervisor_at = time.monotonic()
 
-    def receive_errors(self, message: object) -> None:
+    def receive_errors(self, message: BodyErrorState) -> None:
         self.errors = message
 
-    def status(self, name: str, level: int, message: str, values: dict) -> object:
+    def status(
+        self, name: str, level: int, message: str, values: dict[str, object]
+    ) -> DiagnosticStatus:
         return DiagnosticStatus(
             name=f"catbot/{name}",
             hardware_id=self.hardware_id,
@@ -174,29 +198,35 @@ class Diagnostics:
             ],
         )
 
-    def _stream_level(self, name: str, health: object, now: float) -> tuple:
+    def _stream_level(
+        self, name: str, health: StreamHealth, now: float
+    ) -> tuple[int, str]:
         level, message = health.status(now)
         if name == "policy/output" and self.backend == "simulation":
             status = self.supervisor
-            if status is not None and now - self.supervisor_at < self.stream_timeout:
+            if (
+                status is not None
+                and self.supervisor_at is not None
+                and now - self.supervisor_at < self.stream_timeout
+            ):
                 if status.mode == "fault":
                     level, message = ERROR, status.reason
                 elif status.mode in ("holding", "starting"):
                     level, message = OK, status.reason
         if level == OK and name == "body/joints":
-            level, message = joint_status(health.message)
+            level, message = joint_status(cast("BodyKinematicState", health.message))
         if (
             level == OK
             and name == "zed/imu"
-            and health.message.angular_velocity_covariance[0] < 0
+            and cast("Imu", health.message).angular_velocity_covariance[0] < 0
         ):
             level, message = ERROR, "IMU angular velocity unavailable"
         if (
             level == OK
             and name == "zed/odometry"
             and (
-                health.message.pose.covariance[0] < 0
-                or health.message.twist.covariance[0] < 0
+                cast("Odometry", health.message).pose.covariance[0] < 0
+                or cast("Odometry", health.message).twist.covariance[0] < 0
             )
         ):
             level, message = ERROR, "Odometry pose or velocity unavailable"
@@ -266,11 +296,12 @@ class Diagnostics:
         self.publisher.publish(message)
 
 
-def main(args: object = None) -> None:
-    rclpy = importlib.import_module("rclpy")
-    external_shutdown_exception = importlib.import_module(
-        "rclpy.executors"
-    ).ExternalShutdownException
+def main(args: list[str] | None = None) -> None:
+    rclpy = cast("RclpyModule", importlib.import_module("rclpy"))
+    external_shutdown_exception = cast(
+        "type[Exception]",
+        importlib.import_module("rclpy.executors").ExternalShutdownException,
+    )
 
     rclpy.init(args=args)
     node = rclpy.create_node("catbot_diagnostics")

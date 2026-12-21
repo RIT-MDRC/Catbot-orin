@@ -3,8 +3,10 @@
 import math
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol, TypeVar
 
 from catbot_policy.configuration import validate_mapping
+from catbot_policy.mapping import MappingData
 
 from catbot_description import (
     COMMAND_TIMEOUT_SECONDS,
@@ -12,13 +14,21 @@ from catbot_description import (
     resolve_mapping,
 )
 
+_ValueT = TypeVar("_ValueT")
+
+
+class ParameterReader(Protocol):
+    """Reads a named parameter, returning the default's type."""
+
+    def __call__(self, name: str, default: _ValueT) -> _ValueT: ...
+
 
 @dataclass
 class BridgeConfig:
     backend: str = "simulation"
     repository: Path = Path()
     run: Path = Path()
-    mapping: dict | None = None
+    mapping: MappingData | None = None
     worker_timeout: float = 2.0
     visualization_rate: float = 30.0
     timeout: float = 0.25
@@ -28,11 +38,11 @@ class BridgeConfig:
     environment: str = ""
     sync: bool | str = True
     uv: str = "uv"
-    description: dict | None = None
+    description: dict[str, object] | None = None
     description_sha256: str = ""
 
     @classmethod
-    def from_parameters(cls, param: object) -> "BridgeConfig":
+    def from_parameters(cls, param: ParameterReader) -> "BridgeConfig":
         """Read and validate all bridge settings before creating ROS resources."""
         self = cls()
         self.backend = str(param("backend", "simulation"))

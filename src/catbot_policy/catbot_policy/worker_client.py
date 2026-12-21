@@ -19,11 +19,11 @@ from catbot_policy.worker_launch import WorkerLaunchOptions, WorkerLaunchSpec
 
 @dataclass(frozen=True)
 class WorkerClientConfig:
-    project: object
-    python: object
-    uv: object
-    bundle: object
-    mapping: object
+    project: str
+    python: str
+    uv: str
+    bundle: str
+    mapping: str
     feedback_timeout: float
     ack_timeout: float
     startup_timeout: float
@@ -34,7 +34,9 @@ class WorkerClientConfig:
     mapping_json: str = ""
 
 
-def _worker_arguments(config: WorkerClientConfig, project: Path, runner: Path) -> tuple:
+def _worker_arguments(
+    config: WorkerClientConfig, project: Path, runner: Path
+) -> tuple[list[str], Path, str, bool]:
     """Build worker argv and resolve the launch environment and project."""
     arguments = [
         str(runner),
@@ -95,7 +97,7 @@ class WorkerClient:
             ),
         )
         self.closed = False
-        self.events = queue.Queue(maxsize=8)
+        self.events: queue.Queue[dict[str, object]] = queue.Queue(maxsize=8)
         self.process = start_process(
             spec.command,
             stdin=subprocess.PIPE,
@@ -145,7 +147,7 @@ class WorkerClient:
             with contextlib.suppress(queue.Full):
                 self.events.put_nowait({"type": "error", "error": str(error)})
 
-    def send(self, message: dict) -> None:
+    def send(self, message: dict[str, object]) -> None:
         line = json.dumps({"version": VERSION, **message}, allow_nan=False) + "\n"
         if len(line.encode()) > MAX_LINE_BYTES:
             raise ValueError("Policy request exceeds protocol limit")

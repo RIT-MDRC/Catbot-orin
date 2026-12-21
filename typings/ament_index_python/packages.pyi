@@ -1,0 +1,3 @@
+"""Type declarations for ``ament_index_python.packages``."""
+
+def get_package_share_directory(package_name: str) -> str: ...
